@@ -1,0 +1,132 @@
+"""Tests for the auto-review app."""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import unittest
+from pathlib import Path
+
+_APP_DIR = Path(__file__).resolve().parents[1]
+_REPO_ROOT = _APP_DIR.parents[1]
+for _p in (str(_REPO_ROOT), str(_APP_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from auto_review import AutoReviewApp, ExecResult  # noqa: E402
+from shared.dg_proto import serve_stdio  # noqa: E402
+
+
+class AutoReviewAppTests(unittest.TestCase):
+    def test_zero_core_or_adapters_imports(self) -> None:
+        src = (_APP_DIR / "auto_review.py").read_text(encoding="utf-8")
+        self.assertNotIn("from core", src)
+        self.assertNotIn("import core", src)
+        self.assertNotIn("from adapters", src)
+        self.assertNotIn("import adapters", src)
+
+    def test_health_evaluate_and_wsl_fallback_command(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_runner(cmd):
+            cmds.append(list(cmd))
+            if "list" in " ".join(cmd):
+                return ExecResult(
+                    0,
+                    json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}),
+                    "",
+                )
+            return ExecResult(
+                0,
+                json.dumps({
+                    "tokens": [],
+                    "active_harness": "codex",
+                    "harnesses": {"codex": {"state": "ready"}},
+                }),
+                "",
+            )
+
+        app = AutoReviewApp(runner=fake_runner)
+        head_sha = "a" * 40
+        frames = [
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "auto-review"}},
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "reviewer.evaluate",
+                "params": {
+                    "pr": {
+                        "repo": "acme/demo",
+                        "number": 5,
+                        "head_sha": head_sha,
+                        "reviews": [
+                            {
+                                "author": "acme",
+                                "state": "COMMENTED",
+                                "commit_oid": head_sha,
+                                "submitted_at": "2026-12-15T10:00:00Z",
+                                "body": f'<!-- auto-review: {{"sha":"{head_sha}","verdict":"clean"}} -->',
+                            }
+                        ],
+                        "comments": [],
+                    },
+                    "context": {
+                        "repo": "acme/demo",
+                        "pr_number": 5,
+                        "head_sha": head_sha,
+                        "docs_only": False,
+                        "is_rollup": False,
+                        "options": {},
+                        "workspace": {"kind": "dev-slots", "options": {"transport": "wsl"}},
+                        "gates": {"allow_commit_status": False, "reviewers": []},
+                    },
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "reviewer.format_rollup_bypass_marker",
+                "params": {"head_sha": head_sha, "slice_count": 3},
+            },
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ]
+        stdin = io.StringIO("\n".join(json.dumps(f) for f in frames) + "\n")
+        stdout = io.StringIO()
+        self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
+        resps = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[1]["result"]["status"], "CLEAN")
+        self.assertIn("wsl.exe", cmds[0])
+        self.assertIn('"slices":3', resps[2]["result"]["marker"])
+
+    def test_findings_and_blocked_infra(self) -> None:
+        def fake_runner(cmd):
+            if "list" in " ".join(cmd):
+                return ExecResult(
+                    0,
+                    json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}),
+                    "",
+                )
+            return ExecResult(
+                0,
+                json.dumps({"tokens": [{"name": "gh-acme.token", "kind": "github", "problem": "expired"}]}),
+                "",
+            )
+
+        app = AutoReviewApp(runner=fake_runner)
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "reviewer.evaluate",
+            "params": {
+                "pr": {"repo": "acme/demo", "number": 1, "head_sha": "b" * 40, "reviews": [], "comments": []},
+                "context": {"repo": "acme/demo", "head_sha": "b" * 40, "options": {"ssh_target": "local"}},
+            },
+        })
+        self.assertTrue(resp["ok"])
+        self.assertEqual(resp["result"]["status"], "BLOCKED_INFRA")
+
+
+if __name__ == "__main__":
+    unittest.main()

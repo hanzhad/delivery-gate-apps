@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "name": "dev-slots",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "workspace",
+    "guard"
+  ],
+  "aliases": [
+    "agent-devcontainers"
+  ],
+  "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "dev-slots.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "dev-slots"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "dev-slots"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use dev-slots (or alias agent-devcontainers) when tasks run inside devcontainer-orchestrator container slots.",
+    "prerequisites": [
+      "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "transport": {
+          "type": "string",
+          "enum": ["local", "docker", "wsl", "ssh"],
+          "default": "docker",
+          "description": "Transport used to invoke devcontainer-orchestrator."
+        },
+        "ssh_target": {
+          "type": "string",
+          "description": "SSH target host when transport is ssh."
+        },
+        "engine_container": {
+          "type": "string",
+          "default": "devcontainer-orchestrator",
+          "description": "Docker container name running devcontainer-orchestrator."
+        },
+        "engine_bin": {
+          "type": "string",
+          "default": "devcontainer-orchestrator",
+          "description": "Executable name inside the orchestrator environment."
+        },
+        "projects_root": {
+          "type": "string",
+          "description": "Optional relative or POSIX projects root override."
+        },
+        "remote_project_root": {
+          "type": "string",
+          "description": "Optional POSIX path to the project inside remote transports."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "workspace": {
+        "kind": "dev-slots",
+        "transport": "docker",
+        "engine_container": "devcontainer-orchestrator"
+      }
+    }
+  }
+}

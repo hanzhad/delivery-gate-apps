@@ -1,0 +1,1044 @@
+"""Pure stdlib dev-slots (agent-devcontainers) WorkspacePort and guard app (api_version: 1)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path, PurePath, PurePosixPath
+from typing import Any, Callable, Mapping, Sequence
+
+_ROOT = Path(__file__).resolve().parents[2]
+if (_ROOT / "shared").is_dir() and str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
+
+from shared.dg_proto import StdioApp, run_cli  # noqa: E402
+
+_DE = "devcontainer-orchestrator"
+_MK = ("/ideaprojects/", "/projects/", "/repos/", "/workspace/", "/workspaces/")
+_BP = re.compile(r"^(?://wsl(?:\.localhost|\$)|/mnt/[a-zA-Z]/)", re.I)
+_WD = re.compile(r"^[a-zA-Z]:")
+_OR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_CN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_H64 = re.compile(r"\b[0-9a-fA-F]{64}\b")
+_LT = re.compile(
+    r'(["\']?lease_token["\']?\s*[:=]\s*["\']?)([0-9a-fA-F]{64}|[^\s"\',}]+)(["\']?)',
+    re.I,
+)
+_SAFE_TOK = re.compile(r"[^A-Za-z0-9._-]+")
+_TRANSPORTS = frozenset({"local", "docker", "wsl", "ssh"})
+_WSL_ERR = (
+    "dockerdesktoplinuxengine",
+    "cannot connect to the docker daemon",
+    "the system cannot find the file specified",
+)
+_STATE_MAP = {
+    "active": "active",
+    "creating": "active",
+    "parked": "parked",
+    "releasing": "released",
+    "evicting": "released",
+    "removed": "released",
+    "failed": "released",
+}
+_PROTECTED_TOKENS = (
+    "/run/devcontainer-orchestrator",
+    "orchestrator.sock",
+    "/agent-devcontainers-tokens",
+    "/state/leases/",
+    "/state/signing/",
+    "/state/auth/",
+    "/.devcontainer/agent-devcontainer/agent.env",
+    "container_signing",
+)
+_PATH_KEYS = (
+    "TargetFile",
+    "target_file",
+    "AbsolutePath",
+    "Path",
+    "path",
+    "file_path",
+    "DirectoryPath",
+    "SearchPath",
+    "target_path",
+    "destination",
+    "dest",
+    "source",
+    "src",
+)
+
+
+def _sha256_str(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else ""
+
+
+def _is_path_link(path: Path) -> bool:
+    return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
+
+
+def _redact(text: str, secret: str | None = None) -> str:
+    out = text.replace(secret, "[REDACTED]") if secret else text
+    return _H64.sub("[REDACTED]", _LT.sub(r"\1[REDACTED]\3", out))
+
+
+def _norm_lower(path: Any) -> str:
+    return str(path).replace("\\", "/").rstrip("/").lower()
+
+
+def _clean_raw(raw: str) -> str:
+    norm = raw.strip().replace("\\", "/")
+    if not norm or _BP.match(norm) or ".." in norm.split("/"):
+        raise ValueError(f"disallowed: {raw!r}")
+    return norm
+
+
+def _is_main_ws(wid: str) -> bool:
+    return wid in ("@main", "main", "")
+
+
+def _not_main_ws(wid: str, op: str = "fs") -> None:
+    if _is_main_ws(wid):
+        raise PermissionError(f"{op} read-only @main")
+
+
+def _slot_match(sid: str, wid: str | None) -> bool:
+    return not wid or sid == wid or sid.endswith(f"-{wid}") or f"-{wid}-" in sid
+
+
+def _is_posix_root(val: str) -> bool:
+    return (
+        bool(val)
+        and "\\" not in val
+        and not _WD.match(val)
+        and not val.startswith("//")
+        and (val == "~" or val.startswith(("~/", "/")))
+    )
+
+
+def _parse_remote_root(raw: Any) -> PurePosixPath | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, (str, PurePosixPath)):
+        raise ValueError(f"bad remote_project_root: {raw!r}")
+    val = str(raw).strip()
+    if not _is_posix_root(val) or ".." in val.split("/") or _BP.match(val):
+        raise ValueError(f"bad remote_project_root: {raw!r}")
+    return PurePosixPath(val)
+
+
+def _remote_quote(arg: str) -> str:
+    if arg == "~":
+        return '"$HOME"'
+    if arg.startswith("~/"):
+        return '"$HOME"/' + shlex.quote(arg[2:]) if arg[2:] else '"$HOME"/'
+    return shlex.quote(arg)
+
+
+def _grep_item(item: Any) -> dict[str, Any]:
+    if isinstance(item, Mapping):
+        return {
+            "path": str(item.get("path") or ""),
+            "line": int(item.get("line", 0)),
+            "text": str(item.get("text") or ""),
+        }
+    parts = str(item).split(":", 2)
+    if len(parts) == 3 and parts[1].isdigit():
+        return {"path": parts[0], "line": int(parts[1]), "text": parts[2]}
+    return {"path": "", "line": 0, "text": str(item)}
+
+
+def _slot_branch(slot: Mapping[str, Any]) -> str:
+    br = str(slot.get("branch") or "").strip()
+    if br:
+        return br
+    branches = slot.get("branches")
+    if isinstance(branches, Mapping):
+        return next(
+            (str(v) for v in branches.values() if isinstance(v, str) and v.strip()), ""
+        )
+    for repo in slot.get("repos") or ():
+        if isinstance(repo, Mapping) and str(repo.get("branch") or "").strip():
+            return str(repo["branch"]).strip()
+    return ""
+
+
+def _resolve_transport(tr_in: str | None, ssh_in: str | None) -> tuple[str, str]:
+    tr = (tr_in or os.getenv("AGENT_DEVCONTAINERS_TRANSPORT") or "").strip().lower()
+    ssh = (ssh_in or os.getenv("AGENT_DEVCONTAINERS_SSH_TARGET") or "").strip()
+    if tr:
+        if tr not in _TRANSPORTS:
+            raise ValueError(f"unsupported transport: {tr_in!r}")
+        if tr == "ssh":
+            if not ssh:
+                raise ValueError("ssh_target is required for ssh transport")
+            return tr, ssh
+        return tr, ("local" if tr == "local" else "")
+    low = ssh.lower()
+    if low == "local":
+        return "local", "local"
+    if low == "wsl":
+        return "wsl", ""
+    if low == "docker" or not ssh:
+        return "docker", ""
+    return "ssh", ssh
+
+
+def _normalize_edit(edit: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "old_string": edit["old_string"]
+        if "old_string" in edit
+        else edit.get("old", edit.get("target", "")),
+        "new_string": edit["new_string"]
+        if "new_string" in edit
+        else edit.get("new", edit.get("replacement", "")),
+        "replace_all": bool(edit.get("replace_all", False)),
+    }
+
+
+def _default_state_dir(env: Mapping[str, str]) -> Path | None:
+    if env.get("state_dir"):
+        return Path(env["state_dir"]).expanduser()
+    if os.environ.get("PR_GATE_STATE_DIR"):
+        return Path(os.environ["PR_GATE_STATE_DIR"]).expanduser()
+    home = env.get("home_dir") or os.environ.get("DELIVERY_GATE_HOME")
+    if home:
+        return Path(home).expanduser() / "state"
+    return None
+
+
+def _run_proc(
+    cmd: Sequence[str],
+    *,
+    cwd: str | None = None,
+    inp: str | None = None,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        list(cmd),
+        cwd=cwd,
+        input=inp,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _lease_dict(
+    workspace_id: str,
+    project_root: PurePath,
+    holder: str,
+    session_sha256: str = "",
+    branch: str = "",
+    state: str = "active",
+) -> dict[str, Any]:
+    return {
+        "workspace_id": workspace_id,
+        "project_root": str(project_root),
+        "holder": holder,
+        "session_sha256": session_sha256,
+        "branch": branch,
+        "state": state,
+        "worktree_path": None,
+    }
+
+
+def _guard_decision(
+    action: str,
+    reason: str,
+    *,
+    rewritten_command: str | None = None,
+    rewritten_args: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "action": action,
+        "reason": reason,
+        "rewritten_command": rewritten_command,
+        "rewritten_args": dict(rewritten_args) if rewritten_args else None,
+    }
+
+
+def _extract_strings(tokens: Sequence[str], args: Any) -> list[str]:
+    out = [str(t) for t in tokens if isinstance(t, str)]
+    if isinstance(args, Mapping):
+        for k in _PATH_KEYS:
+            val = args.get(k)
+            if isinstance(val, str) and val.strip():
+                out.append(val)
+        raw_paths = args.get("paths")
+        if isinstance(raw_paths, Sequence) and not isinstance(raw_paths, (str, bytes)):
+            for p in raw_paths:
+                if isinstance(p, str) and p.strip():
+                    out.append(p)
+    elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
+        for item in args:
+            if isinstance(item, str) and item.strip():
+                out.append(item)
+    return out
+
+
+class DevSlotsApp(StdioApp):
+    name = "dev-slots"
+    version = "0.1.0"
+    provides = ("workspace", "guard")
+
+    def __init__(self, *, runner: Callable[..., Any] | None = None) -> None:
+        super().__init__()
+        self._runner = runner
+        self._lease_tokens: dict[str, str] = {}
+        self.transport = "docker"
+        self.ssh_target = ""
+        self.engine_container = _DE
+        self.engine_bin = _DE
+        self.remote_project_root: PurePosixPath | None = None
+        self.projects_root: PurePath = PurePosixPath("/projects")
+        self._state_dir: Path | None = None
+        self._tokens_dir: Path | None = None
+
+        self.register("workspace.resolve_project_root", self.resolve_project_root)
+        self.register("workspace.acquire", self.acquire)
+        self.register("workspace.resume", self.resume)
+        self.register("workspace.status", self.status)
+        self.register("workspace.verify_session_lease", self.verify_session_lease)
+        self.register("workspace.exec", self.exec_cmd)
+        self.register("workspace.fs_read", self.fs_read)
+        self.register("workspace.fs_grep", self.fs_grep)
+        self.register("workspace.fs_glob", self.fs_glob)
+        self.register("workspace.fs_diff", self.fs_diff)
+        self.register("workspace.fs_write", self.fs_write)
+        self.register("workspace.fs_edit", self.fs_edit)
+        self.register("workspace.park", self.park)
+        self.register("workspace.release", self.release)
+        self.register("guard.eval", self.guard_eval)
+
+        self._configure({}, {})
+
+    def _configure(
+        self, opts: Mapping[str, Any], env: Mapping[str, str]
+    ) -> None:
+        for key in (
+            "transport",
+            "ssh_target",
+            "engine_container",
+            "engine_bin",
+            "remote_project_root",
+        ):
+            if opts.get(key) is not None and not isinstance(opts.get(key), str):
+                raise ValueError(f"bad {key}: {opts.get(key)!r}")
+        self.transport, self.ssh_target = _resolve_transport(
+            opts.get("transport"), opts.get("ssh_target")
+        )
+        ec = (
+            opts.get("engine_container")
+            or os.getenv("DEVCONTAINER_ORCHESTRATOR_CONTAINER")
+            or _DE
+        ).strip()
+        if not _CN.fullmatch(ec):
+            raise ValueError(f"bad engine_container: {ec!r}")
+        eb = str(opts.get("engine_bin") or _DE).strip()
+        if not eb or any(c.isspace() or c == "\x00" for c in eb):
+            raise ValueError(f"bad engine_bin: {eb!r}")
+        if self.transport == "ssh" and (
+            not self.ssh_target
+            or self.ssh_target.startswith("-")
+            or any(c.isspace() or c == "\x00" for c in self.ssh_target)
+        ):
+            raise ValueError(f"bad ssh_target: {self.ssh_target!r}")
+        self.engine_container = ec
+        self.engine_bin = eb
+        self.remote_project_root = _parse_remote_root(opts.get("remote_project_root"))
+        raw_pr = str(opts.get("projects_root") or "").strip()
+        if not raw_pr:
+            if self.transport == "local":
+                raw_pr = str(env.get("projects_root") or "~/Projects")
+            else:
+                ov = str(env.get("projects_root_override") or "").strip()
+                raw_pr = ov if _is_posix_root(ov) else "/projects"
+        if self.transport == "local":
+            self.projects_root = Path(raw_pr).expanduser()
+        else:
+            norm = raw_pr.replace("\\", "/")
+            self.projects_root = PurePosixPath(
+                "/projects"
+                if (not norm or _WD.match(norm) or norm.startswith("//"))
+                else norm
+            )
+        self._state_dir = _default_state_dir(env)
+        self._tokens_dir = (
+            self._state_dir / "agent-devcontainers-tokens"
+            if self._state_dir is not None
+            else None
+        )
+
+    def on_initialize(self, params: dict[str, Any]) -> None:
+        super().on_initialize(params)
+        opts = self.config.get("options")
+        opts_map = opts if isinstance(opts, Mapping) else {}
+        self._configure(opts_map, self.env)
+
+    def _resolve_root(self, raw_path: str) -> PurePath:
+        if "\x00" in raw_path:
+            raise ValueError(f"disallowed: {raw_path!r}")
+        n = _clean_raw(raw_path)
+        if self.transport != "local" and self.remote_project_root is not None:
+            return self.remote_project_root
+        lo = n.lower().rstrip("/")
+        b = _norm_lower(self.projects_root)
+        if lo == b:
+            return self.projects_root
+        if lo.startswith(b + "/"):
+            return self.projects_root / n[len(b) + 1 :].strip("/")
+        best = max(
+            ((idx, len(mk)) for mk in _MK if (idx := lo.rfind(mk)) >= 0),
+            default=(-1, 0),
+        )
+        if best[0] >= 0 and (tail := n[best[0] + best[1] :].strip("/")):
+            return self.projects_root / tail
+        if _OR.fullmatch(n):
+            return Path(n) if self.transport == "local" else PurePosixPath(n)
+        if self.transport == "local":
+            if not n.startswith(("/", "~")) and not _WD.match(n):
+                return self.projects_root / n.strip("/")
+            return Path(n).expanduser()
+        if _WD.match(n):
+            tail = n.split(":", 1)[1].strip("/")
+            if not tail:
+                raise ValueError(f"disallowed: {raw_path!r}")
+            return self.projects_root / PurePosixPath(tail).name
+        if n.startswith(("/", "~")):
+            return PurePosixPath(n)
+        return self.projects_root / n.strip("/")
+
+    def _parg(self, p: Path | str) -> str:
+        root = self._resolve_root(str(p))
+        if isinstance(root, PurePosixPath) or (isinstance(root, Path) and not root.is_absolute()):
+            return root.as_posix()
+        return str(root)
+
+    def _token_file(self, wid: str) -> Path | None:
+        if self._tokens_dir is None:
+            return None
+        slug = _SAFE_TOK.sub("__", wid.strip()).replace("..", "_").strip("._")
+        if not slug:
+            raise ValueError(f"bad workspace_id: {wid!r}")
+        return self._tokens_dir / f"{slug}.token"
+
+    def _save_token(self, wid: str, tok: str) -> None:
+        if not tok:
+            return
+        self._lease_tokens[wid] = tok
+        tf = self._token_file(wid)
+        if tf is None:
+            return
+        assert self._tokens_dir is not None and self._state_dir is not None
+        if _is_path_link(self._state_dir) or _is_path_link(self._tokens_dir) or _is_path_link(tf):
+            raise PermissionError(f"symlink disallowed: {tf}")
+        self._tokens_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self._tokens_dir, 0o700)
+        except OSError:
+            pass
+        tmp = self._tokens_dir / f".tok-{os.getpid()}-{secrets.token_hex(6)}"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                if (fchmod := getattr(os, "fchmod", None)) is not None:
+                    fchmod(fh.fileno(), 0o600)
+                fh.write(tok + "\n")
+                fh.flush()
+            os.replace(tmp, tf)
+        except BaseException:
+            if tmp.exists():
+                tmp.unlink()
+            raise
+
+    def _load_token(self, wid: str) -> str:
+        if tok := self._lease_tokens.get(wid):
+            return tok
+        tf = self._token_file(wid)
+        if tf is not None and not _is_path_link(tf) and tf.is_file():
+            tok = tf.read_text(encoding="utf-8").strip()
+            if tok:
+                self._lease_tokens[wid] = tok
+                return tok
+        return ""
+
+    def _drop_token(self, wid: str) -> None:
+        self._lease_tokens.pop(wid, None)
+        tf = self._token_file(wid)
+        if tf is not None and not _is_path_link(tf) and tf.is_file():
+            tf.unlink()
+
+    def _ex(
+        self,
+        dev_args: Sequence[Any],
+        *,
+        stdin: str | None = None,
+        timeout: float | None = None,
+        secret: str | None = None,
+    ) -> Any:
+        arg_s = lambda a: (
+            a.as_posix()
+            if isinstance(a, PurePosixPath) or (isinstance(a, Path) and not a.is_absolute())
+            else str(a)
+        )
+        dargs = [arg_s(a) for a in dev_args]
+        if self.transport == "local":
+            cmd = [self.engine_bin, *dargs]
+        elif self.transport == "docker":
+            cmd = ["docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
+        elif self.transport == "wsl":
+            cmd = ["wsl.exe", "-e", "docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
+        else:
+            quoted = " ".join(
+                _remote_quote(arg_s(a)) if isinstance(a, PurePath) else shlex.quote(str(a))
+                for a in (self.engine_bin, *dev_args)
+            )
+            cmd = [
+                "ssh",
+                "-T",
+                "-o",
+                "BatchMode=yes",
+                self.ssh_target,
+                f"docker exec -i {shlex.quote(self.engine_container)} {quoted}",
+            ]
+        wsl_fb = (
+            lambda: self.transport == "docker"
+            and self._runner is None
+            and os.name == "nt"
+            and bool(shutil.which("wsl.exe"))
+        )
+        try:
+            if self._runner is not None:
+                return self._runner(
+                    cmd,
+                    cwd=None,
+                    input=stdin,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                    check=False,
+                )
+            try:
+                res = _run_proc(cmd, inp=stdin, timeout=timeout)
+            except FileNotFoundError:
+                if not wsl_fb():
+                    raise
+                return _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+            if (
+                getattr(res, "returncode", 0) != 0
+                and any(k in (getattr(res, "stderr", "") or "").lower() for k in _WSL_ERR)
+                and wsl_fb()
+            ):
+                return _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+            return res
+        except Exception as err:
+            raise RuntimeError(_redact(str(err), secret)) from err
+
+    def _op(
+        self,
+        args: Sequence[Any],
+        *,
+        stdin: str | None = None,
+        timeout: float | None = None,
+        secret: str | None = None,
+    ) -> dict[str, Any]:
+        proc = self._ex(["operator", *args], stdin=stdin, timeout=timeout, secret=secret)
+        raw = (proc.stdout or "").strip()
+        data: dict[str, Any] = {}
+        if raw.startswith("{"):
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except ValueError:
+                pass
+        if proc.returncode or data.get("ok") is False:
+            msg = _redact(
+                str(data.get("error") or proc.stderr or raw or f"operator {args[0]} failed").strip(),
+                secret,
+            )
+            if "ERR_READONLY_REPO" in msg or "ERR_PATH_ESCAPE" in msg:
+                raise PermissionError(msg)
+            raise RuntimeError(msg)
+        return data
+
+    def resolve_project_root(self, params: dict[str, Any]) -> dict[str, Any]:
+        return {"project_root": str(self._resolve_root(str(params.get("raw_path") or "")))}
+
+    def acquire(self, params: dict[str, Any]) -> dict[str, Any]:
+        root = self._resolve_root(str(params["project_root"]))
+        holder = str(params["holder"])
+        session_id = params.get("session_id")
+        options = params.get("options")
+        opts = dict(options) if isinstance(options, Mapping) else {}
+        for k in ("slot_id", "slot", "ephemeral", "wait", "fresh_db", "refresh", "timeout", "allow_hosts", "cmd_timeout"):
+            if k in params and k not in opts:
+                opts[k] = params[k]
+        args: list[Any] = [
+            "acquire",
+            "--project",
+            root,
+            "--holder",
+            holder,
+            *(["--session", str(session_id)] if session_id else ()),
+        ]
+        if slot := (opts.get("slot_id") or opts.get("slot")):
+            args += ["--slot", str(slot)]
+        for opt, flag in (
+            ("ephemeral", "--ephemeral"),
+            ("wait", "--wait"),
+            ("fresh_db", "--fresh-db"),
+            ("refresh", "--refresh"),
+        ):
+            if opts.get(opt):
+                args.append(flag)
+        if opts.get("timeout") is not None:
+            args += ["--timeout", str(opts["timeout"])]
+        for host in opts.get("allow_hosts") or ():
+            args += ["--allow-host", str(host)]
+        d = self._op([*args, "--json"], timeout=opts.get("cmd_timeout"))
+        sid = str(d.get("slot_id") or d.get("slot") or d.get("id") or "").strip()
+        if not sid:
+            raise RuntimeError("operator acquire returned no slot_id")
+        if tok := str(d.pop("lease_token", "") or "").strip():
+            self._save_token(sid, tok)
+        return _lease_dict(
+            sid,
+            root,
+            str(d.get("holder") or holder),
+            _sha256_str(str(session_id or "")),
+            _slot_branch(d),
+            _STATE_MAP.get(str(d.get("state") or "active").lower(), "active"),
+        )
+
+    def resume(self, params: dict[str, Any]) -> dict[str, Any]:
+        root = self._resolve_root(str(params["project_root"]))
+        wid = str(params["workspace_id"])
+        holder = str(params["holder"])
+        session_id = params.get("session_id")
+        d = self._op([
+            "resume",
+            wid,
+            "--project",
+            root,
+            "--holder",
+            holder,
+            *(["--session", str(session_id)] if session_id else ()),
+            "--json",
+        ])
+        sid = str(d.get("slot_id") or wid).strip()
+        if tok := str(d.pop("lease_token", "") or "").strip():
+            self._save_token(sid, tok)
+        return _lease_dict(
+            sid,
+            root,
+            str(d.get("holder") or holder),
+            _sha256_str(str(session_id or "")) or str(d.get("session_sha256") or ""),
+            _slot_branch(d),
+            _STATE_MAP.get(str(d.get("state") or "active").lower(), "active"),
+        )
+
+    def status(self, params: dict[str, Any]) -> dict[str, Any]:
+        root = self._resolve_root(str(params["project_root"]))
+        target_wid = params.get("workspace_id")
+        d = self._op(["status", "--project", root, "--json"])
+        mkp = Path if self.transport == "local" else PurePosixPath
+        leases: list[dict[str, Any]] = []
+        for s in d.get("slots") or ():
+            if not isinstance(s, Mapping):
+                continue
+            sid = str(s.get("slot_id") or s.get("slot") or s.get("id") or "").strip()
+            if not sid or not _slot_match(sid, target_wid):
+                continue
+            rr = str(s.get("repo_root") or "").strip()
+            leases.append(
+                _lease_dict(
+                    sid,
+                    mkp(rr) if rr else root,
+                    str(s.get("holder") or ""),
+                    str(s.get("session_sha256") or ""),
+                    _slot_branch(s),
+                    _STATE_MAP.get(str(s.get("state") or "active").lower(), "active"),
+                )
+            )
+        return {"leases": leases}
+
+    def verify_session_lease(self, params: dict[str, Any]) -> dict[str, Any]:
+        session_id = str(params.get("session_id") or "")
+        head_ref = str(params.get("head_ref") or "")
+        if not session_id.strip():
+            return {"valid": False}
+        root = self._resolve_root(str(params["project_root"]))
+        proc = self._ex(["operator", "status", "--project", root, "--json"])
+        if proc.returncode:
+            return {"valid": False}
+        try:
+            slots = json.loads(proc.stdout or "{}").get("slots") or ()
+        except ValueError:
+            return {"valid": False}
+        want = _sha256_str(session_id)
+        tags = (f"[{session_id}]", f"[local_{session_id}]")
+        for s in slots:
+            if not isinstance(s, Mapping) or str(s.get("state") or "active").lower() != "active":
+                continue
+            if head_ref:
+                sbr = str(s.get("branch") or "")
+                sbrs = s.get("branches")
+                vals = (
+                    list(sbrs.values())
+                    if isinstance(sbrs, Mapping)
+                    else (list(sbrs) if isinstance(sbrs, (list, tuple)) else [])
+                )
+                if (sbr and sbr != head_ref and head_ref not in vals) or (
+                    not sbr and vals and head_ref not in vals
+                ):
+                    continue
+            if ssha := str(s.get("session_sha256") or "").strip().lower():
+                if ssha == want:
+                    return {"valid": True}
+                continue
+            if any(t in f"{s.get('holder', '')} {s.get('owner', '')}" for t in tags):
+                return {"valid": True}
+            if sid := str(s.get("slot_id") or s.get("slot") or "").strip():
+                chk = self._ex(
+                    ["operator", "lease-check", sid, "--project", root, "--session", session_id, "--json"]
+                )
+                if chk.returncode == 0:
+                    raw = (chk.stdout or "").strip()
+                    if not raw.startswith("{"):
+                        return {"valid": True}
+                    try:
+                        if bool(json.loads(raw).get("valid")):
+                            return {"valid": True}
+                    except ValueError:
+                        pass
+        return {"valid": False}
+
+    def exec_cmd(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._resolve_root(str(params["project_root"]))
+        wid = str(params["workspace_id"])
+        tok = self._load_token(wid)
+        if not tok:
+            raise RuntimeError(f"missing lease token for workspace {wid!r}")
+        raw_cmd = params["command"]
+        if not isinstance(raw_cmd, Sequence) or isinstance(raw_cmd, (str, bytes)) or not raw_cmd:
+            raise ValueError("command must be a non-empty list")
+        cwd = params.get("cwd")
+        timeout = params.get("timeout")
+        args: list[Any] = [
+            "operator",
+            "exec",
+            wid,
+            "--lease-token",
+            tok,
+            *(["--cwd", str(cwd)] if cwd else ()),
+            *(["--timeout", str(int(timeout))] if timeout is not None else ()),
+            "--json",
+            "--",
+            *[str(c) for c in raw_cmd],
+        ]
+        proc = self._ex(args, timeout=timeout, secret=tok)
+        raw = (proc.stdout or "").strip()
+        if raw.startswith("{"):
+            try:
+                d = json.loads(raw)
+                if isinstance(d, Mapping) and "exit_code" in d:
+                    return {
+                        "exit_code": int(d["exit_code"]),
+                        "stdout": str(d.get("stdout") or "").replace(tok, "[REDACTED]"),
+                        "stderr": _redact(str(d.get("stderr") or ""), tok),
+                    }
+            except ValueError:
+                pass
+        if proc.returncode:
+            raise RuntimeError(_redact((proc.stderr or raw or f"exec {wid} failed").strip(), tok))
+        return {
+            "exit_code": 0,
+            "stdout": (proc.stdout or "").replace(tok, "[REDACTED]"),
+            "stderr": _redact(proc.stderr or "", tok),
+        }
+
+    def _fs(
+        self,
+        project_root: str,
+        op: str,
+        wid: str,
+        payload: Mapping[str, Any],
+        *,
+        mut: bool = False,
+    ) -> dict[str, Any]:
+        root = self._resolve_root(project_root)
+        parg = self._parg(project_root)
+        sl = "@main" if _is_main_ws(wid) else wid
+        if mut:
+            _not_main_ws(sl, op)
+        body = {
+            **{k: v for k, v in payload.items() if k != "lease_token"},
+            "op": op,
+            "target": sl,
+            "project": parg,
+        }
+        d = self._op(["fs", op, sl, "--project", root, "--stdin-json"], stdin=json.dumps(body))
+        d.pop("lease_token", None)
+        return d
+
+    def fs_read(self, params: dict[str, Any]) -> dict[str, Any]:
+        rel = str(params["path"])
+        offset_line = max(1, int(params.get("offset_line") or 1))
+        limit_lines = int(params.get("limit_lines") or 400)
+        end = offset_line + limit_lines - 1 if limit_lines > 0 else 0
+        d = self._fs(
+            str(params["project_root"]),
+            "read",
+            str(params.get("workspace_id") or ""),
+            {"path": rel, "start_line": offset_line, **({"end_line": end} if end > 0 else {})},
+        )
+        content = str(d.get("content") or "")
+        return {
+            "ok": True,
+            "path": d.get("path") or rel,
+            "content": content,
+            "sha256": str(d.get("sha256") or ""),
+            "total_lines": int(d["total_lines"])
+            if d.get("total_lines") is not None
+            else len(content.splitlines()),
+        }
+
+    def fs_grep(self, params: dict[str, Any]) -> dict[str, Any]:
+        rel = params.get("path")
+        d = self._fs(
+            str(params["project_root"]),
+            "grep",
+            str(params.get("workspace_id") or ""),
+            {"pattern": str(params["pattern"]), **({"path": str(rel)} if rel else {})},
+        )
+        return {
+            "ok": True,
+            "matches": [_grep_item(m) for m in (d.get("matches") or ())],
+            "truncated": bool(d.get("truncated")),
+        }
+
+    def fs_glob(self, params: dict[str, Any]) -> dict[str, Any]:
+        d = self._fs(
+            str(params["project_root"]),
+            "glob",
+            str(params.get("workspace_id") or ""),
+            {"pattern": str(params["pattern"])},
+        )
+        raw = d.get("paths") if "paths" in d else d.get("matches")
+        return {
+            "ok": True,
+            "paths": [str(x) for x in (raw or ())],
+            "truncated": bool(d.get("truncated")),
+        }
+
+    def fs_diff(self, params: dict[str, Any]) -> dict[str, Any]:
+        base_ref = params.get("base_ref")
+        d = self._fs(
+            str(params["project_root"]),
+            "diff",
+            str(params.get("workspace_id") or ""),
+            {"base_ref": str(base_ref)} if base_ref else {},
+        )
+        return {"ok": True, "diff": str(d.get("diff") or ""), "truncated": bool(d.get("truncated"))}
+
+    def fs_write(self, params: dict[str, Any]) -> dict[str, Any]:
+        rel = str(params["path"])
+        content = str(params["content"])
+        exp = params.get("expected_sha256")
+        d = self._fs(
+            str(params["project_root"]),
+            "write",
+            str(params["workspace_id"]),
+            {"path": rel, "content": content, **({"expected_sha256": str(exp)} if exp else {})},
+            mut=True,
+        )
+        nbytes = (
+            d["bytes"]
+            if d.get("bytes") is not None
+            else (d["size_bytes"] if d.get("size_bytes") is not None else len(content.encode("utf-8")))
+        )
+        return {
+            "ok": True,
+            "path": d.get("path") or rel,
+            "sha256": str(d.get("sha256") or ""),
+            "bytes": int(nbytes),
+        }
+
+    def fs_edit(self, params: dict[str, Any]) -> dict[str, Any]:
+        wid = str(params["workspace_id"])
+        _not_main_ws(wid, "edit")
+        edits = params.get("edits")
+        if not isinstance(edits, Sequence) or not edits:
+            raise ValueError("empty edits")
+        rel = str(params["path"])
+        sha = str(params.get("expected_sha256") or "")
+        if not sha:
+            sha = str(
+                self.fs_read({
+                    "project_root": params["project_root"],
+                    "workspace_id": wid,
+                    "path": rel,
+                    "offset_line": 1,
+                    "limit_lines": 1,
+                }).get("sha256")
+                or ""
+            )
+        total = 0
+        for item in edits:
+            ne = _normalize_edit(item)
+            d = self._fs(
+                str(params["project_root"]),
+                "edit",
+                wid,
+                {
+                    "path": rel,
+                    "old_text": ne["old_string"],
+                    "new_text": ne["new_string"],
+                    **({"expected_sha256": sha} if sha else {}),
+                },
+                mut=True,
+            )
+            total += int(d["replacements"]) if d.get("replacements") is not None else 1
+            sha = str(d.get("sha256") or "")
+        return {"ok": True, "path": rel, "sha256": sha, "replacements": total}
+
+    def park(self, params: dict[str, Any]) -> dict[str, Any]:
+        root = self._resolve_root(str(params["project_root"]))
+        wid = str(params["workspace_id"])
+        holder = str(params["holder"])
+        reason = params.get("reason")
+        d = self._op([
+            "park",
+            wid,
+            "--holder",
+            holder,
+            *(["--reason", str(reason)] if reason else ()),
+            "--json",
+        ])
+        return _lease_dict(str(d.get("slot_id") or wid), root, holder, state="parked")
+
+    def release(self, params: dict[str, Any]) -> dict[str, Any]:
+        self._resolve_root(str(params["project_root"]))
+        wid = str(params["workspace_id"])
+        holder = str(params["holder"])
+        discard = bool(params.get("discard", False))
+        self._op([
+            "release",
+            wid,
+            "--holder",
+            holder,
+            *(["--discard"] if discard else ()),
+            "--json",
+        ])
+        self._drop_token(wid)
+        return {"ok": True, "workspace_id": wid, "released": True}
+
+    def guard_eval(self, params: dict[str, Any]) -> dict[str, Any]:
+        raw_tokens = params.get("tokens")
+        tokens = (
+            [str(t) for t in raw_tokens]
+            if isinstance(raw_tokens, Sequence) and not isinstance(raw_tokens, (str, bytes))
+            else []
+        )
+        args = params.get("args")
+        ctx = params.get("context")
+        ctx_map = ctx if isinstance(ctx, Mapping) else {}
+        td = _norm_lower(self._tokens_dir) if self._tokens_dir is not None else ""
+        if not td and ctx_map.get("state_dir"):
+            td = _norm_lower(Path(str(ctx_map["state_dir"])) / "agent-devcontainers-tokens")
+
+        for raw in _extract_strings(tokens, args):
+            lo = raw.replace("\\", "/").lower()
+            if any(k in lo for k in _PROTECTED_TOKENS):
+                return {"decision": _guard_decision("deny", "protected engine state")}
+            if td and td in lo:
+                return {"decision": _guard_decision("deny", "protected lease token")}
+
+        di = next((i for i, a in enumerate(tokens) if a.rsplit("/", 1)[-1] == _DE), -1)
+        if di >= 0 and di + 1 < len(tokens) and tokens[di + 1].rsplit("/", 1)[-1] == _DE:
+            di += 1
+        if di < 0 or di + 1 >= len(tokens):
+            return {"decision": None}
+
+        if tokens[di + 1] == "operator" and di + 2 < len(tokens):
+            sub, rest = tokens[di + 2], tokens[di + 3 :]
+        else:
+            sub, rest = tokens[di + 1], tokens[di + 2 :]
+
+        if sub == "acquire":
+            eff = str(ctx_map.get("root_session_id") or ctx_map.get("session_id") or "").strip()
+            sv: list[str] = []
+            j = 0
+            while j < len(rest):
+                tk = rest[j]
+                if tk == "--session":
+                    sv.append(rest[j + 1] if j + 1 < len(rest) else "")
+                    j += 2
+                    continue
+                if tk.startswith("--session="):
+                    sv.append(tk[10:])
+                j += 1
+            if not eff:
+                return {
+                    "decision": _guard_decision(
+                        "deny", "missing root_session_id for devcontainer-orchestrator acquire"
+                    )
+                }
+            if len(sv) > 1:
+                return {
+                    "decision": _guard_decision(
+                        "deny", "duplicate --session in devcontainer-orchestrator acquire"
+                    )
+                }
+            if len(sv) == 1 and sv[0].strip() != eff:
+                return {
+                    "decision": _guard_decision(
+                        "deny", f"spoofed --session (expected {eff!r})"
+                    )
+                }
+            if "--ephemeral" in rest and not sv:
+                return {
+                    "decision": _guard_decision(
+                        "deny",
+                        f"devcontainer-orchestrator acquire --ephemeral requires --session {eff!r}",
+                    )
+                }
+            if "--ephemeral" in rest:
+                return {"decision": _guard_decision("ask", "ephemeral")}
+            if not sv:
+                return {
+                    "decision": _guard_decision(
+                        "rewrite",
+                        "inject --session",
+                        rewritten_command=shlex.join([*tokens, "--session", eff]),
+                    )
+                }
+        if (
+            (sub == "release" and "--discard" in rest)
+            or (sub == "rescue" and "purge" in rest)
+            or sub in ("auth-unlock", "pause", "quota")
+        ):
+            return {"decision": _guard_decision("ask", sub)}
+        if sub == "park" and not any(x == "--reason" or x.startswith("--reason=") for x in rest):
+            return {"decision": _guard_decision("ask", "park")}
+        if sub == "exec" and any(x == "--lease-token" or x.startswith("--lease-token=") for x in rest):
+            return {"decision": _guard_decision("ask", "direct devcontainer-orchestrator exec")}
+        return {"decision": None}
+
+
+def main(argv: list[str] | None = None) -> int:
+    return run_cli(DevSlotsApp, "delivery-gate dev-slots workspace app", argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

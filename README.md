@@ -22,6 +22,9 @@ The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and
 
 | App | Aliases | Provides | Summary |
 | :--- | :--- | :--- | :--- |
+| `antigravity` | — | `harness`, `guard` | Install the Antigravity plugin bundle, MCP server definitions, standalone `guard` binary, and thin `deliver.py` bridge. |
+| `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts and daemon health via the `auto-review` CLI. |
+| `dev-slots` | `agent-devcontainers` | `workspace`, `guard` | Manage isolated `devcontainer-orchestrator` slots, lease tokens, filesystem operations, and slot command guards. |
 | `github` | `github-issues` | `forge`, `tracker`, `guard` | Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and `gh` CLI guard rules. |
 | `linear` | — | `tracker` | Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL. |
 | `local-worktree` | — | `workspace`, `guard` | Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards. |
@@ -38,6 +41,11 @@ The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and
 | `github-autoreview` | `auto-review` | Require `auto-review` and `human-approval` while excluding automated review body markers. |
 | `strict-code-gates` | — | Require CI checks, linter checks, open task references, and test-writer validation. |
 
+## Cross-Platform Nuitka Builds
+
+The release workflow builds `--standalone` Nuitka archives for `windows-amd64`, `linux-amd64`, and `darwin-arm64` via `scripts/build_nuitka.py`.
+Run `scripts/update_index_release.py` after a release to populate archive `sha256` values and refresh `manifest_sha256` entries in `index.json`.
+
 ## Verification
 
 1. Run the test suite from the repository root.
@@ -50,5 +58,6 @@ python3 -m unittest discover -s tests -v
 
 ```sh
 python3 scripts/scan.py --tree .
+python3 scripts/scan.py --history
 python3 -m compileall -q apps shared scripts tests
 ```

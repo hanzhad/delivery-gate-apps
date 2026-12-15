@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Scan tree for forbidden content
+        run: python scripts/scan.py --tree . --own-repo hanzhad/delivery-gate-apps
+
+      - name: Scan git history for forbidden content
+        run: python scripts/scan.py --history --own-repo hanzhad/delivery-gate-apps
+
+      - name: Compile Python sources
+        run: python -m compileall -q apps shared scripts tests
+
+      - name: Run full test suite
+        run: python -m unittest discover -s tests -v
+
+      - name: Run catalog validation tests
+        run: python -m unittest tests/test_catalog.py -v

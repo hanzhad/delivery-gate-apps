@@ -1,0 +1,61 @@
+{
+  "schema": 1,
+  "name": "antigravity",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "harness",
+    "guard"
+  ],
+  "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+  "license": "MIT",
+  "harness": {
+    "bundle_dir": "bundle"
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "antigravity.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "antigravity"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "antigravity"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use antigravity when integrating delivery-gate hooks, MCP tools, rules, and skills into Antigravity IDE.",
+    "prerequisites": [
+      "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "target_dir": {
+          "type": "string",
+          "description": "Optional relative plugin installation directory override."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "presets": [
+        {
+          "app": "official",
+          "name": "dev-slots-github"
+        }
+      ],
+      "forge": {
+        "kind": "github",
+        "repo": "acme/demo"
+      }
+    }
+  }
+}

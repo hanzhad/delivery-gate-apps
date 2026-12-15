@@ -1,0 +1,8 @@
+{
+  "name": "delivery-gate",
+  "displayName": "PR Gate & Workspace Delivery",
+  "version": "0.1.0",
+  "description": "Pull request merge gate and isolated workspace delivery harness for Antigravity.",
+  "logo": "assets/logo.svg",
+  "repository": "https://github.com/hanzhad/delivery-gate"
+}

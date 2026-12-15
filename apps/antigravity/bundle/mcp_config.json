@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "delivery-gate-ro": {
+      "command": "${DELIVERY_GATE_BIN}",
+      "args": ["mcp", "--mode", "ro"]
+    },
+    "delivery-gate-rw": {
+      "command": "${DELIVERY_GATE_BIN}",
+      "args": ["mcp", "--mode", "rw"]
+    }
+  }
+}

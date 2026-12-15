@@ -1,0 +1,70 @@
+{
+  "schema": 1,
+  "name": "auto-review",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "reviewer"
+  ],
+  "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "auto-review.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "auto-review"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "auto-review"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use auto-review to require clean automated pull request reviews before merging.",
+    "prerequisites": [
+      "auto-review daemon registered for the target repository (local, WSL, or SSH)"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "trusted_logins": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "GitHub logins trusted to post auto-review markers."
+        },
+        "harness": {
+          "type": "string",
+          "description": "Optional active harness name checked in auto-review status."
+        },
+        "ssh_target": {
+          "type": "string",
+          "description": "Optional ssh target or wsl/local override for running auto-review."
+        }
+      },
+      "additionalProperties": true
+    },
+    "config_example": {
+      "version": 2,
+      "gates": {
+        "reviewers": [
+          {
+            "kind": "auto-review"
+          },
+          {
+            "kind": "human-approval",
+            "exclude_body_markers": [
+              "<!-- auto-review:",
+              "Automated review. Not an approval."
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

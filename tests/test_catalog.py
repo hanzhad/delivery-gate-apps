@@ -1,17 +1,25 @@
-"""Catalog, manifest, preset, portability, and subprocess stdio contract tests."""
+"""Catalog, manifest, preset, portability, release-script, and subprocess stdio contract tests."""
 
 from __future__ import annotations
 
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import build_nuitka  # noqa: E402
+import update_index_release  # noqa: E402
+
 VALID_PROVIDES = frozenset(
     {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets"}
 )
@@ -26,6 +34,9 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "github": REPO_ROOT / "apps" / "github" / "github_app.py",
     "linear": REPO_ROOT / "apps" / "linear" / "linear_app.py",
     "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
+    "dev-slots": REPO_ROOT / "apps" / "dev-slots" / "dev_slots.py",
+    "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
+    "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
 }
 
 
@@ -70,6 +81,7 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(index["schema"], 1)
         self.assertEqual(index["name"], "official")
         self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
+        self.assertEqual(set(build_nuitka.APP_SPECS), set(APP_ENTRYPOINTS))
 
         for name, entry in index["apps"].items():
             app_json_path = REPO_ROOT / "apps" / name / "app.json"
@@ -132,6 +144,9 @@ class CatalogValidationTests(unittest.TestCase):
             for hk in cfg.get("hooks", []):
                 self.assertRegex(hk["app"], IDENT_RE)
                 self.assertRegex(hk["action"], IDENT_RE)
+            for pr in cfg.get("presets", []):
+                self.assertRegex(pr["app"], IDENT_RE)
+                self.assertRegex(pr["name"], IDENT_RE)
 
     def test_github_autoreview_preset_has_exclude_body_markers(self) -> None:
         preset = json.loads(
@@ -155,40 +170,79 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertNotIn("import adapters", src, name)
 
     def test_every_app_subprocess_stdio_lifecycle_and_role_methods(self) -> None:
-        role_calls: dict[str, tuple[str, dict[str, Any]]] = {
-            "starter": ("action.describe", {}),
-            "local-worktree": ("workspace.resolve_project_root", {"raw_path": "."}),
-            "github": (
-                "tracker.extract_refs",
-                {"text": "Fixes acme/demo#12", "options": {"repos": ["acme/demo"]}},
-            ),
-            "linear": (
-                "tracker.extract_refs",
-                {"text": "Fixes ENG-42", "options": {"teams": ["ENG"]}},
-            ),
-            "self-review": (
-                "action.run",
-                {
-                    "action": "run",
-                    "event": {"options": {"require_clean": True}},
-                    "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
-                },
-            ),
-        }
-        for name, entry in APP_ENTRYPOINTS.items():
-            method, params = role_calls[name]
-            resps = _rpc_subprocess(
-                entry,
-                [
-                    {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": name}},
-                    {"api_version": 1, "id": 2, "method": method, "params": params},
-                    {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
-                ],
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            role_calls: dict[str, tuple[str, dict[str, Any]]] = {
+                "starter": ("action.describe", {}),
+                "local-worktree": ("workspace.resolve_project_root", {"raw_path": "."}),
+                "github": (
+                    "tracker.extract_refs",
+                    {"text": "Fixes acme/demo#12", "options": {"repos": ["acme/demo"]}},
+                ),
+                "linear": (
+                    "tracker.extract_refs",
+                    {"text": "Fixes ENG-42", "options": {"teams": ["ENG"]}},
+                ),
+                "self-review": (
+                    "action.run",
+                    {
+                        "action": "run",
+                        "event": {"options": {"require_clean": True}},
+                        "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
+                    },
+                ),
+                "dev-slots": ("workspace.resolve_project_root", {"raw_path": "/projects/demo"}),
+                "auto-review": (
+                    "reviewer.format_rollup_bypass_marker",
+                    {"head_sha": "a" * 40, "slice_count": 2},
+                ),
+                "antigravity": (
+                    "harness.check",
+                    {"target_dir": str(tmp_path / "missing-plugin"), "delivery_gate_bin": "delivery-gate"},
+                ),
+            }
+            for name, entry in APP_ENTRYPOINTS.items():
+                method, params = role_calls[name]
+                resps = _rpc_subprocess(
+                    entry,
+                    [
+                        {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": name}},
+                        {"api_version": 1, "id": 2, "method": method, "params": params},
+                        {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+                    ],
+                )
+                self.assertEqual(len(resps), 3, name)
+                self.assertTrue(all(r["ok"] for r in resps), (name, resps))
+                self.assertEqual(resps[0]["result"]["name"], name)
+                self.assertEqual(resps[2]["result"]["stopped"], True)
+
+    def test_update_index_release_updates_checksums_and_manifest_hashes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            shutil.copy2(REPO_ROOT / "index.json", copy_root / "index.json")
+
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            digest = "f" * 64
+            sums_file.write_text(
+                f"{digest}  starter-0.2.0-linux-amd64.tar.gz\n", encoding="utf-8"
             )
-            self.assertEqual(len(resps), 3, name)
-            self.assertTrue(all(r["ok"] for r in resps), (name, resps))
-            self.assertEqual(resps[0]["result"]["name"], name)
-            self.assertEqual(resps[2]["result"]["stopped"], True)
+            parsed = update_index_release.parse_checksums([sums_file])
+            update_index_release.update_catalog(
+                copy_root,
+                version="0.2.0",
+                repo="acme/apps",
+                checksums=parsed,
+            )
+            updated_idx = json.loads((copy_root / "index.json").read_text(encoding="utf-8"))
+            starter_art = updated_idx["apps"]["starter"]["artifacts"]["linux-amd64"]
+            self.assertEqual(starter_art["sha256"], digest)
+            self.assertIn("/v0.2.0/starter-0.2.0-linux-amd64.tar.gz", starter_art["url"])
+            self.assertEqual(
+                updated_idx["apps"]["starter"]["manifest_sha256"],
+                _sha256(copy_root / "apps" / "starter" / "app.json"),
+            )
 
 
 if __name__ == "__main__":

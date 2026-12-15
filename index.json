@@ -8,6 +8,103 @@
     "github-autoreview"
   ],
   "apps": {
+    "antigravity": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "harness",
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+      "prerequisites": [
+        "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
+      "manifest_sha256": "ddbb945e429c44581a463520fe741c0e0eb9cb88dc0ddfe3871b24cbb170f6a5",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "antigravity.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "antigravity"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "antigravity"
+        }
+      }
+    },
+    "auto-review": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "reviewer"
+      ],
+      "aliases": [],
+      "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
+      "prerequisites": [
+        "auto-review daemon registered for the target repository (local, WSL, or SSH)"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
+      "manifest_sha256": "cab9ec839cfc6a85aabf48120c099877222378a659f01d20a876606fa3c83aa0",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "auto-review.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "auto-review"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "auto-review"
+        }
+      }
+    },
+    "dev-slots": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "workspace",
+        "guard"
+      ],
+      "aliases": [
+        "agent-devcontainers"
+      ],
+      "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
+      "prerequisites": [
+        "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/dev-slots/app.json",
+      "manifest_sha256": "e3fa6d57e85d1beab65d9b97aff780da04f170bc36f3de551700d615f68d9e41",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "dev-slots.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "dev-slots"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "dev-slots"
+        }
+      }
+    },
     "github": {
       "version": "0.1.0",
       "api_version": 1,
