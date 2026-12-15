@@ -21,7 +21,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "95f127d56324d892e38eca3a008986b29f29ce22b69b802339ec75f22b5f45d8",
+      "manifest_sha256": "48dd704be6a7f05e38d49be3d882f230b92e0548b51a94d46ca321da4117aacf",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-windows-amd64.zip",
@@ -52,7 +52,7 @@
         "auto-review daemon registered for the target repository (local, WSL, or SSH)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "dcd66bf7b9eb86e3ab9fc2a0b7de8c7f4ce757d8c2d140d956a09bb85711df08",
+      "manifest_sha256": "87f5a8ea26c0119dc6dcd7389e059356cdd146314bef4214f9f45789f8437e87",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-windows-amd64.zip",
@@ -86,7 +86,7 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/dev-slots/app.json",
-      "manifest_sha256": "cbf1b736d5be57fe5a137a21a16326aa1b018ec20c69df52b709e1d9f8588ca8",
+      "manifest_sha256": "d5ff3f2ce185e111c57eb21dc30322b6d3381153224dde54089f7de268bc5850",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-windows-amd64.zip",
@@ -121,7 +121,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "d24bfc54ec211fa0b9d6b3fd60d687eb8a9776d0a5892795b1a3db761f3d4b17",
+      "manifest_sha256": "40bb04330ec93f23ab68e68c60166f3db4ae1332284753ed1b5b2bdb5206d39a",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-windows-amd64.zip",
@@ -152,7 +152,7 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "5123738a03ae6e4034d23b70bd02f441ef313f33b55832bc31e4d349bb980194",
+      "manifest_sha256": "1f6f4b11bf67661af135c9aeea1920bef82741e1218342c5973dd0ba320df284",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-windows-amd64.zip",
@@ -184,7 +184,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "885d830b559f4e672fd8814956b1ae9a640c3db837f3adb788891cb548078cdc",
+      "manifest_sha256": "4a03deaf85346d202d22abb149d1ce070094cb2b02fc0cd7eb8552509effb324",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-windows-amd64.zip",
@@ -215,7 +215,7 @@
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "1159c93e63e91de776b16a28bf27dadcf4d30908205edce5eee3336b02846a60",
+      "manifest_sha256": "9ae960be4dc93f620889832e98255370f9c08adb95e78976217cbc030416d0c9",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-windows-amd64.zip",
@@ -244,7 +244,7 @@
       "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "ffbbbb1f2e30477f5205b27fb68b51c9259830aaf3cc9eb25bdefed600eaf2fd",
+      "manifest_sha256": "0e7ed0f7064fcdb459bbda763395cea2973644434d5f5ce7ff3f73f507348884",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-windows-amd64.zip",

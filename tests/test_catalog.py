@@ -86,6 +86,7 @@ class CatalogValidationTests(unittest.TestCase):
         for name, entry in index["apps"].items():
             app_json_path = REPO_ROOT / "apps" / name / "app.json"
             self.assertTrue(app_json_path.is_file(), app_json_path)
+            self.assertNotIn(b"\r\n", app_json_path.read_bytes(), f"{name}/app.json must use LF")
             self.assertEqual(entry["manifest_sha256"], _sha256(app_json_path))
             self.assertEqual(entry["api_version"], 1)
             manifest = json.loads(app_json_path.read_text(encoding="utf-8"))

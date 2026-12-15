@@ -64,14 +64,14 @@ def update_catalog(
             app_entry["artifacts"][plat]["url"] = art["url"]
             app_entry["artifacts"][plat]["sha256"] = digest
 
-        app_json_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+        app_json_path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
         app_entry["manifest_sha256"] = _sha256(app_json_path)
 
     for preset_name, preset_entry in index.get("presets", {}).items():
         preset_path = root / "presets" / f"{preset_name}.json"
         preset_entry["sha256"] = _sha256(preset_path)
 
-    index_path.write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    index_path.write_bytes((json.dumps(index, indent=2) + "\n").encode("utf-8"))
 
 
 def main(argv: list[str] | None = None) -> int:
