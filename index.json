@@ -1,0 +1,218 @@
+{
+  "schema": 1,
+  "name": "official",
+  "generated_at": "2026-12-16T00:00:00Z",
+  "default_presets": [
+    "local-worktree-github",
+    "dev-slots-github",
+    "github-autoreview"
+  ],
+  "apps": {
+    "github": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "forge",
+        "tracker",
+        "guard"
+      ],
+      "aliases": [
+        "github-issues"
+      ],
+      "summary": "Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and gh CLI guard rules.",
+      "prerequisites": [
+        "gh CLI installed and authenticated"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
+      "manifest_sha256": "49632302e75fc64d9de7555ddef44d6dfc130b16295703cdbfb33481ea5add38",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "github.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "github"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "github"
+        }
+      }
+    },
+    "linear": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "tracker"
+      ],
+      "aliases": [],
+      "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
+      "prerequisites": [
+        "LINEAR_API_KEY environment variable"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
+      "manifest_sha256": "707a9c0639773721a3f8e3befe639fe81f85eecee7ee07894a3172487d7e7f68",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "linear.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "linear"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "linear"
+        }
+      }
+    },
+    "local-worktree": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "workspace",
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
+      "prerequisites": [
+        "git >= 2.25"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
+      "manifest_sha256": "83ba4d76e6d3320b49978589a7f35d20d41b7a842b3e4f8b49c3fc43fba1478b",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "local-worktree.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "local-worktree"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "local-worktree"
+        }
+      }
+    },
+    "self-review": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
+      "prerequisites": [
+        "git >= 2.25 (only when diff_text is omitted)"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
+      "manifest_sha256": "b5dfe5f3c972d58245083cfbf358f2637804ce68356431854e8c614bd35598e0",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "self-review.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "self-review"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "self-review"
+        }
+      }
+    },
+    "starter": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
+      "manifest_sha256": "7c1867134e6801a74654c7a052490d4af61df80333c70a21af660e2ff7b455ae",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "starter.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "starter"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "starter"
+        }
+      }
+    }
+  },
+  "presets": {
+    "agent-devcontainers-github": {
+      "version": 2,
+      "summary": "Configure agent-devcontainers workspaces with GitHub forge, gh_guard rules, and docs-only path relaxation.",
+      "requires_apps": [
+        "agent-devcontainers",
+        "github"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github.json",
+      "sha256": "bef6dfd3ffe4e4a6bf6f32fdd85d90f3c30466f7a42c9d13b69a5b967bd9cb37"
+    },
+    "dev-slots-github": {
+      "version": 2,
+      "summary": "Configure dev-slots workspaces with GitHub forge and docs-only path relaxation.",
+      "requires_apps": [
+        "dev-slots",
+        "github"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/dev-slots-github.json",
+      "sha256": "649e9bcc7420daef347099dc9b9241074950f9c7d9fefead42d73f2dfa0125ac"
+    },
+    "github-autoreview": {
+      "version": 2,
+      "summary": "Require auto-review and human approval while excluding automated review body markers.",
+      "requires_apps": [
+        "auto-review"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview.json",
+      "sha256": "00718fe8d0d8e5f616efafa455f76dffd21b8ec46574b2877bb6538f7b38b701"
+    },
+    "local-worktree-github": {
+      "version": 2,
+      "summary": "Configure local-worktree workspaces with GitHub forge and docs-only path relaxation.",
+      "requires_apps": [
+        "local-worktree",
+        "github"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github.json",
+      "sha256": "6c3c639294aec024ebed1dcd10d08f145c74725c6e998425f7e0fac1e5d0b17e"
+    },
+    "strict-code-gates": {
+      "version": 2,
+      "summary": "Require CI checks, linter checks, open task references, and test-writer validation.",
+      "requires_apps": [],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates.json",
+      "sha256": "69979c2b91ae3366cd70785be2cd5be3337b43168b00233611e7259bcd893490"
+    }
+  }
+}

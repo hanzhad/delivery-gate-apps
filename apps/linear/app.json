@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "linear",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "tracker"
+  ],
+  "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "linear.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "linear"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "linear"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use linear when pull requests reference Linear issue keys or require Linear staging plan tickets.",
+    "prerequisites": [
+      "LINEAR_API_KEY environment variable"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "teams": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["*"],
+          "description": "Allowed Linear team key prefixes."
+        },
+        "default_team": {
+          "type": "string",
+          "description": "Default team key used when creating staging plan issues."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "trackers": [
+        {
+          "kind": "linear",
+          "teams": [
+            "ENG"
+          ],
+          "default_team": "ENG"
+        }
+      ]
+    }
+  }
+}

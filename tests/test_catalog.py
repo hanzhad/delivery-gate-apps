@@ -1,0 +1,195 @@
+"""Catalog, manifest, preset, portability, and subprocess stdio contract tests."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+VALID_PROVIDES = frozenset(
+    {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets"}
+)
+IDENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+URL_SCHEME_RE = re.compile(r"(?:https?|ssh|git|file)://", re.I)
+HOME_PATH_RE = re.compile(r"(?:/home/|/Users/|[A-Za-z]:[\\/])", re.I)
+PLATFORMS = ("windows-amd64", "linux-amd64", "darwin-arm64")
+
+APP_ENTRYPOINTS: dict[str, Path] = {
+    "starter": REPO_ROOT / "apps" / "starter" / "starter.py",
+    "local-worktree": REPO_ROOT / "apps" / "local-worktree" / "local_worktree.py",
+    "github": REPO_ROOT / "apps" / "github" / "github_app.py",
+    "linear": REPO_ROOT / "apps" / "linear" / "linear_app.py",
+    "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
+}
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _walk_strings(node: Any):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, Mapping):
+        for v in node.values():
+            yield from _walk_strings(v)
+    elif isinstance(node, Sequence) and not isinstance(node, (str, bytes)):
+        for item in node:
+            yield from _walk_strings(item)
+
+
+def _rpc_subprocess(entry: Path, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+    proc = subprocess.run(
+        [sys.executable, "-B", str(entry), "--stdio"],
+        input=payload,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(
+            f"{entry.name} exited {proc.returncode}: stderr={proc.stderr!r}"
+        )
+    return [
+        json.loads(line) for line in proc.stdout.splitlines() if line.strip()
+    ]
+
+
+class CatalogValidationTests(unittest.TestCase):
+    def test_index_schema_and_hashes_match_disk(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(index["schema"], 1)
+        self.assertEqual(index["name"], "official")
+        self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
+
+        for name, entry in index["apps"].items():
+            app_json_path = REPO_ROOT / "apps" / name / "app.json"
+            self.assertTrue(app_json_path.is_file(), app_json_path)
+            self.assertEqual(entry["manifest_sha256"], _sha256(app_json_path))
+            self.assertEqual(entry["api_version"], 1)
+            manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
+            self.assertEqual(entry["version"], manifest["version"])
+            self.assertEqual(entry["provides"], manifest["provides"])
+            self.assertEqual(entry.get("aliases", []), manifest.get("aliases", []))
+            self.assertEqual(entry["summary"], manifest["summary"])
+            self.assertEqual(
+                entry["prerequisites"], manifest["agent"]["prerequisites"]
+            )
+            self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
+
+        preset_files = sorted((REPO_ROOT / "presets").glob("*.json"))
+        self.assertEqual(
+            set(index["presets"]), {p.stem for p in preset_files}
+        )
+        for p_path in preset_files:
+            meta = index["presets"][p_path.stem]
+            self.assertEqual(meta["sha256"], _sha256(p_path))
+            self.assertEqual(meta["version"], 2)
+
+    def test_every_app_json_schema_and_portable_config_example(self) -> None:
+        for name in APP_ENTRYPOINTS:
+            app_dir = REPO_ROOT / "apps" / name
+            self.assertTrue((app_dir / "README.md").is_file(), f"missing README in {name}")
+            manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["schema"], 1)
+            self.assertEqual(manifest["name"], name)
+            self.assertEqual(manifest["api_version"], 1)
+            self.assertTrue(manifest["provides"])
+            self.assertTrue(set(manifest["provides"]).issubset(VALID_PROVIDES))
+            self.assertTrue(manifest["summary"].strip())
+
+            agent = manifest["agent"]
+            self.assertTrue(isinstance(agent["when_to_use"], str) and agent["when_to_use"].strip())
+            self.assertIsInstance(agent["prerequisites"], list)
+            self.assertIsInstance(agent["options_schema"], dict)
+            cfg = agent["config_example"]
+            self.assertIsInstance(cfg, dict)
+            self.assertEqual(cfg.get("version"), 2)
+
+            # Zero URLs and zero absolute/home paths in config_example
+            for text in _walk_strings(cfg):
+                self.assertFalse(URL_SCHEME_RE.search(text), f"{name}: URL in {text!r}")
+                self.assertFalse(HOME_PATH_RE.search(text), f"{name}: path in {text!r}")
+                self.assertFalse(text.startswith("/"), f"{name}: leading slash in {text!r}")
+                self.assertNotIn("..", text.split("/"), f"{name}: traversal in {text!r}")
+
+            # Identifier validation on config_example fields
+            if "workspace" in cfg:
+                self.assertRegex(cfg["workspace"]["kind"], IDENT_RE)
+            if "forge" in cfg:
+                self.assertRegex(cfg["forge"]["kind"], IDENT_RE)
+            for tr in cfg.get("trackers", []):
+                self.assertRegex(tr["kind"], IDENT_RE)
+            for hk in cfg.get("hooks", []):
+                self.assertRegex(hk["app"], IDENT_RE)
+                self.assertRegex(hk["action"], IDENT_RE)
+
+    def test_github_autoreview_preset_has_exclude_body_markers(self) -> None:
+        preset = json.loads(
+            (REPO_ROOT / "presets" / "github-autoreview.json").read_text(encoding="utf-8")
+        )
+        reviewers = preset["gates"]["reviewers"]
+        by_kind = {r["kind"]: r for r in reviewers}
+        self.assertIn("auto-review", by_kind)
+        self.assertIn("human-approval", by_kind)
+        self.assertEqual(
+            by_kind["human-approval"]["exclude_body_markers"],
+            ["<!-- auto-review:", "Automated review. Not an approval."],
+        )
+
+    def test_apps_have_zero_core_or_adapters_imports(self) -> None:
+        for name, entry in APP_ENTRYPOINTS.items():
+            src = entry.read_text(encoding="utf-8")
+            self.assertNotIn("from core", src, name)
+            self.assertNotIn("import core", src, name)
+            self.assertNotIn("from adapters", src, name)
+            self.assertNotIn("import adapters", src, name)
+
+    def test_every_app_subprocess_stdio_lifecycle_and_role_methods(self) -> None:
+        role_calls: dict[str, tuple[str, dict[str, Any]]] = {
+            "starter": ("action.describe", {}),
+            "local-worktree": ("workspace.resolve_project_root", {"raw_path": "."}),
+            "github": (
+                "tracker.extract_refs",
+                {"text": "Fixes acme/demo#12", "options": {"repos": ["acme/demo"]}},
+            ),
+            "linear": (
+                "tracker.extract_refs",
+                {"text": "Fixes ENG-42", "options": {"teams": ["ENG"]}},
+            ),
+            "self-review": (
+                "action.run",
+                {
+                    "action": "run",
+                    "event": {"options": {"require_clean": True}},
+                    "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
+                },
+            ),
+        }
+        for name, entry in APP_ENTRYPOINTS.items():
+            method, params = role_calls[name]
+            resps = _rpc_subprocess(
+                entry,
+                [
+                    {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": name}},
+                    {"api_version": 1, "id": 2, "method": method, "params": params},
+                    {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+                ],
+            )
+            self.assertEqual(len(resps), 3, name)
+            self.assertTrue(all(r["ok"] for r in resps), (name, resps))
+            self.assertEqual(resps[0]["result"]["name"], name)
+            self.assertEqual(resps[2]["result"]["stopped"], True)
+
+
+if __name__ == "__main__":
+    unittest.main()

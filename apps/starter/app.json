@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "name": "starter",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "hooks"
+  ],
+  "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "starter.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "starter"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/starter-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "starter"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use starter as a neutral reference app or lightweight diff-substring hook check.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "forbidden_substrings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Substrings that trigger a finding when added in diff_text."
+        },
+        "require_clean": {
+          "type": "boolean",
+          "default": false,
+          "description": "Tighten the gate verdict to FIX_FINDINGS when any forbidden substring matches."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "hooks": [
+        {
+          "id": "starter-check",
+          "stage": "gate_evaluate",
+          "when": "before",
+          "mode": "sync",
+          "app": "starter",
+          "action": "check",
+          "options": {
+            "forbidden_substrings": [
+              "DO_NOT_COMMIT"
+            ],
+            "require_clean": true
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "workspace": {
+    "kind": "agent-devcontainers"
+  },
+  "forge": {
+    "kind": "github",
+    "default_branch": "main",
+    "approve_on_merge": true,
+    "gh_guard": {
+      "pr_create": "ask",
+      "pr_create_slot": "allow",
+      "pr_close": "ask",
+      "pr_reopen": "ask",
+      "pr_review": "ask",
+      "pr_merge_admin": "ask"
+    }
+  },
+  "path_rules": [
+    {
+      "name": "docs-only",
+      "when_all_files_match": [
+        "*.md",
+        "**/*.md",
+        "docs/**"
+      ],
+      "gates": {
+        "docs_only": true,
+        "ci_required": false,
+        "linter_required": false,
+        "task_required": false,
+        "test_agent_required": false
+      }
+    }
+  ]
+}

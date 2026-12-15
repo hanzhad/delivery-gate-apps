@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "name": "github",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "forge",
+    "tracker",
+    "guard"
+  ],
+  "aliases": [
+    "github-issues"
+  ],
+  "summary": "Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and gh CLI guard rules.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "github.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "github"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "github"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use github for GitHub pull request gates, GitHub Issues task tracking, and gh CLI guard rules.",
+    "prerequisites": [
+      "gh CLI installed and authenticated"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "approve_on_merge": {
+          "type": "boolean",
+          "default": false,
+          "description": "Submit an approving review before squash merge when the repository requires reviews."
+        },
+        "protect_workflows": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require owner confirmation when a pull request modifies .github/workflows/**."
+        },
+        "gh_guard": {
+          "type": "object",
+          "properties": {
+            "pr_create_slot": { "type": "string", "enum": ["allow", "ask", "deny"] },
+            "pr_create": { "type": "string", "enum": ["allow", "ask", "deny"] },
+            "pr_close": { "type": "string", "enum": ["allow", "ask", "deny"] },
+            "pr_reopen": { "type": "string", "enum": ["allow", "ask", "deny"] },
+            "pr_review": { "type": "string", "enum": ["allow", "ask", "deny"] },
+            "pr_merge_admin": { "type": "string", "enum": ["allow", "ask", "deny"] }
+          },
+          "additionalProperties": false
+        },
+        "repos": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Allowed owner/repo slugs for github-issues tracker references."
+        }
+      },
+      "additionalProperties": true
+    },
+    "config_example": {
+      "version": 2,
+      "forge": {
+        "kind": "github",
+        "repo": "acme/demo",
+        "default_branch": "main",
+        "approve_on_merge": true,
+        "protect_workflows": true
+      },
+      "trackers": [
+        {
+          "kind": "github-issues",
+          "repos": [
+            "acme/demo"
+          ]
+        }
+      ]
+    }
+  }
+}

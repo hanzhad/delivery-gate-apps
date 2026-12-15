@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "workspace": {
+    "kind": "dev-slots"
+  },
+  "forge": {
+    "kind": "github",
+    "default_branch": "main",
+    "approve_on_merge": true
+  },
+  "path_rules": [
+    {
+      "name": "docs-only",
+      "when_all_files_match": [
+        "*.md",
+        "**/*.md",
+        "docs/**"
+      ],
+      "gates": {
+        "docs_only": true,
+        "ci_required": false,
+        "linter_required": false,
+        "task_required": false,
+        "test_agent_required": false
+      }
+    }
+  ]
+}

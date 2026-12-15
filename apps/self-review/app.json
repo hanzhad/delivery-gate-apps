@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "name": "self-review",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "hooks"
+  ],
+  "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "self-review.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "self-review"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "self-review"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use self-review as a read-only pre-PR or pre-gate hook to catch debug statements and empty assertions.",
+    "prerequisites": [
+      "git >= 2.25 (only when diff_text is omitted)"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "diff_ref": {
+          "type": "string",
+          "description": "Base git ref passed to git diff when diff_text is null."
+        },
+        "require_clean": {
+          "type": "boolean",
+          "default": false,
+          "description": "Tighten the gate verdict to FIX_FINDINGS when any finding is detected."
+        },
+        "max_files": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Optional maximum number of changed files allowed."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "hooks": [
+        {
+          "id": "self-review",
+          "stage": "gate_evaluate",
+          "when": "before",
+          "mode": "sync",
+          "app": "self-review",
+          "action": "run",
+          "options": {
+            "require_clean": true,
+            "max_files": 25
+          }
+        }
+      ]
+    }
+  }
+}

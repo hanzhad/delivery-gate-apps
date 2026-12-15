@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "gates": {
+    "ci_required": true,
+    "linter_required": true,
+    "task_required": true,
+    "test_agent_required": true
+  }
+}

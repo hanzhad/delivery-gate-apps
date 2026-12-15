@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "local-worktree",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "workspace",
+    "guard"
+  ],
+  "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "local-worktree.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "local-worktree"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-worktree-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "local-worktree"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use local-worktree when tasks run on the local host without dev-slots containers.",
+    "prerequisites": [
+      "git >= 2.25"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "worktrees_dir": {
+          "type": "string",
+          "description": "Optional custom relative directory for created git worktrees."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "workspace": {
+        "kind": "local-worktree"
+      }
+    }
+  }
+}

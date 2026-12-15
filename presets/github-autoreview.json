@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "gates": {
+    "reviewers": [
+      {
+        "kind": "auto-review"
+      },
+      {
+        "kind": "human-approval",
+        "exclude_body_markers": [
+          "<!-- auto-review:",
+          "Automated review. Not an approval."
+        ]
+      }
+    ]
+  }
+}
