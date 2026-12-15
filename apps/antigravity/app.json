@@ -15,17 +15,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "e1057b1ff11cd1a4bd3370d0e2154d2990fae380bb85041e727538243547cb49",
       "entrypoint": "antigravity.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "6415f579976a3bc9cdbea60ca7995a0c0a1956053172d5bc0dc82221603a5699",
       "entrypoint": "antigravity"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/antigravity-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "ec7525ae315d705f7decf183ba97ee8dcebd0339f87d56848aba0901dc45f73e",
       "entrypoint": "antigravity"
     }
   },

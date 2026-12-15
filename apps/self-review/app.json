@@ -11,17 +11,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "31363627ab66b34cfbf1d6191cf7628e7c048b8c536b68925a48930e29ea1562",
       "entrypoint": "self-review.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "54a5b54989fadb9b0b9b7bf710fec90246c19a4873c6d79942cb4cb728182450",
       "entrypoint": "self-review"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/self-review-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "f5bec2b3f7efac242ef6bf78178ab585293bb343e73c463ad23519aab19814b7",
       "entrypoint": "self-review"
     }
   },

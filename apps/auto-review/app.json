@@ -11,17 +11,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "5d392b30b8c426a0ad32cdfd8daa2a797fb211d8d2a182411bd15781e7ebfaa0",
       "entrypoint": "auto-review.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "788cd6d1924167fe995d8f4c3e1cfd6bb64636f5dfebcc5312c07728facb0ead",
       "entrypoint": "auto-review"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/auto-review-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "5d64295d1cf5d2fcb31317fe755e2aeb747f9b9165470abf5df638ea81122552",
       "entrypoint": "auto-review"
     }
   },
@@ -35,7 +35,9 @@
       "properties": {
         "trusted_logins": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "GitHub logins trusted to post auto-review markers."
         },
         "harness": {

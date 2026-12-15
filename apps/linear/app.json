@@ -11,17 +11,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "3f46d6c565e316169301d091255c12f274269ca87a0aafe6b226bbbb19c0cab9",
       "entrypoint": "linear.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "80b0432b934ae19d5d467ec27830d2194079ba7cf674683d1e7533b0c1068796",
       "entrypoint": "linear"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/linear-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "2c14e3f004d73de179cb70c1a45063a58cb42a398eeb574771c401cceae0e865",
       "entrypoint": "linear"
     }
   },
@@ -35,8 +35,12 @@
       "properties": {
         "teams": {
           "type": "array",
-          "items": { "type": "string" },
-          "default": ["*"],
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "*"
+          ],
           "description": "Allowed Linear team key prefixes."
         },
         "default_team": {

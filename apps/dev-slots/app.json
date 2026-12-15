@@ -15,17 +15,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "c0904f59345373a4fd3e033e9d9d0fb069186cff0a38959aceb2ec1badbda1f1",
       "entrypoint": "dev-slots.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "495ed3e71e73248c9616611c52635a951bc765716eda395cd074f545638f04b2",
       "entrypoint": "dev-slots"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "d73b975dfd9cef1ac3a496256832d6520734a82f7b56f19b6bdcc44ddc0e8d47",
       "entrypoint": "dev-slots"
     }
   },
@@ -39,7 +39,12 @@
       "properties": {
         "transport": {
           "type": "string",
-          "enum": ["local", "docker", "wsl", "ssh"],
+          "enum": [
+            "local",
+            "docker",
+            "wsl",
+            "ssh"
+          ],
           "default": "docker",
           "description": "Transport used to invoke devcontainer-orchestrator."
         },

@@ -16,17 +16,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-windows-amd64.zip",
-      "sha256": "",
+      "sha256": "36ec2a8dc27578d1ca4491e45ce6bf51a60d96fadbb813f153c1cf30a997835d",
       "entrypoint": "github.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-linux-amd64.tar.gz",
-      "sha256": "",
+      "sha256": "91f0293d630eb715a561b174be8e337c2101c21cb8ac8179353335162e58430b",
       "entrypoint": "github"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/github-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "",
+      "sha256": "3f1158b3b22e2d00bec6abaab34a196215c4e9ff156f3bd2dd2cc952e8e451f4",
       "entrypoint": "github"
     }
   },
@@ -51,18 +51,62 @@
         "gh_guard": {
           "type": "object",
           "properties": {
-            "pr_create_slot": { "type": "string", "enum": ["allow", "ask", "deny"] },
-            "pr_create": { "type": "string", "enum": ["allow", "ask", "deny"] },
-            "pr_close": { "type": "string", "enum": ["allow", "ask", "deny"] },
-            "pr_reopen": { "type": "string", "enum": ["allow", "ask", "deny"] },
-            "pr_review": { "type": "string", "enum": ["allow", "ask", "deny"] },
-            "pr_merge_admin": { "type": "string", "enum": ["allow", "ask", "deny"] }
+            "pr_create_slot": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            },
+            "pr_create": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            },
+            "pr_close": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            },
+            "pr_reopen": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            },
+            "pr_review": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            },
+            "pr_merge_admin": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "ask",
+                "deny"
+              ]
+            }
           },
           "additionalProperties": false
         },
         "repos": {
           "type": "array",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "description": "Allowed owner/repo slugs for github-issues tracker references."
         }
       },
