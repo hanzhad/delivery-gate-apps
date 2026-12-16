@@ -127,6 +127,7 @@ class AutoReviewApp(StdioApp):
     name = "auto-review"
     version = "0.1.0"
     provides = ("reviewer",)
+    counts_toward_breaker = True
 
     def __init__(
         self,
@@ -168,17 +169,10 @@ class AutoReviewApp(StdioApp):
                             opts.setdefault(k, v)
         return opts
 
-    def _cmd(self, sub: str, opts: Mapping[str, Any], ctx: Mapping[str, Any]) -> list[str]:
-        tg = str(opts.get("ssh_target") or self._default_ssh or "").strip()
-        ws = ctx.get("workspace")
-        ws_map = ws if isinstance(ws, Mapping) else {}
-        ws_kind = str(ws_map.get("kind") or "")
-        ws_opts = ws_map.get("options") if isinstance(ws_map.get("options"), Mapping) else {}
+    def _cmd(self, sub: str, opts: Mapping[str, Any], _ctx: Mapping[str, Any] | None = None) -> list[str]:
+        env_tg = self.env.get("AUTO_REVIEW_SSH_TARGET") or os.environ.get("AUTO_REVIEW_SSH_TARGET") or ""
+        tg = str(opts.get("ssh_target") or self._default_ssh or env_tg).strip()
         local_bin = _which_auto_review()
-        if not tg and ws_kind in ("agent-devcontainers", "dev-slots") and local_bin is None:
-            tg = str(ws_opts.get("ssh_target") or "").strip()
-            if not tg and str(ws_opts.get("transport") or "").strip().lower() == "wsl":
-                tg = "wsl"
         if not tg and self._default_runner and _is_windows() and local_bin is None and shutil.which("wsl.exe"):
             tg = "wsl"
         if tg.lower() == "wsl":
@@ -260,14 +254,22 @@ class AutoReviewApp(StdioApp):
             return blocked(str(exc))
 
         rp = repo.lower()
-        ok_gh = {f"gh-{rp.split('/', 1)[0]}.token", f"{rp.replace('/', '-')}.token"}
+        owner = rp.split("/", 1)[0] if rp else ""
+        repo_slug = rp.replace("/", "-") if rp else ""
         for tok in st.get("tokens") or ():
             if not isinstance(tok, Mapping):
                 continue
             nm = _lw(tok.get("name"))
-            kd = _lw(tok.get("kind"))
+            tok_repo = _lw(tok.get("repo"))
             pb = str(tok.get("problem") or "").strip()
-            if (kd == "github" and pb and nm in ok_gh) or (kd != "github" and pb == "short"):
+            if not pb:
+                continue
+            repo_match = bool(
+                (tok_repo and tok_repo == rp)
+                or (repo_slug and repo_slug in nm)
+                or (owner and (f"-{owner}." in nm or nm.endswith(f"-{owner}") or nm.startswith(f"{owner}.") or nm == owner))
+            )
+            if repo_match or pb == "short":
                 return blocked(f"{nm}:{pb}")
 
         harnesses = st.get("harnesses") or {}

@@ -71,7 +71,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
                 self.assertTrue(item, f"{app_name} has empty env entry")
 
         gh = json.loads((REPO_ROOT / "apps" / "github" / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(gh["guard"], {"protected_paths": [".github/workflows/**"]})
+        self.assertNotIn("guard", gh)
 
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
         self.assertEqual(lw["guard"], {"protected_paths": [".delivery-gate/**"]})

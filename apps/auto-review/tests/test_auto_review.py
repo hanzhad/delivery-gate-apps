@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -80,8 +81,7 @@ class AutoReviewAppTests(unittest.TestCase):
                         "head_sha": head_sha,
                         "docs_only": False,
                         "is_rollup": False,
-                        "options": {},
-                        "workspace": {"kind": "dev-slots", "options": {"transport": "wsl"}},
+                        "options": {"ssh_target": "wsl"},
                         "gates": {"allow_commit_status": False, "reviewers": []},
                     },
                 },
@@ -99,36 +99,89 @@ class AutoReviewAppTests(unittest.TestCase):
         self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
         resps = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
         self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertTrue(resps[0]["result"].get("counts_toward_breaker"))
         self.assertEqual(resps[1]["result"]["status"], "CLEAN")
         self.assertIn("wsl.exe", cmds[0])
         self.assertIn('"slices":3', resps[2]["result"]["marker"])
 
     def test_findings_and_blocked_infra(self) -> None:
-        def fake_runner(cmd):
-            if "list" in " ".join(cmd):
-                return ExecResult(
-                    0,
-                    json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}),
-                    "",
-                )
-            return ExecResult(
-                0,
-                json.dumps({"tokens": [{"name": "gh-acme.token", "kind": "github", "problem": "expired"}]}),
-                "",
-            )
+        token_payloads = [
+            {"tokens": [{"name": "gh-acme.token", "kind": "forge", "problem": "expired"}]},
+            {"tokens": [{"name": "acme-demo.token", "problem": "revoked"}]},
+            {"tokens": [{"name": "custom.token", "repo": "acme/demo", "problem": "expired"}]},
+            {"tokens": [{"name": "llm.token", "problem": "short"}]},
+        ]
+        for payload in token_payloads:
+            def fake_runner(cmd, _payload=payload):
+                if "list" in " ".join(cmd):
+                    return ExecResult(
+                        0,
+                        json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}),
+                        "",
+                    )
+                return ExecResult(0, json.dumps(_payload), "")
 
-        app = AutoReviewApp(runner=fake_runner)
-        resp, _ = app.handle_frame({
+            app = AutoReviewApp(runner=fake_runner)
+            resp, _ = app.handle_frame({
+                "api_version": 1,
+                "id": 1,
+                "method": "reviewer.evaluate",
+                "params": {
+                    "pr": {"repo": "acme/demo", "number": 1, "head_sha": "b" * 40, "reviews": [], "comments": []},
+                    "context": {"repo": "acme/demo", "head_sha": "b" * 40, "options": {"ssh_target": "local"}},
+                },
+            })
+            self.assertTrue(resp["ok"])
+            self.assertEqual(resp["result"]["status"], "BLOCKED_INFRA", payload)
+
+        # Unrelated owner token with non-"short" problem does not block acme/demo.
+        def other_runner(cmd):
+            if "list" in " ".join(cmd):
+                return ExecResult(0, json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}), "")
+            return ExecResult(0, json.dumps({"tokens": [{"name": "gh-other.token", "problem": "expired"}]}), "")
+
+        app_ok = AutoReviewApp(runner=other_runner)
+        resp_ok, _ = app_ok.handle_frame({
             "api_version": 1,
-            "id": 1,
+            "id": 2,
             "method": "reviewer.evaluate",
             "params": {
                 "pr": {"repo": "acme/demo", "number": 1, "head_sha": "b" * 40, "reviews": [], "comments": []},
                 "context": {"repo": "acme/demo", "head_sha": "b" * 40, "options": {"ssh_target": "local"}},
             },
         })
-        self.assertTrue(resp["ok"])
-        self.assertEqual(resp["result"]["status"], "BLOCKED_INFRA")
+        self.assertTrue(resp_ok["ok"])
+        self.assertEqual(resp_ok["result"]["status"], "WAIT")
+
+    def test_env_ssh_target_and_isolation(self) -> None:
+        app = AutoReviewApp()
+        app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "auto-review", "env": {"AUTO_REVIEW_SSH_TARGET": "review-host"}},
+        })
+        self.assertEqual(app._cmd("status", {}, {}), ["ssh", "-T", "review-host", "auto-review status --json"])
+
+        with mock.patch.dict(os.environ, {"AUTO_REVIEW_SSH_TARGET": "env-host"}, clear=False):
+            app2 = AutoReviewApp()
+            self.assertEqual(app2._cmd("list", {}, {}), ["ssh", "-T", "env-host", "auto-review list --json"])
+
+        repo_url_re = re.compile(r"https://github\.com/hanzhad/[^\s\"')]+")
+        forbidden = (
+            "ws_" + "kind",
+            "dev-" + "slots",
+            "agent-" + "devcontainers",
+            "human-" + "approval",
+            "git" + "hub",
+        )
+        self_test = Path(__file__).resolve()
+        for path in sorted(_APP_DIR.rglob("*")):
+            if not path.is_file() or "__pycache__" in path.parts or path == self_test:
+                continue
+            text = repo_url_re.sub("", path.read_text(encoding="utf-8")).lower()
+            for needle in forbidden:
+                self.assertNotIn(needle, text, f"{needle!r} found in {path}")
 
     def test_windows_self_shadowing_falls_back_to_wsl(self) -> None:
         app = AutoReviewApp()

@@ -31,7 +31,7 @@
         "min_approvals": 1,
         "ignore_bots": true,
         "exclude_body_markers": [
-          "<!-- auto-review:"
+          "<!-- bot-review:"
         ]
       }
     ]

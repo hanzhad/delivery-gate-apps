@@ -50,7 +50,7 @@
           "items": {
             "type": "string"
           },
-          "description": "GitHub logins trusted to post auto-review markers."
+          "description": "Author logins trusted to post auto-review markers."
         },
         "harness": {
           "type": "string",
@@ -69,13 +69,6 @@
         "reviewers": [
           {
             "kind": "auto-review"
-          },
-          {
-            "kind": "human-approval",
-            "exclude_body_markers": [
-              "<!-- auto-review:",
-              "Automated review. Not an approval."
-            ]
           }
         ]
       }

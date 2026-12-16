@@ -59,6 +59,7 @@ class HumanApprovalApp(StdioApp):
     name = "human-approval"
     version = "0.1.0"
     provides = ("reviewer",)
+    run_last = True
 
     def __init__(self) -> None:
         super().__init__()
