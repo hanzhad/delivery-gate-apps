@@ -3,11 +3,19 @@
   "name": "dev-slots",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "workspace",
   "provides": [
     "workspace",
     "guard"
   ],
   "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
+  "tags": [
+    "dev-slots",
+    "workspace",
+    "devcontainer",
+    "isolation",
+    "guard"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

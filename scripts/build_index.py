@@ -7,6 +7,7 @@ import argparse
 import difflib
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Sequence
@@ -23,10 +24,25 @@ DEFAULT_PRESETS = (
     "github-autoreview",
 )
 BUILTIN_REVIEWERS = frozenset({"check-run", "human-approval"})
+TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _validate_tags(raw_tags: Any, source: Path) -> list[str]:
+    """Validate and return a non-empty list of lowercase slug tags."""
+    if not isinstance(raw_tags, list) or not raw_tags:
+        raise ValueError(f"Missing or empty tags in {source}")
+    tags: list[str] = []
+    for tag in raw_tags:
+        if not isinstance(tag, str) or not TAG_RE.match(tag):
+            raise ValueError(f"Invalid tag {tag!r} in {source}")
+        if tag in tags:
+            raise ValueError(f"Duplicate tag {tag!r} in {source}")
+        tags.append(tag)
+    return tags
 
 
 def extract_readme_summary(readme_path: Path) -> str:
@@ -102,19 +118,37 @@ def compile_index(
     apps: dict[str, Any] = {}
     for app_json_path in sorted(apps_dir.glob("*/app.json")):
         app_name = app_json_path.parent.name
+        app_readme_path = app_json_path.parent / "README.md"
+        if not app_readme_path.is_file() or not app_readme_path.read_text(encoding="utf-8").strip():
+            raise ValueError(f"Missing or empty app README.md: {app_readme_path}")
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
         if manifest.get("name") != app_name:
             raise ValueError(
                 f"App manifest name {manifest.get('name')!r} does not match directory {app_name!r}"
             )
+        provides = list(manifest["provides"])
+        kind = manifest.get("kind")
+        if not isinstance(kind, str) or not kind.strip():
+            raise ValueError(f"Missing or empty kind in {app_json_path}")
+        if kind not in provides:
+            raise ValueError(
+                f"App kind {kind!r} must match one of provides {provides!r} in {app_json_path}"
+            )
+        summary = manifest.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            raise ValueError(f"Missing or empty summary in {app_json_path}")
+        tags = _validate_tags(manifest.get("tags"), app_json_path)
         agent = manifest.get("agent")
         prerequisites = list(agent.get("prerequisites", [])) if isinstance(agent, dict) else []
         apps[app_name] = {
             "version": manifest["version"],
             "api_version": manifest["api_version"],
-            "provides": list(manifest["provides"]),
+            "kind": kind,
+            "provides": provides,
             "aliases": list(manifest.get("aliases", [])),
-            "summary": manifest["summary"],
+            "summary": summary,
+            "tags": tags,
+            "readme": f"apps/{app_name}/README.md",
             "prerequisites": prerequisites,
             "manifest_url": f"https://raw.githubusercontent.com/{repo}/{branch}/apps/{app_name}/app.json",
             "manifest_sha256": _sha256(app_json_path),
@@ -136,9 +170,12 @@ def compile_index(
         if not readme_path.is_file():
             raise ValueError(f"Missing README.md in {preset_dir}")
         preset_data = json.loads(preset_json_path.read_text(encoding="utf-8"))
+        tags = _validate_tags(preset_data.get("tags"), preset_json_path)
         presets[preset_name] = {
             "version": preset_data["version"],
             "summary": extract_readme_summary(readme_path),
+            "tags": tags,
+            "readme": f"presets/{preset_name}/README.md",
             "requires_apps": derive_requires_apps(preset_data),
             "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
             "sha256": _sha256(preset_json_path),

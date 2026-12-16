@@ -3,10 +3,18 @@
   "name": "self-review",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "hooks",
   "provides": [
     "hooks"
   ],
   "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
+  "tags": [
+    "self-review",
+    "hooks",
+    "diff",
+    "lint",
+    "quality"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

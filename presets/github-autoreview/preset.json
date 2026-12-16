@@ -1,5 +1,12 @@
 {
   "version": 2,
+  "tags": [
+    "github",
+    "auto-review",
+    "human-approval",
+    "reviewers",
+    "gates"
+  ],
   "gates": {
     "reviewers": [
       {

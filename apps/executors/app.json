@@ -3,11 +3,19 @@
   "name": "executors",
   "version": "0.1.0",
   "api_version": 1,
+  "kind": "reviewer",
   "provides": [
     "reviewer",
     "hooks"
   ],
   "summary": "Require a non-empty EXECUTORS block in non-docs pull request bodies.",
+  "tags": [
+    "executors",
+    "reviewer",
+    "hooks",
+    "pr-body",
+    "gate"
+  ],
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
@@ -34,15 +42,31 @@
     "options_schema": {
       "type": "object",
       "properties": {
-        "docs_only": { "type": "boolean", "default": false }
+        "docs_only": {
+          "type": "boolean",
+          "default": false
+        }
       },
       "additionalProperties": false
     },
     "config_example": {
       "version": 2,
-      "gates": { "reviewers": [{ "kind": "executors" }] },
+      "gates": {
+        "reviewers": [
+          {
+            "kind": "executors"
+          }
+        ]
+      },
       "hooks": [
-        { "id": "executors-validate", "stage": "gate_evaluate", "when": "before", "mode": "sync", "app": "executors", "action": "validate" }
+        {
+          "id": "executors-validate",
+          "stage": "gate_evaluate",
+          "when": "before",
+          "mode": "sync",
+          "app": "executors",
+          "action": "validate"
+        }
       ]
     }
   }

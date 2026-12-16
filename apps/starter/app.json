@@ -3,10 +3,18 @@
   "name": "starter",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "hooks",
   "provides": [
     "hooks"
   ],
   "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
+  "tags": [
+    "starter",
+    "hooks",
+    "template",
+    "example",
+    "diff"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

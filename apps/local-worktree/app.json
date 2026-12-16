@@ -3,11 +3,19 @@
   "name": "local-worktree",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "workspace",
   "provides": [
     "workspace",
     "guard"
   ],
   "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
+  "tags": [
+    "local-worktree",
+    "workspace",
+    "git-worktree",
+    "isolation",
+    "guard"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

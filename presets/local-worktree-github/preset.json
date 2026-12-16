@@ -1,5 +1,12 @@
 {
   "version": 2,
+  "tags": [
+    "local-worktree",
+    "github",
+    "workspace",
+    "forge",
+    "git-worktree"
+  ],
   "workspace": {
     "kind": "local-worktree"
   },

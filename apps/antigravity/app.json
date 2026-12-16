@@ -3,11 +3,19 @@
   "name": "antigravity",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "harness",
   "provides": [
     "harness",
     "guard"
   ],
   "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+  "tags": [
+    "antigravity",
+    "harness",
+    "plugin",
+    "mcp",
+    "guard"
+  ],
   "license": "MIT",
   "harness": {
     "bundle_dir": "bundle"

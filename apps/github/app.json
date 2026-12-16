@@ -3,6 +3,7 @@
   "name": "github",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "forge",
   "provides": [
     "forge",
     "tracker",
@@ -12,6 +13,13 @@
     "github-issues"
   ],
   "summary": "Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and gh CLI guard rules.",
+  "tags": [
+    "github",
+    "pr",
+    "forge",
+    "issues",
+    "merge"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {
