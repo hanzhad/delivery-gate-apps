@@ -1,0 +1,94 @@
+{
+  "schema": 1,
+  "name": "test-writer",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "reviewer",
+  "provides": [
+    "reviewer",
+    "hooks"
+  ],
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
+  "tags": [
+    "test-writer",
+    "tdd",
+    "reviewer",
+    "hooks",
+    "assertions"
+  ],
+  "license": "MIT",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "test-writer.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "test-writer"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "test-writer"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use test-writer to run Test Writer before implementation and verify [test-writer] commits before merge.",
+    "prerequisites": [
+      "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare, host.run_subagent)"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "skip_test_writer": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip Test Writer subagent invocation and commit checks for this task."
+        },
+        "require_commit": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require a [test-writer] commit when running the read-only verify action."
+        },
+        "docs_only": {
+          "type": "boolean",
+          "default": false,
+          "description": "Bypass [test-writer] enforcement for documentation-only changes."
+        }
+      },
+      "additionalProperties": true
+    },
+    "config_example": {
+      "version": 2,
+      "gates": {
+        "reviewers": [
+          {
+            "kind": "test-writer"
+          }
+        ]
+      },
+      "hooks": [
+        {
+          "id": "test-writer-run",
+          "stage": "implement",
+          "when": "before",
+          "mode": "sync",
+          "app": "test-writer",
+          "action": "run"
+        },
+        {
+          "id": "test-writer-verify",
+          "stage": "implement",
+          "when": "after",
+          "mode": "sync",
+          "app": "test-writer",
+          "action": "verify"
+        }
+      ]
+    }
+  }
+}

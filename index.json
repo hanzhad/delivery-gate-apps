@@ -447,6 +447,47 @@
           "entrypoint": "starter"
         }
       }
+    },
+    "test-writer": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "reviewer",
+      "provides": [
+        "reviewer",
+        "hooks"
+      ],
+      "aliases": [],
+      "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
+      "tags": [
+        "test-writer",
+        "tdd",
+        "reviewer",
+        "hooks",
+        "assertions"
+      ],
+      "readme": "apps/test-writer/README.md",
+      "prerequisites": [
+        "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare, host.run_subagent)"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
+      "manifest_sha256": "37770a7e421bed303c934377a2c95969fd9b1eb5af6bd03911bc3968c904233b",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "test-writer.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "test-writer"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/test-writer-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "test-writer"
+        }
+      }
     }
   },
   "presets": {
@@ -532,6 +573,24 @@
       "requires_apps": [],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
       "sha256": "f2d4cd34f4c94ef4e08b4da8386380134c27dfd54d63c885dc9e0531938ce160"
+    },
+    "tdd-executors": {
+      "version": 2,
+      "summary": "Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks.",
+      "tags": [
+        "tdd",
+        "test-writer",
+        "executors",
+        "reviewers",
+        "hooks"
+      ],
+      "readme": "presets/tdd-executors/README.md",
+      "requires_apps": [
+        "test-writer",
+        "executors"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/tdd-executors/preset.json",
+      "sha256": "0c397c9c3d33ae1c89db8fd82a466daa5d2d216f8721eb69acc4cf2dde0a3f12"
     }
   }
 }

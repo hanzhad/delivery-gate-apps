@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "tags": [
+    "tdd",
+    "test-writer",
+    "executors",
+    "reviewers",
+    "hooks"
+  ],
+  "gates": {
+    "reviewers": [
+      {
+        "kind": "test-writer"
+      },
+      {
+        "kind": "executors"
+      }
+    ]
+  },
+  "hooks": [
+    {
+      "id": "test-writer-run",
+      "stage": "implement",
+      "when": "before",
+      "mode": "sync",
+      "app": "test-writer",
+      "action": "run"
+    },
+    {
+      "id": "test-writer-verify",
+      "stage": "implement",
+      "when": "after",
+      "mode": "sync",
+      "app": "test-writer",
+      "action": "verify"
+    },
+    {
+      "id": "executors-validate",
+      "stage": "gate_evaluate",
+      "when": "before",
+      "mode": "sync",
+      "app": "executors",
+      "action": "validate"
+    }
+  ]
+}
