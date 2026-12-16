@@ -272,7 +272,7 @@
         "agent-devcontainers",
         "github"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github.json",
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
       "sha256": "bef6dfd3ffe4e4a6bf6f32fdd85d90f3c30466f7a42c9d13b69a5b967bd9cb37"
     },
     "dev-slots-github": {
@@ -282,7 +282,7 @@
         "dev-slots",
         "github"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/dev-slots-github.json",
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/dev-slots-github/preset.json",
       "sha256": "649e9bcc7420daef347099dc9b9241074950f9c7d9fefead42d73f2dfa0125ac"
     },
     "github-autoreview": {
@@ -291,7 +291,7 @@
       "requires_apps": [
         "auto-review"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview.json",
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
       "sha256": "00718fe8d0d8e5f616efafa455f76dffd21b8ec46574b2877bb6538f7b38b701"
     },
     "local-worktree-github": {
@@ -301,14 +301,14 @@
         "local-worktree",
         "github"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github.json",
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
       "sha256": "6c3c639294aec024ebed1dcd10d08f145c74725c6e998425f7e0fac1e5d0b17e"
     },
     "strict-code-gates": {
       "version": 2,
       "summary": "Require CI checks, linter checks, open task references, and test-writer validation.",
       "requires_apps": [],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates.json",
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
       "sha256": "69979c2b91ae3366cd70785be2cd5be3337b43168b00233611e7259bcd893490"
     }
   }

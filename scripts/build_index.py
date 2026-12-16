@@ -1,0 +1,268 @@
+#!/usr/bin/env python3
+"""Compile index.json deterministically from apps/*/app.json and presets/*/preset.json."""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import json
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CATALOG_SCHEMA = 1
+CATALOG_NAME = "official"
+DEFAULT_REPO = "hanzhad/delivery-gate-apps"
+DEFAULT_BRANCH = "main"
+DEFAULT_GENERATED_AT = "2026-12-16T00:00:00Z"
+DEFAULT_PRESETS = (
+    "local-worktree-github",
+    "dev-slots-github",
+    "github-autoreview",
+)
+BUILTIN_REVIEWERS = frozenset({"check-run", "human-approval"})
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def extract_readme_summary(readme_path: Path) -> str:
+    """Return the first non-heading paragraph from a preset README.md file."""
+    if not readme_path.is_file():
+        raise ValueError(f"Missing preset README.md: {readme_path}")
+    lines = readme_path.read_text(encoding="utf-8").splitlines()
+    paragraph: list[str] = []
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            if paragraph:
+                break
+            continue
+        if line.startswith("#"):
+            if paragraph:
+                break
+            continue
+        paragraph.append(line)
+    summary = " ".join(paragraph).strip()
+    if not summary:
+        raise ValueError(f"Missing summary paragraph in {readme_path}")
+    return summary
+
+
+def derive_requires_apps(preset: dict[str, Any]) -> list[str]:
+    """Derive required app identifiers in deterministic order from a v2 preset."""
+    ordered: list[str] = []
+
+    def _add(name: Any) -> None:
+        if isinstance(name, str) and name and name not in ordered:
+            ordered.append(name)
+
+    workspace = preset.get("workspace")
+    if isinstance(workspace, dict):
+        _add(workspace.get("kind"))
+
+    forge = preset.get("forge")
+    if isinstance(forge, dict):
+        _add(forge.get("kind"))
+
+    for tracker in preset.get("trackers", ()):
+        if isinstance(tracker, dict):
+            _add(tracker.get("kind"))
+
+    gates = preset.get("gates")
+    if isinstance(gates, dict):
+        for reviewer in gates.get("reviewers", ()):
+            if isinstance(reviewer, dict):
+                kind = reviewer.get("kind")
+                if kind not in BUILTIN_REVIEWERS:
+                    _add(kind)
+
+    for hook in preset.get("hooks", ()):
+        if isinstance(hook, dict):
+            _add(hook.get("app"))
+
+    return ordered
+
+
+def compile_index(
+    root: Path,
+    *,
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    generated_at: str = DEFAULT_GENERATED_AT,
+    default_presets: Sequence[str] = DEFAULT_PRESETS,
+) -> dict[str, Any]:
+    """Build the v1 catalog index dictionary from app manifests and preset directories."""
+    apps_dir = root / "apps"
+    presets_dir = root / "presets"
+
+    apps: dict[str, Any] = {}
+    for app_json_path in sorted(apps_dir.glob("*/app.json")):
+        app_name = app_json_path.parent.name
+        manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
+        if manifest.get("name") != app_name:
+            raise ValueError(
+                f"App manifest name {manifest.get('name')!r} does not match directory {app_name!r}"
+            )
+        agent = manifest.get("agent")
+        prerequisites = list(agent.get("prerequisites", [])) if isinstance(agent, dict) else []
+        apps[app_name] = {
+            "version": manifest["version"],
+            "api_version": manifest["api_version"],
+            "provides": list(manifest["provides"]),
+            "aliases": list(manifest.get("aliases", [])),
+            "summary": manifest["summary"],
+            "prerequisites": prerequisites,
+            "manifest_url": f"https://raw.githubusercontent.com/{repo}/{branch}/apps/{app_name}/app.json",
+            "manifest_sha256": _sha256(app_json_path),
+            "artifacts": manifest["artifacts"],
+        }
+
+    flat_presets = sorted(presets_dir.glob("*.json"))
+    if flat_presets:
+        names = ", ".join(p.name for p in flat_presets)
+        raise ValueError(f"Flat preset files are not allowed; use presets/<name>/preset.json: {names}")
+
+    presets: dict[str, Any] = {}
+    for preset_dir in sorted(p for p in presets_dir.iterdir() if p.is_dir()):
+        preset_name = preset_dir.name
+        preset_json_path = preset_dir / "preset.json"
+        readme_path = preset_dir / "README.md"
+        if not preset_json_path.is_file():
+            raise ValueError(f"Missing preset.json in {preset_dir}")
+        if not readme_path.is_file():
+            raise ValueError(f"Missing README.md in {preset_dir}")
+        preset_data = json.loads(preset_json_path.read_text(encoding="utf-8"))
+        presets[preset_name] = {
+            "version": preset_data["version"],
+            "summary": extract_readme_summary(readme_path),
+            "requires_apps": derive_requires_apps(preset_data),
+            "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
+            "sha256": _sha256(preset_json_path),
+        }
+
+    missing_defaults = [name for name in default_presets if name not in presets]
+    if missing_defaults:
+        raise ValueError(f"Missing default preset(s): {', '.join(missing_defaults)}")
+
+    return {
+        "schema": CATALOG_SCHEMA,
+        "name": CATALOG_NAME,
+        "generated_at": generated_at,
+        "default_presets": list(default_presets),
+        "apps": apps,
+        "presets": presets,
+    }
+
+
+def render_index(index: dict[str, Any]) -> str:
+    """Serialize index dictionary as formatted UTF-8 JSON with a trailing LF."""
+    return json.dumps(index, indent=2) + "\n"
+
+
+def write_index(
+    root: Path,
+    *,
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    generated_at: str = DEFAULT_GENERATED_AT,
+    default_presets: Sequence[str] = DEFAULT_PRESETS,
+) -> Path:
+    """Compile and write index.json with LF line endings."""
+    index = compile_index(
+        root,
+        repo=repo,
+        branch=branch,
+        generated_at=generated_at,
+        default_presets=default_presets,
+    )
+    index_path = root / "index.json"
+    index_path.write_bytes(render_index(index).encode("utf-8"))
+    return index_path
+
+
+def check_index(
+    root: Path,
+    *,
+    repo: str = DEFAULT_REPO,
+    branch: str = DEFAULT_BRANCH,
+    generated_at: str = DEFAULT_GENERATED_AT,
+    default_presets: Sequence[str] = DEFAULT_PRESETS,
+) -> tuple[bool, str]:
+    """Check whether index.json on disk matches the compiled output."""
+    expected_text = render_index(
+        compile_index(
+            root,
+            repo=repo,
+            branch=branch,
+            generated_at=generated_at,
+            default_presets=default_presets,
+        )
+    )
+    index_path = root / "index.json"
+    if not index_path.is_file():
+        return False, "index.json is missing. Run python3 scripts/build_index.py."
+    actual_bytes = index_path.read_bytes()
+    expected_bytes = expected_text.encode("utf-8")
+    if actual_bytes == expected_bytes:
+        return True, ""
+    if b"\r\n" in actual_bytes:
+        return False, "index.json uses CRLF line endings. Run python3 scripts/build_index.py."
+    actual_text = actual_bytes.decode("utf-8")
+    diff = "".join(
+        difflib.unified_diff(
+            actual_text.splitlines(keepends=True),
+            expected_text.splitlines(keepends=True),
+            fromfile="index.json (on disk)",
+            tofile="index.json (compiled)",
+        )
+    )
+    return False, f"index.json is out of sync. Run python3 scripts/build_index.py.\n{diff}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify index.json matches the compiled output without writing.",
+    )
+    parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Repository root directory.")
+    parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/repo.")
+    parser.add_argument("--branch", default=DEFAULT_BRANCH, help="Git branch for raw URLs.")
+    parser.add_argument(
+        "--generated-at",
+        default=DEFAULT_GENERATED_AT,
+        help="Deterministic ISO-8601 UTC timestamp.",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        if args.check:
+            ok, message = check_index(
+                args.root,
+                repo=args.repo,
+                branch=args.branch,
+                generated_at=args.generated_at,
+            )
+            if not ok:
+                print(message, file=sys.stderr)
+                return 1
+            return 0
+        write_index(
+            args.root,
+            repo=args.repo,
+            branch=args.branch,
+            generated_at=args.generated_at,
+        )
+        return 0
+    except ValueError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

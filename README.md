@@ -5,7 +5,8 @@ Official app catalog and preset store for `hanzhad/delivery-gate` v2.
 ## Store Architecture
 
 `delivery-gate` runs external integrations as isolated subprocesses over UTF-8 NDJSON (`api_version: 1`) on `stdin` and `stdout`.
-The root catalog file `index.json` (`schema: 1`) indexes official apps, aliases, `sha256` manifest digests, release artifact metadata, and presets.
+The root catalog file `index.json` (`schema: 1`) is a compiled artifact generated from `apps/*/app.json` and `presets/*/preset.json` via `python3 scripts/build_index.py`.
+Do not edit `index.json` manually; regenerate it with `python3 scripts/build_index.py` and verify it with `python3 scripts/build_index.py --check`.
 
 ## Three-Tier Trust Model
 
@@ -33,6 +34,8 @@ The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and
 
 ## Official Presets
 
+Each preset lives in its own directory (`presets/<name>/preset.json` and `presets/<name>/README.md`).
+
 | Preset | Requires Apps | Summary |
 | :--- | :--- | :--- |
 | `local-worktree-github` | `local-worktree`, `github` | Configure `local-worktree` workspaces with GitHub forge and docs-only path relaxation. |
@@ -54,9 +57,10 @@ Run `scripts/update_index_release.py` after a release to populate archive `sha25
 python3 -m unittest discover -s tests -v
 ```
 
-2. Run the publication scanner and syntax compilation check.
+2. Run the index check, publication scanner, and syntax compilation check.
 
 ```sh
+python3 scripts/build_index.py --check
 python3 scripts/scan.py --tree .
 python3 scripts/scan.py --history
 python3 -m compileall -q apps shared scripts tests

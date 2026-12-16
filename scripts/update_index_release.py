@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Update artifact URLs/checksums in app.json and index.json from release checksums."""
+"""Update artifact URLs and checksums in apps/*/app.json, then rebuild index.json."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import build_index  # noqa: E402
+
+REPO_ROOT = SCRIPTS_DIR.parent
 ARCHIVE_RE = re.compile(
     r"^([a-z0-9-]+)-(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?)-(windows-amd64|linux-amd64|darwin-arm64)\.(zip|tar\.gz)$"
 )
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def parse_checksums(paths: list[Path]) -> dict[tuple[str, str], tuple[str, str]]:
@@ -44,16 +46,14 @@ def update_catalog(
     repo: str,
     checksums: dict[tuple[str, str], tuple[str, str]],
 ) -> None:
+    """Update apps/*/app.json release metadata and regenerate index.json."""
     clean_ver = version.lstrip("v")
     tag = f"v{clean_ver}"
-    index_path = root / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8"))
 
-    for app_name, app_entry in index["apps"].items():
-        app_json_path = root / "apps" / app_name / "app.json"
+    for app_json_path in sorted((root / "apps").glob("*/app.json")):
+        app_name = app_json_path.parent.name
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
         manifest["version"] = clean_ver
-        app_entry["version"] = clean_ver
 
         for plat, art in manifest.get("artifacts", {}).items():
             ext = "zip" if plat.startswith("windows") else "tar.gz"
@@ -61,17 +61,10 @@ def update_catalog(
             filename, digest = checksums.get((app_name, plat), (default_file, art.get("sha256", "")))
             art["url"] = f"https://github.com/{repo}/releases/download/{tag}/{filename}"
             art["sha256"] = digest
-            app_entry["artifacts"][plat]["url"] = art["url"]
-            app_entry["artifacts"][plat]["sha256"] = digest
 
         app_json_path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
-        app_entry["manifest_sha256"] = _sha256(app_json_path)
 
-    for preset_name, preset_entry in index.get("presets", {}).items():
-        preset_path = root / "presets" / f"{preset_name}.json"
-        preset_entry["sha256"] = _sha256(preset_path)
-
-    index_path.write_bytes((json.dumps(index, indent=2) + "\n").encode("utf-8"))
+    build_index.write_index(root, repo=repo)
 
 
 def main(argv: list[str] | None = None) -> int:

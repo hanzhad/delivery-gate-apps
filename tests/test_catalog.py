@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import build_index  # noqa: E402
 import build_nuitka  # noqa: E402
 import update_index_release  # noqa: E402
 
@@ -99,14 +100,20 @@ class CatalogValidationTests(unittest.TestCase):
             )
             self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
 
-        preset_files = sorted((REPO_ROOT / "presets").glob("*.json"))
+        preset_files = sorted((REPO_ROOT / "presets").glob("*/preset.json"))
+        self.assertEqual(list((REPO_ROOT / "presets").glob("*.json")), [])
         self.assertEqual(
-            set(index["presets"]), {p.stem for p in preset_files}
+            set(index["presets"]), {p.parent.name for p in preset_files}
         )
         for p_path in preset_files:
-            meta = index["presets"][p_path.stem]
+            name = p_path.parent.name
+            readme_path = p_path.parent / "README.md"
+            self.assertTrue(readme_path.is_file(), f"missing README.md in presets/{name}")
+            self.assertNotIn(b"\r\n", p_path.read_bytes(), f"presets/{name}/preset.json must use LF")
+            meta = index["presets"][name]
             self.assertEqual(meta["sha256"], _sha256(p_path))
             self.assertEqual(meta["version"], 2)
+            self.assertTrue(meta["url"].endswith(f"/presets/{name}/preset.json"))
 
     def test_every_app_json_schema_and_portable_config_example(self) -> None:
         for name in APP_ENTRYPOINTS:
@@ -151,7 +158,7 @@ class CatalogValidationTests(unittest.TestCase):
 
     def test_github_autoreview_preset_has_exclude_body_markers(self) -> None:
         preset = json.loads(
-            (REPO_ROOT / "presets" / "github-autoreview.json").read_text(encoding="utf-8")
+            (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
         )
         reviewers = preset["gates"]["reviewers"]
         by_kind = {r["kind"]: r for r in reviewers}
@@ -217,12 +224,52 @@ class CatalogValidationTests(unittest.TestCase):
                 self.assertEqual(resps[0]["result"]["name"], name)
                 self.assertEqual(resps[2]["result"]["stopped"], True)
 
+    def test_build_index_check_passes_and_is_deterministic(self) -> None:
+        first = build_index.render_index(build_index.compile_index(REPO_ROOT))
+        second = build_index.render_index(build_index.compile_index(REPO_ROOT))
+        self.assertEqual(first, second)
+        ok, message = build_index.check_index(REPO_ROOT)
+        self.assertTrue(ok, message)
+        proc = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "build_index.py"), "--check"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_build_index_detects_drift_and_missing_readme(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            build_index.write_index(copy_root)
+
+            ok, _ = build_index.check_index(copy_root)
+            self.assertTrue(ok)
+
+            # Mutate index.json to simulate manual drift.
+            drifted = json.loads((copy_root / "index.json").read_text(encoding="utf-8"))
+            drifted["apps"]["starter"]["summary"] = "Drifted summary."
+            (copy_root / "index.json").write_bytes((json.dumps(drifted, indent=2) + "\n").encode("utf-8"))
+
+            ok_after, diff_msg = build_index.check_index(copy_root)
+            self.assertFalse(ok_after)
+            self.assertIn("out of sync", diff_msg)
+            self.assertIn("Drifted summary.", diff_msg)
+            self.assertEqual(build_index.main(["--check", "--root", str(copy_root)]), 1)
+
+            # Removing a preset README.md must fail compilation.
+            (copy_root / "presets" / "strict-code-gates" / "README.md").unlink()
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
     def test_update_index_release_updates_checksums_and_manifest_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = Path(tmp) / "repo"
             shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
             shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
-            shutil.copy2(REPO_ROOT / "index.json", copy_root / "index.json")
 
             sums_file = Path(tmp) / "SHA256SUMS.txt"
             digest = "f" * 64
@@ -244,6 +291,8 @@ class CatalogValidationTests(unittest.TestCase):
                 updated_idx["apps"]["starter"]["manifest_sha256"],
                 _sha256(copy_root / "apps" / "starter" / "app.json"),
             )
+            ok, msg = build_index.check_index(copy_root, repo="acme/apps")
+            self.assertTrue(ok, msg)
 
 
 if __name__ == "__main__":
