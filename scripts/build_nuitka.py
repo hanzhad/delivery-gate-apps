@@ -23,7 +23,7 @@ APP_SPECS: dict[str, dict[str, object]] = {
     "github": {"entry": "apps/github/github_app.py", "extra_bins": [], "copy_dirs": []},
     "linear": {"entry": "apps/linear/linear_app.py", "extra_bins": [], "copy_dirs": []},
     "self-review": {"entry": "apps/self-review/self_review.py", "extra_bins": [], "copy_dirs": []},
-    "dev-slots": {"entry": "apps/dev-slots/dev_slots.py", "extra_bins": [], "copy_dirs": []},
+    "agent-devcontainers-orchestrator": {"entry": "apps/agent-devcontainers-orchestrator/agent_devcontainers_orchestrator.py", "extra_bins": [], "copy_dirs": []},
     "auto-review": {"entry": "apps/auto-review/auto_review.py", "extra_bins": [], "copy_dirs": []},
     "check-run": {"entry": "apps/check-run/check_run.py", "extra_bins": [], "copy_dirs": []},
     "human-approval": {"entry": "apps/human-approval/human_approval.py", "extra_bins": [], "copy_dirs": []},

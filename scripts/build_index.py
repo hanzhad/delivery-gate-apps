@@ -20,12 +20,12 @@ DEFAULT_BRANCH = "main"
 DEFAULT_GENERATED_AT = "2026-12-16T00:00:00Z"
 DEFAULT_PRESETS = (
     "local-worktree-github",
-    "dev-slots-github",
+    "agent-devcontainers-github",
     "github-autoreview",
 )
 DEFAULT_APPS = (
     "local-worktree",
-    "dev-slots",
+    "agent-devcontainers-orchestrator",
     "github",
     "self-review",
     "auto-review",

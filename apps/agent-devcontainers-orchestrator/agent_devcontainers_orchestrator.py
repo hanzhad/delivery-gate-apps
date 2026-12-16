@@ -1,4 +1,4 @@
-"""Pure stdlib dev-slots (agent-devcontainers) WorkspacePort and guard app (api_version: 1)."""
+"""Pure stdlib agent-devcontainers-orchestrator WorkspacePort and guard app (api_version: 1)."""
 
 from __future__ import annotations
 
@@ -59,6 +59,30 @@ _PROTECTED_TOKENS = (
     "/.devcontainer/agent-devcontainer/agent.env",
     "container_signing",
 )
+_SLOT_MCP_BIND_TOOLS = frozenset((
+    "acquire",
+    "resume",
+    "park",
+    "release",
+    "slot_acquire",
+    "slot_resume",
+    "slot_park",
+    "slot_release",
+))
+_SLOT_COORD_MUT_TOOLS = frozenset(("slot_write", "slot_edit", "slot_put"))
+_CMD_ARG_KEYS = ("CommandLine", "commandLine", "command", "cmd", "argv")
+_MUTATING_CMDS = frozenset(
+    "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp".split()
+)
+_MUTATING_GIT = frozenset(
+    "add commit apply checkout switch restore reset clean rebase merge cherry-pick revert rm mv push".split()
+)
+_REDIR_OPS = frozenset((">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>"))
+_REDIR_PREFIX_RE = re.compile(r"^(?:[12]?(?:>>|>\|)|&>>?|[12]?>)(\S.*)$")
+_FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
+_SHELL_OPS = frozenset(("&&", "||", ";", "|", "&", "\n"))
+_SHELL_BINS = frozenset(("sh", "bash", "dash", "zsh"))
+_PY_BIN_RE = re.compile(r"^python(?:3(?:\.\d+)?)?(?:\.exe)?$", re.I)
 _PATH_KEYS = (
     "TargetFile",
     "target_file",
@@ -374,13 +398,153 @@ def _guard_decision(
     }
 
 
+def _has_lt(val: Any) -> bool:
+    if isinstance(val, Mapping):
+        return any(
+            str(k).strip().lower() == "lease_token" or _has_lt(v)
+            for k, v in val.items()
+        )
+    if isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
+        return any(_has_lt(item) for item in val)
+    return False
+
+
+def _norm_tool_name(raw: Any) -> str:
+    c = str(raw or "").strip().rsplit(":", 1)[-1].rsplit("__", 1)[-1]
+    if not c.startswith("mcp_"):
+        return c
+    known = (
+        "slot_acquire", "slot_release", "slot_status", "slot_resume",
+        "slot_write", "slot_edit", "slot_exec", "slot_read",
+        "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_put",
+        "acquire", "release", "resume", "park",
+    )
+    for s in known:
+        if c.endswith("_" + s):
+            return s
+    parts = c.split("_", 2)
+    return parts[2] if len(parts) == 3 and parts[2] else c
+
+
+def _git_subcmd(tokens: Sequence[str]) -> str:
+    i = 1
+    while i < len(tokens):
+        tok = str(tokens[i])
+        if tok in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path") and i + 1 < len(tokens):
+            i += 2
+        elif tok.startswith("-C") and len(tok) > 2:
+            i += 1
+        elif tok.startswith("-"):
+            i += 1
+        else:
+            return tok.lower()
+    return ""
+
+
+def _split_shell_segs(tokens: Sequence[str]) -> list[list[str]]:
+    segs: list[list[str]] = []
+    cur: list[str] = []
+    for tok in tokens:
+        if tok in _SHELL_OPS:
+            if cur:
+                segs.append(cur)
+                cur = []
+        else:
+            cur.append(tok)
+    if cur:
+        segs.append(cur)
+    return segs
+
+
+def _split_cmd_str(text: str) -> list[str]:
+    text = re.sub(r"(\&\&|\|\||;|\|)", r" \1 ", text)
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def _is_seg_mutating(toks: Sequence[str]) -> bool:
+    if not toks:
+        return False
+    cur = list(toks)
+    for _ in range(8):
+        if not cur:
+            return False
+        exe = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if exe == "env":
+            i = 1
+            while i < len(cur) and (cur[i].startswith("-") or ("=" in cur[i] and not cur[i].startswith("="))):
+                if cur[i] in ("-u", "--unset", "-C", "--chdir"):
+                    i += 2
+                elif cur[i] in ("-S", "--split-string") and i + 1 < len(cur):
+                    cur = _split_cmd_str(cur[i + 1]) + cur[i + 2 :]
+                    break
+                else:
+                    i += 1
+            else:
+                cur = cur[i:]
+            continue
+        if exe in _SHELL_BINS:
+            i = 1
+            while i < len(cur) and cur[i] != "--":
+                if cur[i] in ("-o", "+o"):
+                    i += 2
+                elif cur[i].startswith("-") and not cur[i].startswith("--") and "c" in cur[i][1:] and i + 1 < len(cur):
+                    return any(_is_seg_mutating(seg) for seg in _split_shell_segs(_split_cmd_str(cur[i + 1])))
+                elif len(cur[i]) > 1 and cur[i][0] in "-+":
+                    i += 1
+                else:
+                    break
+            if i < len(cur) and cur[i] == "--":
+                i += 1
+            cur = cur[i:]
+            continue
+        break
+    if not cur:
+        return False
+    if any(t in _REDIR_OPS or (not _FD_DUP_RE.match(t) and _REDIR_PREFIX_RE.match(t)) for t in cur):
+        return True
+    cmd = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if cmd.endswith(".exe"):
+        cmd = cmd[:-4]
+    if cmd in _MUTATING_CMDS:
+        return True
+    if cmd in ("sed", "perl", "awk") and any(a.startswith("-i") for a in cur[1:]):
+        return True
+    if cmd == "git":
+        return _git_subcmd(cur) in _MUTATING_GIT
+    if _PY_BIN_RE.match(cmd) and "-c" in cur[1:]:
+        joined = " ".join(cur)
+        return any(k in joined for k in ("write", "open(", "unlink", "rmdir", "mkdir", "replace(", "rename(", "rmtree", "chmod"))
+    return cmd in ("node", "ruby", "perl") and any(f in cur[1:] for f in ("-e", "-p"))
+
+
+def _is_slot_exec_mutating(tokens: Sequence[str], args: Any) -> bool:
+    if tokens and any(_is_seg_mutating(seg) for seg in _split_shell_segs(tokens)):
+        return True
+    if isinstance(args, Mapping):
+        for k in _CMD_ARG_KEYS:
+            val = args.get(k)
+            if isinstance(val, str) and val.strip():
+                if any(_is_seg_mutating(seg) for seg in _split_shell_segs(_split_cmd_str(val))):
+                    return True
+            elif isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
+                toks = [str(x) for x in val]
+                if any(_is_seg_mutating(seg) for seg in _split_shell_segs(toks)):
+                    return True
+    return False
+
+
 def _extract_strings(tokens: Sequence[str], args: Any) -> list[str]:
     out = [str(t) for t in tokens if isinstance(t, str)]
     if isinstance(args, Mapping):
-        for k in _PATH_KEYS:
+        for k in (*_PATH_KEYS, *_CMD_ARG_KEYS):
             val = args.get(k)
             if isinstance(val, str) and val.strip():
                 out.append(val)
+            elif isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
+                out.extend(str(x) for x in val if isinstance(x, str) and x.strip())
         raw_paths = args.get("paths")
         if isinstance(raw_paths, Sequence) and not isinstance(raw_paths, (str, bytes)):
             for p in raw_paths:
@@ -393,8 +557,8 @@ def _extract_strings(tokens: Sequence[str], args: Any) -> list[str]:
     return out
 
 
-class DevSlotsApp(StdioApp):
-    name = "dev-slots"
+class AgentDevcontainersOrchestratorApp(StdioApp):
+    name = "agent-devcontainers-orchestrator"
     version = "0.1.0"
     provides = ("workspace", "guard")
 
@@ -410,6 +574,7 @@ class DevSlotsApp(StdioApp):
         self.projects_root: PurePath = PurePosixPath("/projects")
         self._state_dir: Path | None = None
         self._tokens_dir: Path | None = None
+        self._repo = ""
 
         self.register("workspace.resolve_project_root", self.resolve_project_root)
         self.register("workspace.acquire", self.acquire)
@@ -495,6 +660,7 @@ class DevSlotsApp(StdioApp):
 
     def on_initialize(self, params: dict[str, Any]) -> None:
         super().on_initialize(params)
+        self._repo = str(self.config.get("repo") or "")
         opts = self.config.get("options")
         opts_map = opts if isinstance(opts, Mapping) else {}
         self._configure(opts_map, self.env)
@@ -1131,11 +1297,57 @@ class DevSlotsApp(StdioApp):
         ])
         return _lease_dict(str(d.get("slot_id") or wid), root, holder, state="parked")
 
+    def _find_circuit_breaker(
+        self,
+        *,
+        repo: str,
+        workspace_id: str,
+        state_dir: Path | None = None,
+        branch: str | None = None,
+    ) -> dict[str, Any] | None:
+        sd = state_dir or self._state_dir or _default_state_dir({})
+        if sd is None:
+            return None
+        bd = sd / "circuit-breakers"
+        if not bd.is_dir():
+            return None
+        if _is_path_link(sd) or _is_path_link(bd):
+            raise PermissionError(f"symlink disallowed: {bd}")
+        for p in sorted(bd.glob("*.json")):
+            if _is_path_link(p):
+                raise PermissionError(f"symlink disallowed: {p}")
+            try:
+                rec = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(rec, Mapping):
+                continue
+            if repo and rec.get("repo") != repo:
+                continue
+            if (workspace_id and rec.get("workspace_id") == workspace_id) or (
+                branch and rec.get("branch") == branch
+            ):
+                return dict(rec)
+        return None
+
     def release(self, params: dict[str, Any]) -> dict[str, Any]:
         self._resolve_root(str(params["project_root"]))
         wid = str(params["workspace_id"])
         holder = str(params["holder"])
         discard = bool(params.get("discard", False))
+        if not discard:
+            repo = str(params.get("repo") or self._repo or "")
+            raw_sd = params.get("state_dir") or (
+                params["context"].get("state_dir")
+                if isinstance(params.get("context"), Mapping)
+                else None
+            )
+            sd = Path(str(raw_sd)).expanduser() if raw_sd else None
+            branch = str(params.get("branch") or "") or None
+            if cb := self._find_circuit_breaker(
+                repo=repo, workspace_id=wid, state_dir=sd, branch=branch
+            ):
+                raise RuntimeError(f"CIRCUIT_BREAKER: pr={cb.get('pr')}")
         self._op([
             "release",
             wid,
@@ -1148,6 +1360,7 @@ class DevSlotsApp(StdioApp):
         return {"ok": True, "workspace_id": wid, "released": True}
 
     def guard_eval(self, params: dict[str, Any]) -> dict[str, Any]:
+        ts = _norm_tool_name(params.get("tool_name"))
         raw_tokens = params.get("tokens")
         tokens = (
             [str(t) for t in raw_tokens]
@@ -1161,12 +1374,52 @@ class DevSlotsApp(StdioApp):
         if not td and ctx_map.get("state_dir"):
             td = _norm_lower(Path(str(ctx_map["state_dir"])) / "agent-devcontainers-tokens")
 
+        if _has_lt(args):
+            return {"decision": _guard_decision("deny", "secret (lease_token)")}
+
         for raw in _extract_strings(tokens, args):
             lo = raw.replace("\\", "/").lower()
             if any(k in lo for k in _PROTECTED_TOKENS):
                 return {"decision": _guard_decision("deny", "protected engine state")}
             if td and td in lo:
                 return {"decision": _guard_decision("deny", "protected lease token")}
+
+        if bool(ctx_map.get("is_coordinator")):
+            if ts in _SLOT_COORD_MUT_TOOLS:
+                return {"decision": _guard_decision("deny", "coordinator barrier")}
+            if ts == "slot_exec" and _is_slot_exec_mutating(tokens, args):
+                return {"decision": _guard_decision("deny", "coordinator barrier")}
+
+        if ts in _SLOT_MCP_BIND_TOOLS and isinstance(args, Mapping):
+            eff = str(ctx_map.get("root_session_id") or ctx_map.get("session_id") or "").strip()
+            if not eff:
+                return {"decision": _guard_decision("deny", f"missing root_session_id for {ts}")}
+            rw: dict[str, Any] = {}
+            holder = args.get("holder")
+            if holder is None or (isinstance(holder, str) and not holder.strip()):
+                rw["holder"] = eff
+            elif not isinstance(holder, str) or holder.strip() != eff:
+                return {
+                    "decision": _guard_decision(
+                        "deny", f"foreign holder for {ts} (expected {eff!r})"
+                    )
+                }
+            if ts in ("acquire", "resume", "slot_acquire", "slot_resume"):
+                sid = args.get("session_id")
+                if sid is None or (isinstance(sid, str) and not sid.strip()):
+                    rw["session_id"] = eff
+                elif not isinstance(sid, str) or sid.strip() != eff:
+                    return {
+                        "decision": _guard_decision(
+                            "deny", f"foreign session_id for {ts} (expected {eff!r})"
+                        )
+                    }
+            if rw:
+                return {
+                    "decision": _guard_decision(
+                        "rewrite", f"bind {ts} to session", rewritten_args=rw
+                    )
+                }
 
         di = next((i for i, a in enumerate(tokens) if a.rsplit("/", 1)[-1] == _DE), -1)
         if di >= 0 and di + 1 < len(tokens) and tokens[di + 1].rsplit("/", 1)[-1] == _DE:
@@ -1241,7 +1494,11 @@ class DevSlotsApp(StdioApp):
 
 
 def main(argv: list[str] | None = None) -> int:
-    return run_cli(DevSlotsApp, "delivery-gate dev-slots workspace app", argv)
+    return run_cli(
+        AgentDevcontainersOrchestratorApp,
+        "delivery-gate agent-devcontainers-orchestrator workspace app",
+        argv,
+    )
 
 
 if __name__ == "__main__":
