@@ -576,6 +576,7 @@ class LocalWorktreeApp(StdioApp):
         self._configured_root = ""
 
         self.register("workspace.resolve_project_root", self.resolve_project_root)
+        self.register("workspace.writable_roots", self.writable_roots)
         self.register("workspace.acquire", self.acquire)
         self.register("workspace.resume", self.resume)
         self.register("workspace.status", self.status)
@@ -644,6 +645,18 @@ class LocalWorktreeApp(StdioApp):
         raw = str(params.get("raw_path") or "")
         return {"project_root": str(self._resolve_root(raw))}
 
+    def writable_roots(self, params: dict[str, Any]) -> dict[str, Any]:
+        raw_pr = str(params.get("project_root") or self._configured_root or "").strip()
+        root = self._resolve_root(raw_pr) if raw_pr else None
+        if self._worktrees_dir is not None:
+            wt_dir = self._worktrees_dir
+            if not wt_dir.is_absolute() and root is not None:
+                wt_dir = root / wt_dir
+            resolved = wt_dir.resolve(False)
+        else:
+            resolved = self._state.worktrees_dir.expanduser().resolve(False)
+        return {"writable_roots": [str(resolved)]}
+
     def acquire(self, params: dict[str, Any]) -> dict[str, Any]:
         root = self._resolve_root(str(params["project_root"]))
         holder = str(params["holder"])
@@ -651,7 +664,12 @@ class LocalWorktreeApp(StdioApp):
         wid = f"wt-{secrets.token_hex(4)}"
         repo_key = self._repo or str(params.get("repo") or "") or root.name
         if self._worktrees_dir is not None:
-            wt = self._worktrees_dir / _slug(repo_key) / wid
+            base_wt = (
+                self._worktrees_dir
+                if self._worktrees_dir.is_absolute()
+                else root / self._worktrees_dir
+            )
+            wt = base_wt / _slug(repo_key) / wid
         else:
             wt = self._state.worktree_path(repo_key, wid)
         wt.parent.mkdir(parents=True, exist_ok=True)

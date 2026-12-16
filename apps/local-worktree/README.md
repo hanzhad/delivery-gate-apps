@@ -4,7 +4,7 @@
 
 ## Provides
 
-- `workspace`: `workspace.resolve_project_root`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
+- `workspace`: `workspace.resolve_project_root`, `workspace.writable_roots`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
 - `guard`: `guard.eval` (protects `local-leases` state files and blocks direct writes to the host checkout).
 
 ## Prerequisites
@@ -22,9 +22,11 @@
 
 ```json
 {
-  "version": 2,
-  "workspace": {
-    "kind": "local-worktree"
+  "version": 3,
+  "apps": {
+    "workspace": {
+      "app": "local-worktree"
+    }
   }
 }
 ```
