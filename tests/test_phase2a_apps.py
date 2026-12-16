@@ -84,7 +84,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         self.assertIn("slot_acquire", ds["guard"]["mcp_tool_suffixes"])
 
         ag = json.loads((REPO_ROOT / "apps" / "antigravity" / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(ag["guard"]["protected_paths"], [".handbook/**", ".gemini/config/**"])
+        self.assertEqual(ag["guard"]["protected_paths"], [".gemini/config/plugins/delivery-gate/**"])
         self.assertIn("write_file", ag["guard"]["mutating_tools"])
         self.assertIn("multi_replace_file_content", ag["guard"]["coordinator_blocked_tools"])
         self.assertEqual(ag["guard"]["payload_mapping"]["tool_call"], {"keys": ["toolCall"], "name_keys": ["name"], "args_keys": ["args"]})

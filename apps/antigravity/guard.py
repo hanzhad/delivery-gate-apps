@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import json
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -27,39 +28,31 @@ _REDIR_OPS = frozenset((">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>"))
 _REDIR_RE = re.compile(r"^(?:[12]?>>?|&>)\S")
 _FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
 
-_GC_RE = re.compile(r"(?:^|[/\\'\"(\s=])\.gemini/config(?:[/\\'\"\s)]|$)")
+_GC_RE = re.compile(
+    r"(?:^|[/\\'\"(\s=])\.gemini/config/plugins/delivery-gate(?:[/\\'\"\s)]|$)"
+)
 _SN_RE = re.compile(
     r"^\s*(?:(?:(?!\[Message\])[\s\S]){0,512}<SYSTEM_MESSAGE>\s*)?"
     r"\[Message\]\s+(?:[a-zA-Z_]+=\S+\s+)*sender=([A-Za-z0-9][A-Za-z0-9_-]{0,127})\b"
 )
 _SID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
-_ENG_RE = re.compile(
-    r"(?:^|[@:/\s'\"=])(?:devcontainer-orchestrator|dev-engine)(?:$|[:/\s'\".,])",
-    re.I,
-)
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 _HMUT = frozenset(
     "write_file edit_file write_to_file replace_file_content "
     "multi_replace_file_content delete_file move_file create_file".split()
 )
-_MT = _HMUT | frozenset("notebook_edit slot_write slot_edit slot_put".split())
-_SLOTS = frozenset(
-    "slot_write slot_edit slot_put slot_read slot_grep slot_glob slot_diff slot_exec slot_status".split()
-)
+_MT = _HMUT | frozenset(("notebook_edit",))
 _RO = frozenset(
     "read_file view_file grep_search find_by_name list_dir "
-    "slot_read slot_grep slot_glob slot_diff slot_status "
     "pr_gate_status gate_config_get diff_check gate_app_list".split()
 )
 _MCP_SFX = tuple(
     sorted(
         (
             "gate_override_set gate_config_set gate_config_get pr_gate_status "
-            "gate_app_list gate_merge diff_check slot_acquire slot_release "
-            "slot_status slot_resume slot_write slot_edit slot_exec slot_read "
-            "slot_grep slot_glob slot_diff slot_park slot_put acquire release "
-            "resume park"
+            "gate_app_list gate_merge diff_check"
         ).split(),
         key=len,
         reverse=True,
@@ -70,23 +63,17 @@ _PK = (
     "SearchPath target_path destination dest source src"
 ).split()
 _MC = frozenset(
-    "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp".split()
+    (
+        "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp "
+        "set-content add-content out-file remove-item move-item copy-item new-item "
+        "rename-item clear-content del erase rd copy move ren rename"
+    ).split()
 )
 _MG = frozenset(
     "add commit apply checkout switch restore reset clean rebase merge cherry-pick revert rm mv push".split()
 )
 _REP = frozenset(("sudo", "winget", "choco"))
 _EOK = frozenset((".env.example", ".env.sample", ".env.template"))
-_SECS = (
-    "orchestrator.sock",
-    "/run/devcontainer-orchestrator",
-    "agent-devcontainers-tokens",
-    "container_signing",
-    "lease_token",
-)
-_LC = frozenset(("acquire", "resume", "park", "release"))
-_LCS = frozenset(("acquire", "resume"))
-_DGS = frozenset(("gate_override_set", "gate_merge"))
 _RANK = {"allow": 0, "rewrite": 1, "ask": 2, "force_ask": 2, "deny": 3}
 
 
@@ -380,9 +367,18 @@ def _tokenize_shell(text: str, *, posix: bool = True) -> list[tuple[str, bool]]:
                     i += 1
             i += i < n
         elif ch == "\\" and posix and i + 1 < n:
-            q = True
-            buf.append(text[i + 1])
-            i += 2
+            nxt = text[i + 1]
+            if nxt in (" ", "\t", '"', "'", ";", "&", "|", ">", "<", "$", "`", "\n"):
+                q = True
+                buf.append(nxt)
+                i += 2
+            elif nxt == "\\":
+                q = True
+                buf.append("\\")
+                i += 2
+            else:
+                buf.append("\\")
+                i += 1
         elif ch in "\n;":
             flush()
             out.append((ch, False))
@@ -449,6 +445,8 @@ def _uk_pairs(argv: Any) -> list[tuple[str, bool]]:
     else:
         ps = [(str(a), True) for a in argv]
     for _ in range(16):
+        while ps and not ps[0][1] and _ENV_ASSIGN_RE.match(ps[0][0]):
+            ps = ps[1:]
         if not ps:
             break
         tk = [t for t, _ in ps]
@@ -484,16 +482,40 @@ def _uk_pairs(argv: Any) -> list[tuple[str, bool]]:
             while i < n and (lo := tk[i].lower())[:1] == "-":
                 if lo in ("-command", "-c") and i + 1 < n:
                     cmd_str = tk[i + 1] if i + 2 == n else " ".join(tk[i + 1 :])
-                    inl = _tokenize_shell(cmd_str)
+                    inl = _tokenize_shell(cmd_str, posix=False)
                     break
                 if lo in ("-file", "-f"):
                     i += 1
                     break
-                i += 2 if lo in ("-executionpolicy", "-ep") else 1
+                i += (
+                    2
+                    if lo
+                    in (
+                        "-executionpolicy",
+                        "-ep",
+                        "-windowstyle",
+                        "-w",
+                        "-outputformat",
+                        "-of",
+                        "-inputformat",
+                        "-if",
+                    )
+                    else 1
+                )
+            if inl is None and i + 1 == n and (ps[i][1] or " " in tk[i]):
+                inl = _tokenize_shell(tk[i], posix=False)
         elif ex == "cmd":
             while i < n and (lo := tk[i].lower())[:1] == "/":
                 if lo in ("/c", "/k") and i + 1 < n:
                     inl = _tokenize_shell(tk[i + 1], posix=False) if i + 2 == n else ps[i + 1 :]
+                    break
+                if lo.startswith(("/c", "/k")) and len(lo) > 2:
+                    rest = tk[i][2:]
+                    inl = (
+                        _tokenize_shell(rest, posix=False)
+                        if i + 1 == n
+                        else [*_tokenize_shell(rest, posix=False), *ps[i + 1 :]]
+                    )
                     break
                 i += 1
         elif _PY_RE.match(ex):
@@ -545,6 +567,12 @@ def _gsub(tk: Sequence[str]) -> tuple[str, list[str], str | None]:
 def _is_cmd_mut(tk: Sequence[str], has_redirect: bool = False) -> bool:
     if has_redirect or not tk:
         return has_redirect
+    idx = 0
+    while idx < len(tk) and _ENV_ASSIGN_RE.match(tk[idx]):
+        idx += 1
+    if idx >= len(tk):
+        return False
+    tk = tk[idx:]
     c = _cmd(tk[0])
     if c in _MC or (c in ("sed", "perl", "awk") and any(a[:2] == "-i" for a in tk[1:])):
         return True
@@ -556,10 +584,36 @@ def _is_cmd_mut(tk: Sequence[str], has_redirect: bool = False) -> bool:
     return c in ("node", "ruby", "perl") and any(f in tk[1:] for f in ("-e", "-p"))
 
 
-def _has_lt(obj: Any) -> bool:
-    if isinstance(obj, Mapping):
-        return any(str(k).lower() == "lease_token" or _has_lt(v) for k, v in obj.items())
-    return isinstance(obj, Sequence) and not isinstance(obj, (str, bytes)) and any(_has_lt(v) for v in obj)
+def _expand_home_vars(raw: str) -> str:
+    s = raw.strip().strip("\"'")
+    if not s:
+        return ""
+    home = str(Path.home())
+    s = re.sub(r"\$\{HOME\}|\$HOME(?=$|[\\/])", lambda _m: home, s)
+    s = re.sub(r"\$env:USERPROFILE(?=$|[\\/])", lambda _m: home, s, flags=re.I)
+    return re.sub(r"%USERPROFILE%", lambda _m: home, s, flags=re.I)
+
+
+def _is_dg_plugin_protected_path(raw: str, cwd: str | None, gh: str) -> bool:
+    s = raw.strip().strip("\"'")
+    if not s or (s.startswith("-") and "=" not in s):
+        return False
+    items = [s, s.split("=", 1)[1].strip().strip("\"'")] if "=" in s and not s.startswith("/") else [s]
+    base = Path(cwd) if cwd else None
+    for it in items:
+        if not it or it.startswith("-"):
+            continue
+        expanded = _expand_home_vars(it)
+        if not expanded:
+            continue
+        slash = re.sub(r"/+", "/", expanded.replace("\\", "/"))
+        rel_norm = posixpath.normpath(slash).lower().rstrip("/")
+        if _GC_RE.search(rel_norm):
+            return True
+        ap_lo = _ap(slash, base).lower()
+        if _GC_RE.search(ap_lo) or ap_lo == gh or ap_lo.startswith(gh + "/"):
+            return True
+    return False
 
 
 def _sec_hit(raw: str, sh: str) -> str | None:
@@ -568,9 +622,7 @@ def _sec_hit(raw: str, sh: str) -> str | None:
     for it in items:
         if not it:
             continue
-        lo = _n(it)
-        if p := next((x for x in _SECS if x in lo), ""):
-            return p
+        lo = _n(_expand_home_vars(it))
         if (
             lo in ("~/.ssh", ".ssh")
             or lo.startswith(("~/.ssh/", ".ssh/"))
@@ -580,18 +632,11 @@ def _sec_hit(raw: str, sh: str) -> str | None:
         ):
             return "~/.ssh/**"
         b = lo.rstrip("/").rsplit("/", 1)[-1]
-        if b in ("agent.env", ".env") or (b.startswith(".env.") and b not in _EOK):
-            return "agent.env" if b == "agent.env" else ".env"
+        if b == ".env" or (b.startswith(".env.") and b not in _EOK):
+            return ".env"
         if len(b) > 4 and b.endswith((".pem", ".key")):
             return "*" + b[-4:]
     return None
-
-
-def _dc_gi(raw: str) -> bool:
-    lo = _n(raw).strip().strip("\"'").rstrip("/")
-    return lo == ".devcontainer/agent-devcontainer/.gitignore" or lo.endswith(
-        "/.devcontainer/agent-devcontainer/.gitignore"
-    )
 
 
 def _abs(raw: str, cwd: str | None) -> Path:
@@ -628,7 +673,7 @@ def _target_root(ts: str, a: Mapping[str, Any], cwd: str | None) -> Path | None:
         if isinstance(v := a.get(k), str) and (s := v.strip()):
             if not (k == "project" and _REPO_RE.fullmatch(s) and not Path(s).exists()):
                 return _walk(_abs(s, cwd))
-    ps = [p for p in _paths(a) if ts not in _SLOTS or Path(p).expanduser().is_absolute()]
+    ps = _paths(a)
     if ps:
         for p in ps:
             if r := _walk(_abs(p, cwd)):
@@ -657,7 +702,7 @@ def _target_root(ts: str, a: Mapping[str, Any], cwd: str | None) -> Path | None:
     for i, t in enumerate(toks):
         if t == "-C" and i > 0 and _cmd(toks[i - 1]) == "git" and i + 1 < len(toks):
             gd = toks[i + 1].strip()
-    if gd and ts != "slot_exec":
+    if gd:
         return _walk(_abs(gd, cwd))
     return _walk(Path(cwd)) if cwd else None
 
@@ -756,6 +801,10 @@ def _merge_decision(cur: dict[str, Any], nxt: dict[str, Any] | None) -> dict[str
         merged = dict(nxt)
         if nxt_act == "ask":
             merged["decision"] = "force_ask"
+        elif nxt_act == "rewrite":
+            merged["decision"] = "allow"
+            if merged.get("action") == "rewrite":
+                merged.pop("action", None)
         if cur.get("overwrite") and not merged.get("overwrite"):
             merged["overwrite"] = cur["overwrite"]
         return merged
@@ -764,6 +813,51 @@ def _merge_decision(cur: dict[str, Any], nxt: dict[str, Any] | None) -> dict[str
         out["overwrite"] = nxt["overwrite"]
         return out
     return cur
+
+
+def _translate_layer_b(
+    dec_b: Mapping[str, Any],
+    *,
+    tn: str,
+    ea: Mapping[str, Any],
+    ak: str | None,
+) -> dict[str, Any]:
+    out = dict(dec_b)
+    rw_args = out.pop("rewritten_args", None)
+    rw_cmd = out.pop("rewritten_command", None)
+    ow: dict[str, Any] = (
+        dict(out["overwrite"]) if isinstance(out.get("overwrite"), Mapping) else {}
+    )
+    if isinstance(rw_args, Mapping) and rw_args:
+        if tn == "call_mcp_tool":
+            wrap_key = ak or "Arguments"
+            inner = dict(ow[wrap_key]) if isinstance(ow.get(wrap_key), Mapping) else dict(ea)
+            inner.update(rw_args)
+            ow[wrap_key] = inner
+        else:
+            merged_args = dict(ea)
+            merged_args.update(ow)
+            merged_args.update(rw_args)
+            ow = merged_args
+    if isinstance(rw_cmd, str) and rw_cmd.strip():
+        cmd_key = next(
+            (
+                k
+                for k in ("CommandLine", "commandLine", "command", "cmd")
+                if isinstance(ea.get(k), str)
+            ),
+            "CommandLine" if tn == "run_command" else "command",
+        )
+        if tn == "call_mcp_tool":
+            wrap_key = ak or "Arguments"
+            inner = dict(ow[wrap_key]) if isinstance(ow.get(wrap_key), Mapping) else dict(ea)
+            inner[cmd_key] = rw_cmd
+            ow[wrap_key] = inner
+        else:
+            ow[cmd_key] = rw_cmd
+    if ow:
+        out["overwrite"] = ow
+    return out
 
 
 def _eval_layer_a(
@@ -777,9 +871,10 @@ def _eval_layer_a(
     home_dir: Path,
     state_dir: Path,
 ) -> dict[str, Any]:
+    del tn, ak, root_sid
     dec: dict[str, Any] = {"decision": "allow"}
     sh = _n(Path.home() / ".ssh").rstrip("/")
-    gh = _n(Path.home() / ".gemini" / "config").rstrip("/")
+    gh = _n(Path.home() / ".gemini" / "config" / "plugins" / "delivery-gate").rstrip("/")
     ps = _paths(ea)
 
     # Raw command tokens/strings
@@ -807,78 +902,15 @@ def _eval_layer_a(
         _split_segs(_tokenize_shell(rc)) if rc else ([[(a, True) for a in rt]] if rt else [])
     )
 
-    if _has_lt(ea):
-        return {"decision": "deny", "reason": "secret (lease_token)"}
-
     # Path-arg checks
     for p in ps:
         if hit := _sec_hit(p, sh):
             return {"decision": "deny", "reason": f"secret ({hit})"}
         if ts in _MT:
-            lo = _n(p)
-            if _GC_RE.search(lo) or lo == gh or lo.startswith(gh + "/"):
-                return {"decision": "deny", "reason": "~/.gemini/config/** protected"}
+            if _is_dg_plugin_protected_path(p, cwd, gh):
+                return {"decision": "deny", "reason": "~/.gemini/config/plugins/delivery-gate/** protected"}
             if _is_dgh_protected_write(p, cwd, home_dir, state_dir):
                 return {"decision": "deny", "reason": "protected: $DELIVERY_GATE_HOME/**"}
-            if _dc_gi(p):
-                dec = _merge_decision(
-                    dec,
-                    {"decision": "force_ask", "reason": "confirm .devcontainer/agent-devcontainer/.gitignore edit"},
-                )
-
-    # Tracked .devcontainer/agent-devcontainer/ host files
-    if ts in _HMUT:
-        for raw in ps:
-            if _dc_gi(raw):
-                continue
-            ap = _abs(raw, cwd)
-            gr = _walk(ap, git_only=True)
-            if gr is None or not (gr / ".devcontainer" / "agent-devcontainer").is_dir():
-                continue
-            try:
-                rel = os.path.relpath(ap, gr).replace("\\", "/")
-            except ValueError:
-                continue
-            if rel.startswith("..") or rel == ".devcontainer/agent-devcontainer/.gitignore":
-                continue
-            try:
-                proc = subprocess.run(
-                    ["git", "-C", str(gr), "ls-files", "--error-unmatch", "--", rel],
-                    capture_output=True,
-                    text=True,
-                    timeout=2,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    return {
-                        "decision": "deny",
-                        "reason": f"tracked host file '{rel}'; use slot_write/slot_edit",
-                    }
-            except (OSError, subprocess.TimeoutExpired):
-                continue
-
-    # MCP session binding
-    ks = (
-        (("holder", "session_id") if ts in _LCS else ("holder",))
-        if ts in _LC
-        else (("session",) if ts in _DGS else ())
-    )
-    if ks:
-        if not root_sid:
-            return {"decision": "deny", "reason": f"missing session for {ts}"}
-        rw: dict[str, Any] = {}
-        for k in ks:
-            v = ea.get(k)
-            if v is not None and str(v).strip():
-                if not isinstance(v, str) or v.strip() != root_sid:
-                    return {"decision": "deny", "reason": f"foreign {k} '{v}'"}
-            else:
-                rw[k] = root_sid
-        if rw:
-            ow = {ak or "Arguments": {**ea, **rw}} if tn == "call_mcp_tool" else rw
-            dec = _merge_decision(
-                dec, {"decision": "allow", "overwrite": ow}
-            )
 
     # Command segment checks (with wrapper unwrapping)
     def _eval_seg(sp: Sequence[tuple[str, bool]]) -> dict[str, Any] | None:
@@ -895,38 +927,20 @@ def _eval_layer_a(
             return None
         toks = [t for t, _ in kp]
         has_red = _has_redir(kp) or _has_redir(sp)
-        mut = ts in _MT or (ts in ("run_command", "slot_exec") and _is_cmd_mut(toks, has_red))
-        for tok in toks:
+        mut = ts in _MT or (ts == "run_command" and _is_cmd_mut(toks, has_red))
+        all_toks = list(dict.fromkeys([*toks, *(t for t, _ in sp)]))
+        for tok in all_toks:
             if hit := _sec_hit(tok, sh):
                 return {"decision": "deny", "reason": f"secret ({hit})"}
             if mut:
-                lo = _n(tok)
-                if _GC_RE.search(lo) or lo == gh or lo.startswith(gh + "/"):
-                    return {"decision": "deny", "reason": "~/.gemini/config/** protected"}
+                if _is_dg_plugin_protected_path(tok, cwd, gh):
+                    return {"decision": "deny", "reason": "~/.gemini/config/plugins/delivery-gate/** protected"}
                 if _is_dgh_protected_write(tok, cwd, home_dir, state_dir):
                     return {"decision": "deny", "reason": "protected: $DELIVERY_GATE_HOME/**"}
-                if _dc_gi(tok):
-                    return {
-                        "decision": "force_ask",
-                        "reason": "confirm .devcontainer/agent-devcontainer/.gitignore edit",
-                    }
         if ts == "run_command" and toks:
             ex = _cmd(toks[0])
-            if ex == "ssh" and any(_ENG_RE.search(a) for a in toks[1:]):
-                return {"decision": "deny", "reason": "direct ssh denied; use agent-mcp"}
-            if ex == "docker":
-                lo_args = [a.lower() for a in toks[1:]]
-                if "exec" in lo_args and any(_ENG_RE.search(a) for a in toks[lo_args.index("exec") + 2 :]):
-                    return {"decision": "deny", "reason": "direct docker exec denied; use agent-mcp"}
             if ex in _REP:
                 return {"decision": "force_ask", "reason": f"confirm host tool '{ex}'"}
-            if any(
-                "install-antigravity" in _n(a)
-                or _n(a) == "scripts/install.py"
-                or _n(a).endswith("/scripts/install.py")
-                for a in toks
-            ):
-                return {"decision": "force_ask", "reason": "confirm installer"}
         if trust_reason := _is_trust_cli_command(toks):
             return {"decision": "force_ask", "reason": trust_reason}
         return None
@@ -1046,7 +1060,7 @@ def handle_pre_tool(
             }
             try:
                 dec_b = _run_dg_guard(resolved_bin, "check", layer_b_payload, runner=dg_runner)
-                dec_a = _merge_decision(dec_a, dec_b)
+                dec_a = _merge_decision(dec_a, _translate_layer_b(dec_b, tn=tn, ea=ea, ak=ak))
             except Exception as exc:  # noqa: BLE001
                 if ts not in _RO:
                     return {"decision": "deny", "reason": f"Layer B guard error: {exc}"}

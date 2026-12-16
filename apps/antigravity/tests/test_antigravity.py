@@ -1,10 +1,11 @@
-"""Tests for the antigravity harness, guard binary, and thin deliver.py bridge."""
+"""Tests for the antigravity harness and standalone guard binary."""
 
 from __future__ import annotations
 
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,13 +15,11 @@ from unittest import mock
 
 _APP_DIR = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _APP_DIR.parents[1]
-_DELIVER_DIR = _APP_DIR / "bundle" / "skills" / "slot-delivery" / "scripts"
-for _p in (str(_REPO_ROOT), str(_APP_DIR), str(_DELIVER_DIR)):
+for _p in (str(_REPO_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import antigravity_app  # noqa: E402
-import deliver  # noqa: E402
 import guard  # noqa: E402
 from shared.dg_proto import serve_stdio  # noqa: E402
 
@@ -30,7 +29,6 @@ class AntigravityTests(unittest.TestCase):
         for file_path in (
             _APP_DIR / "antigravity_app.py",
             _APP_DIR / "guard.py",
-            _DELIVER_DIR / "deliver.py",
         ):
             src = file_path.read_text(encoding="utf-8")
             self.assertNotIn("from core", src, file_path.name)
@@ -84,6 +82,11 @@ class AntigravityTests(unittest.TestCase):
             pre_cmd = hooks_cfg["pr-gate-guard"]["PreToolUse"][0]["hooks"][0]["command"]
             self.assertIn("guard.exe", pre_cmd)
             self.assertNotIn("python", pre_cmd.lower())
+            matcher = hooks_cfg["pr-gate-guard"]["PreToolUse"][0]["matcher"]
+            self.assertIn("call_mcp_tool", matcher)
+            self.assertIn("mcp_.*", matcher)
+            for removed_tok in ("acquire", "resume", "park", "release", "slot_"):
+                self.assertNotIn(removed_tok, matcher)
 
             mcp_cfg = json.loads((target / "mcp_config.json").read_text(encoding="utf-8"))
             self.assertEqual(
@@ -120,6 +123,165 @@ class AntigravityTests(unittest.TestCase):
             un = app.harness_uninstall({"target_dir": str(target)})
             self.assertTrue(un["ok"])
             self.assertFalse(target.exists())
+
+    def test_gemini_config_narrowing(self) -> None:
+        plugin_abs = str(Path.home() / ".gemini" / "config" / "plugins" / "delivery-gate" / "hooks.json")
+        mcp_abs = str(Path.home() / ".gemini" / "config" / "mcp_config.json")
+        other_plugin_abs = str(Path.home() / ".gemini" / "config" / "plugins" / "other" / "cfg.json")
+
+        # Writes to ~/.gemini/config/plugins/delivery-gate/** -> denied
+        for payload in (
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "~/.gemini/config/plugins/delivery-gate/hooks.json"}}},
+            {"toolCall": {"name": "edit_file", "args": {"Path": ".gemini/config/plugins/delivery-gate/rules/AGENTS.md"}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": plugin_abs}}},
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": "rm ~/.gemini/config/plugins/delivery-gate/hooks.json"}}},
+        ):
+            res = guard.evaluate_hook({"conversationId": "conv-1", **payload})
+            self.assertEqual(res["decision"], "deny", payload)
+            self.assertEqual(res["reason"], "~/.gemini/config/plugins/delivery-gate/** protected")
+
+        # Reads to ~/.gemini/config/plugins/delivery-gate/** -> allowed
+        read_res = guard.evaluate_hook({
+            "conversationId": "conv-1",
+            "toolCall": {"name": "read_file", "args": {"Path": plugin_abs}},
+        })
+        self.assertEqual(read_res["decision"], "allow")
+
+        # Writes to other ~/.gemini/config/** paths (including mcp_config.json) -> allowed
+        for payload in (
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "~/.gemini/config/mcp_config.json"}}},
+            {"toolCall": {"name": "edit_file", "args": {"Path": mcp_abs}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": other_plugin_abs}}},
+            {"toolCall": {"name": "run_command", "args": {"CommandLine": "touch ~/.gemini/config/mcp_config.json"}}},
+            {"cwd": str(Path.home() / ".gemini" / "config"), "toolCall": {"name": "write_file", "args": {"TargetFile": "mcp_config.json"}}},
+            {"cwd": str(Path.home() / ".gemini" / "config" / "plugins" / "delivery-gate"), "toolCall": {"name": "write_file", "args": {"TargetFile": "../../mcp_config.json"}}},
+        ):
+            res = guard.evaluate_hook({"conversationId": "conv-1", **payload})
+            self.assertEqual(res["decision"], "allow", payload)
+
+    def test_gemini_config_traversal_cwd_and_shell_bypass_regressions(self) -> None:
+        gemini_cfg = Path.home() / ".gemini" / "config"
+        dg_plugin = gemini_cfg / "plugins" / "delivery-gate"
+
+        # 1. Path traversal (..) and home-var / backslash normalization
+        traversal_and_cwd_cases = [
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "~/.gemini/config/other/../plugins/delivery-gate/hooks.json"}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "~\\.gemini\\config\\other\\..\\plugins\\delivery-gate\\hooks.json"}}},
+            {"toolCall": {"name": "edit_file", "args": {"Path": ".gemini/config/other/../plugins/delivery-gate/hooks.json"}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "$HOME/.gemini/config/plugins/delivery-gate/hooks.json"}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "${HOME}/.gemini/config/other/../plugins/delivery-gate/hooks.json"}}},
+            {"toolCall": {"name": "write_file", "args": {"TargetFile": "%USERPROFILE%\\.gemini\\config\\plugins\\delivery-gate\\hooks.json"}}},
+            {"cwd": str(gemini_cfg), "toolCall": {"name": "write_file", "args": {"TargetFile": "plugins/delivery-gate/hooks.json"}}},
+            {"cwd": str(dg_plugin), "toolCall": {"name": "write_file", "args": {"TargetFile": "hooks.json"}}},
+            {"cwd": str(gemini_cfg / "other"), "toolCall": {"name": "edit_file", "args": {"Path": "..\\plugins\\delivery-gate\\hooks.json"}}},
+        ]
+        for payload in traversal_and_cwd_cases:
+            res = guard.evaluate_hook({"conversationId": "conv-1", **payload})
+            self.assertEqual(res["decision"], "deny", payload)
+            self.assertEqual(res["reason"], "~/.gemini/config/plugins/delivery-gate/** protected")
+
+        # 2. PowerShell, cmd /c, inline env assignment, and backslash shell commands
+        shell_bypass_cases = [
+            "rm ~/.gemini/config/other/../plugins/delivery-gate/hooks.json",
+            "rm %USERPROFILE%\\.gemini\\config\\plugins\\delivery-gate\\hooks.json",
+            "rm ~\\.gemini\\config\\plugins\\delivery-gate\\hooks.json",
+            "FOO=1 rm ~/.gemini/config/plugins/delivery-gate/hooks.json",
+            "FOO=1 BAR=2 rm .gemini/config/other/../plugins/delivery-gate/hooks.json",
+            "powershell Set-Content ~/.gemini/config/plugins/delivery-gate/hooks.json test",
+            'powershell "Set-Content ~/.gemini/config/plugins/delivery-gate/hooks.json test"',
+            'powershell -Command "Remove-Item ~/.gemini/config/plugins/delivery-gate/hooks.json"',
+            'powershell -NoProfile -Command "Remove-Item %USERPROFILE%\\.gemini\\config\\plugins\\delivery-gate\\hooks.json"',
+            "cmd /c del ~/.gemini/config/plugins/delivery-gate/hooks.json",
+            "cmd /c del %USERPROFILE%\\.gemini\\config\\plugins\\delivery-gate\\hooks.json",
+            'cmd /c "move a.json .gemini/config/other/../plugins/delivery-gate/hooks.json"',
+        ]
+        for cmd in shell_bypass_cases:
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+            })
+            self.assertEqual(res["decision"], "deny", cmd)
+            self.assertEqual(res["reason"], "~/.gemini/config/plugins/delivery-gate/** protected")
+
+        # 3. Legitimate writes to mcp_config.json and reads to plugins/delivery-gate/** remain allowed
+        for cmd in (
+            "powershell Set-Content ~/.gemini/config/mcp_config.json '{}'",
+            "cmd /c del %USERPROFILE%\\.gemini\\config\\mcp_config.json",
+            "FOO=1 rm ~/.gemini/config/plugins/other-plugin/cfg.json",
+            "cat ~/.gemini/config/plugins/delivery-gate/hooks.json",
+        ):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+            })
+            self.assertEqual(res["decision"], "allow", cmd)
+
+    def test_removed_foreign_layer_a_rules_and_generic_secrets(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            dc_dir = repo / ".devcontainer" / "agent-devcontainer"
+            dc_dir.mkdir(parents=True)
+            dc_cfg = dc_dir / "devcontainer.json"
+            dc_gi = dc_dir / ".gitignore"
+            dc_cfg.write_text("{}\n", encoding="utf-8")
+            dc_gi.write_text("*\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "init"], capture_output=True, check=True)
+            subprocess.run(["git", "-C", str(repo), "add", "."], capture_output=True, check=True)
+
+            # .devcontainer/agent-devcontainer/** is editable even when tracked in git
+            for target in (dc_cfg, dc_gi):
+                res = guard.evaluate_hook({
+                    "conversationId": "conv-1",
+                    "cwd": str(repo),
+                    "toolCall": {"name": "write_file", "args": {"TargetFile": str(target)}},
+                })
+                self.assertEqual(res["decision"], "allow", target)
+
+        # ssh and docker exec are allowed
+        for cmd in (
+            "ssh devcontainer-orchestrator ls",
+            "docker exec dev-engine env",
+            "python scripts/install.py",
+            "install-antigravity --help",
+        ):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}},
+            })
+            self.assertEqual(res["decision"], "allow", cmd)
+
+        # Foreign secret tokens removed from Layer A (moved to Layer B)
+        for path in (
+            "/run/devcontainer-orchestrator/orchestrator.sock",
+            "/tmp/agent-devcontainers-tokens/tok",
+            "/tmp/container_signing/key",
+            "/tmp/agent.env",
+        ):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "read_file", "args": {"Path": path}},
+            })
+            self.assertEqual(res["decision"], "allow", path)
+
+        res_lt = guard.evaluate_hook({
+            "conversationId": "conv-1",
+            "toolCall": {"name": "call_mcp_tool", "args": {"ToolName": "mcp_custom_op", "Arguments": {"lease_token": "abc"}}},
+        })
+        self.assertEqual(res_lt["decision"], "allow")
+
+        # Generic secrets stay denied; .env.example stays allowed
+        for secret_path in ("~/.ssh/id_rsa", ".env", "tls.key", "cert.pem"):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "read_file", "args": {"Path": secret_path}},
+            })
+            self.assertEqual(res["decision"], "deny", secret_path)
+
+        res_ex = guard.evaluate_hook({
+            "conversationId": "conv-1",
+            "toolCall": {"name": "write_file", "args": {"TargetFile": ".env.example"}},
+        })
+        self.assertEqual(res_ex["decision"], "allow")
 
     def test_guard_layer_a_delivery_gate_home_and_trust_cli(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -177,7 +339,7 @@ class AntigravityTests(unittest.TestCase):
                     "conversationId": "conv-1",
                     "toolCall": {
                         "name": "run_command",
-                        "args": {"CommandLine": 'bash -c "delivery-gate app install github"'},
+                        "args": {"CommandLine": 'bash -c "delivery-gate app install starter"'},
                     },
                 })
                 self.assertEqual(res_wrap["decision"], "force_ask")
@@ -213,7 +375,7 @@ class AntigravityTests(unittest.TestCase):
                         cmd, 0, json.dumps({"decision": "force_ask", "reason": "coordinator barrier"}), ""
                     )
                 return subprocess.CompletedProcess(
-                    cmd, 0, json.dumps({"decision": "continue", "reason": "open lease"}), ""
+                    cmd, 0, json.dumps({"decision": "continue", "reason": "open workspace"}), ""
                 )
 
             with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(tmp_path / "state")}):
@@ -241,81 +403,113 @@ class AntigravityTests(unittest.TestCase):
                 self.assertEqual(calls[1][0], ["delivery-gate", "guard", "stop", "--stdin-json", "--json"])
                 self.assertEqual(calls[1][1]["root_session_id"], "root-1")
 
-    def test_deliver_py_ndjson_callback_bridge(self) -> None:
-        seen_agent_calls: list[dict] = []
+    def test_layer_b_rewrite_translation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 2}', encoding="utf-8")
 
-        def fake_agent(*, prompt, role, type_name, model, schema, read_only=False):
-            seen_agent_calls.append({"prompt": prompt, "role": role, "read_only": read_only})
-            return f"done:{role}"
+            def _run_with_b(b_resp: dict, tool_call: dict) -> dict:
+                def fake_dg(cmd, **kwargs):
+                    return subprocess.CompletedProcess(cmd, 0, json.dumps(b_resp), "")
 
-        class FakeProc:
-            def __init__(self, *args, **kwargs):
-                self.stdin = io.StringIO()
-                self._out_lines = [
-                    json.dumps({
-                        "api_version": 1,
-                        "id": 1,
-                        "method": "subagent.run",
-                        "params": {
-                            "role": "Test Writer",
-                            "prompt": "Write tests",
-                            "read_only": True,
-                            "context": {"lease_token": "secret-123", "branch": "feat/x"},
-                        },
-                    }) + "\n",
-                    json.dumps({
-                        "api_version": 1,
-                        "type": "result",
-                        "ok": True,
-                        "result": {"waves": [["t1"]], "results": [{"task_id": "t1"}], "sync_warning": None},
-                    }) + "\n",
-                ]
-                self.stdout = iter(self._out_lines)
-                self.stderr = io.StringIO("")
-                self._rc = None
+                return guard.handle_pre_tool(
+                    {"conversationId": "root-1", "cwd": str(repo), "toolCall": tool_call},
+                    dg_runner=fake_dg,
+                    dg_bin="delivery-gate",
+                )
 
-                # Prevent close() from losing stdin buffer in test assertions
-                self._written = ""
-                orig_close = self.stdin.close
+            with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(Path(tmp) / "state")}):
+                # 1. call_mcp_tool rewritten_args wraps under Arguments/arguments
+                r_mcp = _run_with_b(
+                    {"decision": "rewrite", "rewritten_args": {"session": "root-1"}, "reason": "inject session"},
+                    {"name": "call_mcp_tool", "args": {"ToolName": "mcp_demo_op", "Arguments": {"x": 1}}},
+                )
+                self.assertEqual(r_mcp["decision"], "allow")
+                self.assertEqual(r_mcp["overwrite"], {"Arguments": {"x": 1, "session": "root-1"}})
 
-                def _cap_close():
-                    self._written = self.stdin.getvalue()
-                    orig_close()
+                r_mcp_lower = _run_with_b(
+                    {"action": "rewrite", "rewritten_args": {"session": "root-1"}},
+                    {"name": "call_mcp_tool", "args": {"tool_name": "mcp_demo_op", "arguments": {"x": 2}}},
+                )
+                self.assertEqual(r_mcp_lower["decision"], "allow")
+                self.assertEqual(r_mcp_lower["overwrite"], {"arguments": {"x": 2, "session": "root-1"}})
 
-                self.stdin.close = _cap_close  # type: ignore[method-assign]
+                # 2. Direct tool call rewritten_args
+                target_py = str(repo / "a.py")
+                r_direct = _run_with_b(
+                    {"action": "rewrite", "rewritten_args": {"extra": "val"}},
+                    {"name": "write_file", "args": {"TargetFile": target_py}},
+                )
+                self.assertEqual(r_direct["decision"], "allow")
+                self.assertEqual(r_direct["overwrite"], {"TargetFile": target_py, "extra": "val"})
 
-            def poll(self):
-                return self._rc
+                # 3. rewritten_command preserves original command key
+                for key in ("CommandLine", "commandLine", "command", "cmd"):
+                    r_cmd = _run_with_b(
+                        {"decision": "rewrite", "rewritten_command": "demo --session root-1"},
+                        {"name": "run_command", "args": {key: "demo"}},
+                    )
+                    self.assertEqual(r_cmd["decision"], "allow", key)
+                    self.assertEqual(r_cmd["overwrite"], {key: "demo --session root-1"}, key)
 
-            def wait(self, timeout=None):
-                self._rc = 0
-                return 0
+                # 4. Combined rewritten_args + rewritten_command
+                r_both = _run_with_b(
+                    {
+                        "decision": "rewrite",
+                        "rewritten_args": {"WaitMsBeforeAsync": 5000},
+                        "rewritten_command": "demo --session root-1",
+                    },
+                    {"name": "run_command", "args": {"CommandLine": "demo"}},
+                )
+                self.assertEqual(r_both["decision"], "allow")
+                self.assertEqual(
+                    r_both["overwrite"],
+                    {"CommandLine": "demo --session root-1", "WaitMsBeforeAsync": 5000},
+                )
 
-            def terminate(self):
-                self._rc = -1
+                # 5. Layer A force_ask + Layer B rewrite keeps force_ask and preserves overwrite
+                r_ask = _run_with_b(
+                    {"decision": "rewrite", "rewritten_command": "delivery-gate app install starter --yes"},
+                    {"name": "run_command", "args": {"CommandLine": "delivery-gate app install starter"}},
+                )
+                self.assertEqual(r_ask["decision"], "force_ask")
+                self.assertEqual(
+                    r_ask["overwrite"],
+                    {"CommandLine": "delivery-gate app install starter --yes"},
+                )
 
-        holder: list[FakeProc] = []
-
-        def fake_popen(*args, **kwargs):
-            p = FakeProc(*args, **kwargs)
-            holder.append(p)
-            return p
-
-        out = deliver.run_delivery(
-            {"repo": "acme/demo", "tasks": [{"task_id": "t1", "branch": "feat/x"}]},
-            agent_fn=fake_agent,
-            session_id="sess-1",
-            delivery_gate_bin="delivery-gate",
-            popen_fn=fake_popen,
+    def test_zero_foreign_domain_tokens_in_antigravity(self) -> None:
+        forbidden = (
+            "dev-slots",
+            "dev_slots",
+            "local-worktree",
+            "local_worktree",
+            "devcontainer-orchestrator",
+            "dev-engine",
+            ".devcontainer/agent-devcontainer",
+            "agent-mcp",
+            "self-review",
+            "auto-review",
+            "check-run",
+            "human-approval",
+            "executors",
+            ".handbook",
+            ".github/workflows",
+            "deliver.py",
+            "linear",
+            "github",
         )
-        self.assertTrue(out["ok"])
-        self.assertEqual(len(seen_agent_calls), 1)
-        self.assertTrue(seen_agent_calls[0]["read_only"])
-        self.assertNotIn("secret-123", seen_agent_calls[0]["prompt"])
-        lines = [json.loads(ln) for ln in holder[0]._written.splitlines() if ln.strip()]
-        self.assertEqual(lines[0]["session_id"], "sess-1")
-        self.assertEqual(lines[1]["id"], 1)
-        self.assertEqual(lines[1]["result"]["output"], "done:Test Writer")
+        repo_url_re = re.compile(r"https://github\.com/hanzhad/[^\s\"')]+")
+        self_test = Path(__file__).resolve()
+        for file_path in sorted(_APP_DIR.rglob("*")):
+            if not file_path.is_file() or "__pycache__" in file_path.parts or file_path == self_test:
+                continue
+            if file_path.suffix in (".svg", ".pyc"):
+                continue
+            text = repo_url_re.sub("", file_path.read_text(encoding="utf-8")).lower()
+            for tok in forbidden:
+                self.assertNotIn(tok, text, f"{tok!r} found in {file_path.relative_to(_APP_DIR)}")
 
 
 if __name__ == "__main__":
