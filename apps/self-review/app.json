@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "self-review",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -18,18 +18,18 @@
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/self-review-0.1.2-windows-amd64.zip",
-      "sha256": "67f056200547069865df9f972660c91a7b2ba5f2099800f24015d215809d6db5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/self-review-0.1.3-windows-amd64.zip",
+      "sha256": "ff4987442cf388a2e44bec23ac6e8285085fa3bff63a4a127d340d8fc6465371",
       "entrypoint": "self-review.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/self-review-0.1.2-linux-amd64.tar.gz",
-      "sha256": "2b7656bbafe0d128141d2da3104cbdcb300bbe3f6f4e31c6ce2eb196854cb132",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/self-review-0.1.3-linux-amd64.tar.gz",
+      "sha256": "b03b4be0f4ae2b8e219005af01160f8732672de3d99bc29db0133fbadfdc4b8c",
       "entrypoint": "self-review"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/self-review-0.1.2-darwin-arm64.tar.gz",
-      "sha256": "83ecb6a2b06b29dcda37aa8cfbb04bb64fc1a727f5a2750568272bbe98bd126c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/self-review-0.1.3-darwin-arm64.tar.gz",
+      "sha256": "02f64f2e180ff8306410a1b0b3c333e00bd8a85d9b77a250f670abf097c34adc",
       "entrypoint": "self-review"
     }
   },
