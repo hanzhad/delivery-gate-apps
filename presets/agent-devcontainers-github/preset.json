@@ -27,8 +27,7 @@
         "docs_only": true,
         "ci_required": false,
         "linter_required": false,
-        "task_required": false,
-        "test_agent_required": false
+        "task_required": false
       }
     }
   ]

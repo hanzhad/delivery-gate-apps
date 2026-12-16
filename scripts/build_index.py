@@ -10,7 +10,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CATALOG_SCHEMA = 1
@@ -32,7 +32,7 @@ DEFAULT_APPS = (
     "antigravity",
 )
 DEFAULT_HARNESS = "antigravity"
-BUILTIN_REVIEWERS = frozenset({"check-run", "human-approval"})
+FORBIDDEN_APP_INHERITANCE_KEYS = ("extends", "dependencies", "requires_apps")
 TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
@@ -77,38 +77,68 @@ def extract_readme_summary(readme_path: Path) -> str:
     return summary
 
 
-def derive_requires_apps(preset: dict[str, Any]) -> list[str]:
+def derive_requires_apps(
+    preset: dict[str, Any],
+    *,
+    presets_by_name: Mapping[str, dict[str, Any]] | None = None,
+    catalog_name: str = CATALOG_NAME,
+    preset_name: str | None = None,
+) -> list[str]:
     """Derive required app identifiers in deterministic order from a v2 preset."""
     ordered: list[str] = []
+    seen_presets: set[str] = set()
+    if preset_name:
+        seen_presets.add(preset_name)
 
     def _add(name: Any) -> None:
         if isinstance(name, str) and name and name not in ordered:
             ordered.append(name)
 
-    workspace = preset.get("workspace")
-    if isinstance(workspace, dict):
-        _add(workspace.get("kind"))
+    def _visit(node: dict[str, Any], active: tuple[str, ...]) -> None:
+        if presets_by_name is not None:
+            for ref in node.get("presets", ()):
+                if not isinstance(ref, dict):
+                    continue
+                ref_app = ref.get("app")
+                ref_name = ref.get("name")
+                if not isinstance(ref_name, str) or not ref_name:
+                    continue
+                if ref_app not in (None, "", catalog_name):
+                    continue
+                if ref_name in active:
+                    cycle = " -> ".join([*active, ref_name])
+                    raise ValueError(f"Preset inheritance cycle detected: {cycle}")
+                if ref_name not in presets_by_name:
+                    if ref_app == catalog_name:
+                        raise ValueError(f"Unknown same-catalog preset {ref_name!r}")
+                    continue
+                if ref_name not in seen_presets:
+                    seen_presets.add(ref_name)
+                    _visit(presets_by_name[ref_name], (*active, ref_name))
 
-    forge = preset.get("forge")
-    if isinstance(forge, dict):
-        _add(forge.get("kind"))
+        workspace = node.get("workspace")
+        if isinstance(workspace, dict):
+            _add(workspace.get("kind"))
 
-    for tracker in preset.get("trackers", ()):
-        if isinstance(tracker, dict):
-            _add(tracker.get("kind"))
+        forge = node.get("forge")
+        if isinstance(forge, dict):
+            _add(forge.get("kind"))
 
-    gates = preset.get("gates")
-    if isinstance(gates, dict):
-        for reviewer in gates.get("reviewers", ()):
-            if isinstance(reviewer, dict):
-                kind = reviewer.get("kind")
-                if kind not in BUILTIN_REVIEWERS:
-                    _add(kind)
+        for tracker in node.get("trackers", ()):
+            if isinstance(tracker, dict):
+                _add(tracker.get("kind"))
 
-    for hook in preset.get("hooks", ()):
-        if isinstance(hook, dict):
-            _add(hook.get("app"))
+        gates = node.get("gates")
+        if isinstance(gates, dict):
+            for reviewer in gates.get("reviewers", ()):
+                if isinstance(reviewer, dict):
+                    _add(reviewer.get("kind"))
 
+        for hook in node.get("hooks", ()):
+            if isinstance(hook, dict) and bool(hook.get("enabled", True)):
+                _add(hook.get("app"))
+
+    _visit(preset, (preset_name,) if preset_name else ())
     return ordered
 
 
@@ -133,6 +163,11 @@ def compile_index(
         if not app_readme_path.is_file() or not app_readme_path.read_text(encoding="utf-8").strip():
             raise ValueError(f"Missing or empty app README.md: {app_readme_path}")
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
+        forbidden = [key for key in FORBIDDEN_APP_INHERITANCE_KEYS if key in manifest]
+        if forbidden:
+            raise ValueError(
+                f"App-to-app inheritance is forbidden in {app_json_path}: {', '.join(forbidden)}"
+            )
         if manifest.get("name") != app_name:
             raise ValueError(
                 f"App manifest name {manifest.get('name')!r} does not match directory {app_name!r}"
@@ -171,7 +206,7 @@ def compile_index(
         names = ", ".join(p.name for p in flat_presets)
         raise ValueError(f"Flat preset files are not allowed; use presets/<name>/preset.json: {names}")
 
-    presets: dict[str, Any] = {}
+    raw_presets: dict[str, tuple[Path, Path, dict[str, Any]]] = {}
     for preset_dir in sorted(p for p in presets_dir.iterdir() if p.is_dir()):
         preset_name = preset_dir.name
         preset_json_path = preset_dir / "preset.json"
@@ -181,13 +216,23 @@ def compile_index(
         if not readme_path.is_file():
             raise ValueError(f"Missing README.md in {preset_dir}")
         preset_data = json.loads(preset_json_path.read_text(encoding="utf-8"))
+        raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
+
+    presets_by_name = {name: item[2] for name, item in raw_presets.items()}
+    presets: dict[str, Any] = {}
+    for preset_name, (preset_json_path, readme_path, preset_data) in raw_presets.items():
         tags = _validate_tags(preset_data.get("tags"), preset_json_path)
         presets[preset_name] = {
             "version": preset_data["version"],
             "summary": extract_readme_summary(readme_path),
             "tags": tags,
             "readme": f"presets/{preset_name}/README.md",
-            "requires_apps": derive_requires_apps(preset_data),
+            "requires_apps": derive_requires_apps(
+                preset_data,
+                presets_by_name=presets_by_name,
+                catalog_name=CATALOG_NAME,
+                preset_name=preset_name,
+            ),
             "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
             "sha256": _sha256(preset_json_path),
         }

@@ -5,12 +5,37 @@
     "ci",
     "lint",
     "tasks",
-    "gates"
+    "gates",
+    "test-writer"
   ],
   "gates": {
     "ci_required": true,
     "linter_required": true,
     "task_required": true,
-    "test_agent_required": true
-  }
+    "max_review_rejections": 3,
+    "merge_policy": "auto",
+    "reviewers": [
+      {
+        "kind": "test-writer"
+      }
+    ]
+  },
+  "hooks": [
+    {
+      "id": "test-writer-run",
+      "stage": "implement",
+      "when": "before",
+      "mode": "sync",
+      "app": "test-writer",
+      "action": "run"
+    },
+    {
+      "id": "test-writer-verify",
+      "stage": "implement",
+      "when": "after",
+      "mode": "sync",
+      "app": "test-writer",
+      "action": "verify"
+    }
+  ]
 }
