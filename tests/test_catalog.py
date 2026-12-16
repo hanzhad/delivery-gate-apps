@@ -40,6 +40,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
     "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
+    "test-writer": REPO_ROOT / "apps" / "test-writer" / "test_writer.py",
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
 }
 
@@ -250,6 +251,10 @@ class CatalogValidationTests(unittest.TestCase):
                 "executors": (
                     "action.describe",
                     {},
+                ),
+                "test-writer": (
+                    "reviewer.format_rollup_bypass_marker",
+                    {"head_sha": "a" * 40, "slice_count": 2},
                 ),
                 "antigravity": (
                     "harness.check",

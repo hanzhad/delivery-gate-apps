@@ -50,6 +50,49 @@ class StdioApp:
         self.config: dict[str, Any] = {}
         self.env: dict[str, str] = {}
         self._handlers: dict[str, Callable[[dict[str, Any]], Any]] = {}
+        self._in_stream: TextIO | None = None
+        self._out_stream: TextIO | None = None
+        self._cb_seq: int = 0
+
+    def call_host(
+        self, method: str, params: Mapping[str, Any] | None = None
+    ) -> Any:
+        if self._in_stream is None or self._out_stream is None:
+            raise ProtoError("HOST_UNAVAILABLE", "host stdio streams are not bound")
+        self._cb_seq += 1
+        req_id = f"cb-{self._cb_seq}"
+        frame = {
+            "api_version": API_VERSION,
+            "id": req_id,
+            "method": method,
+            "params": dict(params) if params is not None else {},
+        }
+        self._out_stream.write(json.dumps(frame, ensure_ascii=True) + "\n")
+        self._out_stream.flush()
+        while True:
+            raw_line = self._in_stream.readline()
+            if not raw_line:
+                raise ProtoError("HOST_EOF", f"unexpected EOF waiting for {method}")
+            if raw_line.strip():
+                break
+        try:
+            resp = json.loads(raw_line)
+        except json.JSONDecodeError as err:
+            raise ProtoError("INVALID_JSON", f"invalid host JSON: {err}") from err
+        if not isinstance(resp, Mapping):
+            raise ProtoError("PROTOCOL_ERROR", "host response must be an object")
+        if resp.get("api_version") != API_VERSION or resp.get("id") != req_id:
+            raise ProtoError("PROTOCOL_ERROR", f"unexpected host response for {method}")
+        if not resp.get("ok"):
+            err_obj = resp.get("error")
+            if isinstance(err_obj, Mapping):
+                code = str(err_obj.get("code") or "HOST_ERROR")
+                msg = str(err_obj.get("message") or f"{method} failed")
+            else:
+                code = "HOST_ERROR"
+                msg = f"{method} failed"
+            raise ProtoError(code, msg)
+        return resp.get("result")
 
     def register(
         self, method: str, handler: Callable[[dict[str, Any]], Any]
@@ -154,13 +197,22 @@ def serve_stdio(
         in_stream.reconfigure(encoding="utf-8", errors="replace")
     if stdout is None and hasattr(out_stream, "reconfigure"):
         out_stream.reconfigure(encoding="utf-8")
-    for raw_line in in_stream:
-        resp, should_exit = app.handle_line(raw_line)
-        if resp is not None:
-            out_stream.write(json.dumps(resp, ensure_ascii=True) + "\n")
-            out_stream.flush()
-        if should_exit:
-            return 0
+    app._in_stream = in_stream
+    app._out_stream = out_stream
+    try:
+        while True:
+            raw_line = in_stream.readline()
+            if not raw_line:
+                break
+            resp, should_exit = app.handle_line(raw_line)
+            if resp is not None:
+                out_stream.write(json.dumps(resp, ensure_ascii=True) + "\n")
+                out_stream.flush()
+            if should_exit:
+                return 0
+    finally:
+        app._in_stream = None
+        app._out_stream = None
     return 0
 
 
