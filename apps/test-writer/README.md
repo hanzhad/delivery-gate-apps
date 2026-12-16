@@ -25,38 +25,37 @@
 | :--- | :--- | :--- | :--- |
 | `skip_test_writer` | `boolean` | `false` | Skip `Test Writer` invocation and commit checks. |
 | `require_commit` | `boolean` | `false` | Tighten to `FIX_CONTRACT` when `verify` finds no `[test-writer] ` commit. |
-| `docs_only` | `boolean` | `false` | Bypass `[test-writer] ` checks for documentation changes. |
+| `test_globs` | `string[]` | `[]` | Extra glob patterns classified as test files. |
+| `generated_globs` | `string[]` | `[]` | Extra glob patterns classified as zero-bucket generated files. |
+| `fixture_globs` | `string[]` | `[]` | Extra glob patterns classified as zero-bucket fixture files. |
+
+Use `path_rules` to disable `test-writer` on documentation-only pull requests.
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "test-writer"
-      }
-    ]
-  },
-  "hooks": [
-    {
-      "id": "test-writer-run",
-      "stage": "implement",
-      "when": "before",
-      "mode": "sync",
-      "app": "test-writer",
-      "action": "run"
-    },
-    {
-      "id": "test-writer-verify",
-      "stage": "implement",
-      "when": "after",
-      "mode": "sync",
-      "app": "test-writer",
-      "action": "verify"
+  "version": 3,
+  "apps": {
+    "test-writer": {
+      "hooks": [
+        {
+          "id": "test-writer-run",
+          "stage": "implement",
+          "when": "before",
+          "mode": "sync",
+          "action": "run"
+        },
+        {
+          "id": "test-writer-verify",
+          "stage": "implement",
+          "when": "after",
+          "mode": "sync",
+          "action": "verify"
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 

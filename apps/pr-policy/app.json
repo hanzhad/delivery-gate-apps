@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "name": "pr-policy",
+  "version": "0.3.0",
+  "api_version": 1,
+  "kind": "reviewer",
+  "provides": [
+    "reviewer",
+    "hooks"
+  ],
+  "run_last": true,
+  "priority": 950,
+  "evaluates_on_findings": true,
+  "option_weakening": {
+    "merge_policy": {
+      "mode": "rank",
+      "order": [
+        "manual",
+        "staging_only",
+        "auto"
+      ]
+    },
+    "honor_body_manual_directive": "true",
+    "require_owner_labels": "superset_of_base",
+    "manual_merge_labels": "superset_of_base",
+    "protected_path_globs": "superset_of_base",
+    "protected_branch_globs": "superset_of_base",
+    "max_review_rejections": "increase"
+  },
+  "summary": "Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers.",
+  "tags": [
+    "pr-policy",
+    "reviewer",
+    "hooks",
+    "policy",
+    "circuit-breaker"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-policy-0.3.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "pr-policy.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-policy-0.3.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "pr-policy"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-policy-0.3.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "pr-policy"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use pr-policy to enforce merge policies, protected paths and staging branches, owner labels, and review rejection limits.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "merge_policy": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "staging_only",
+            "manual"
+          ],
+          "default": "auto",
+          "description": "Merge policy enforced for pull requests."
+        },
+        "manual_merge_labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Pull request labels that force READY_NO_MERGE instead of automatic merge."
+        },
+        "honor_body_manual_directive": {
+          "type": "boolean",
+          "default": true,
+          "description": "Honor <!-- gate: merge = manual --> directives in pull request bodies."
+        },
+        "require_owner_labels": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Pull request labels that require owner confirmation with receipt_eligible=false."
+        },
+        "protected_path_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "File glob patterns that require owner confirmation before merge."
+        },
+        "protected_branch_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Branch glob patterns forbidden as staging base branches."
+        },
+        "max_review_rejections": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "default": 3,
+          "description": "Maximum unique finding commits allowed before tripping CIRCUIT_BREAKER."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "pr-policy": {
+          "merge_policy": "auto",
+          "max_review_rejections": 3
+        }
+      }
+    }
+  }
+}

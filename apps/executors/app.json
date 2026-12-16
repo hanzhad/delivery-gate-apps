@@ -8,7 +8,8 @@
     "reviewer",
     "hooks"
   ],
-  "summary": "Require a non-empty EXECUTORS block in non-docs pull request bodies.",
+  "option_weakening": {},
+  "summary": "Require a non-empty EXECUTORS block in pull request bodies.",
   "tags": [
     "executors",
     "reviewer",
@@ -41,33 +42,24 @@
     "prerequisites": [],
     "options_schema": {
       "type": "object",
-      "properties": {
-        "docs_only": {
-          "type": "boolean",
-          "default": false
-        }
-      },
+      "properties": {},
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "gates": {
-        "reviewers": [
-          {
-            "kind": "executors"
-          }
-        ]
-      },
-      "hooks": [
-        {
-          "id": "executors-validate",
-          "stage": "gate_evaluate",
-          "when": "before",
-          "mode": "sync",
-          "app": "executors",
-          "action": "validate"
+      "version": 3,
+      "apps": {
+        "executors": {
+          "hooks": [
+            {
+              "id": "executors-validate",
+              "stage": "gate_evaluate",
+              "when": "before",
+              "mode": "sync",
+              "action": "validate"
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }
