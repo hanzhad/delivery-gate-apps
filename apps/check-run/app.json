@@ -7,7 +7,16 @@
   "provides": [
     "reviewer"
   ],
-  "summary": "Evaluate pull request check-run conclusions and optional lint check filters.",
+  "priority": 20,
+  "option_weakening": {
+    "require_ci": "false",
+    "require_lint": "false",
+    "lint_check": "any_change",
+    "allow_commit_status": "true",
+    "names": "any_change",
+    "name": "any_change"
+  },
+  "summary": "Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters.",
   "tags": [
     "check-run",
     "reviewer",
@@ -36,35 +45,60 @@
     }
   },
   "agent": {
-    "when_to_use": "Use check-run to require clean pull request check runs before merging.",
+    "when_to_use": "Use check-run to require clean pull request CI, lint, or named check runs before merging.",
     "prerequisites": [],
     "options_schema": {
       "type": "object",
       "properties": {
+        "require_ci": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require at least one successful check run and zero failing or pending checks."
+        },
+        "require_lint": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require a passing lint check run or job step."
+        },
         "lint_check": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Optional explicit check or step name matched for lint evaluation."
+        },
+        "allow_commit_status": {
+          "type": "boolean",
+          "default": false,
+          "description": "Include legacy commit statuses alongside GitHub check runs."
         },
         "names": {
           "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "description": "Explicit check-run or step names required to pass."
         },
         "name": {
-          "type": "string"
+          "type": "string",
+          "description": "Single check-run or step name required to pass."
         }
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "gates": {
-        "reviewers": [
-          {
-            "kind": "check-run",
-            "lint_check": "lint"
-          }
-        ]
+      "version": 3,
+      "apps": {
+        "ci": {
+          "app": "check-run",
+          "require_ci": true
+        },
+        "lint": {
+          "app": "check-run",
+          "require_lint": true,
+          "lint_check": "lint"
+        }
       }
     }
   }

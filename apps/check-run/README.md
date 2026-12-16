@@ -1,10 +1,10 @@
 # check-run
 
-`check-run` implements `ReviewerPort` by evaluating pull request check-run statuses and conclusions.
+`check-run` implements `ReviewerPort` by evaluating pull request check runs, job steps, CI requirements, and lint checks.
 
 ## Provides
 
-- `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker`.
+- `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker` (`priority: 20`).
 
 ## Prerequisites
 
@@ -14,22 +14,28 @@
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `lint_check` | `string` | unset | Check or step name required to pass. |
-| `names` | `string[]` | unset | Required check-run names. |
-| `name` | `string` | unset | Single required check-run name. |
+| `require_ci` | `boolean` | `false` | Require at least one successful check run and zero failing or pending checks. |
+| `require_lint` | `boolean` | `false` | Require a passing lint check run or job step. |
+| `lint_check` | `string \| null` | `null` | Explicit check or step name matched for lint evaluation. |
+| `allow_commit_status` | `boolean` | `false` | Include commit statuses alongside check runs. |
+| `names` | `string[]` | unset | Required check-run or step names. |
+| `name` | `string` | unset | Single required check-run or step name. |
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "check-run",
-        "lint_check": "lint"
-      }
-    ]
+  "version": 3,
+  "apps": {
+    "ci": {
+      "app": "check-run",
+      "require_ci": true
+    },
+    "lint": {
+      "app": "check-run",
+      "require_lint": true,
+      "lint_check": "lint"
+    }
   }
 }
 ```
