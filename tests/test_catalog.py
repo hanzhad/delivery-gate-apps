@@ -41,6 +41,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
     "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
     "test-writer": REPO_ROOT / "apps" / "test-writer" / "test_writer.py",
+    "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "pr_auto_assign.py",
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
 }
 
@@ -256,6 +257,10 @@ class CatalogValidationTests(unittest.TestCase):
                     "reviewer.format_rollup_bypass_marker",
                     {"head_sha": "a" * 40, "slice_count": 2},
                 ),
+                "pr-auto-assign": (
+                    "action.run",
+                    {"action": "assign", "event": {"read_only": True}},
+                ),
                 "antigravity": (
                     "harness.check",
                     {"target_dir": str(tmp_path / "missing-plugin"), "delivery_gate_bin": "delivery-gate"},
@@ -364,12 +369,116 @@ class CatalogValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
 
-        # Missing app README.md must fail compilation.
+            # Missing app README.md must fail compilation.
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = _copy_repo(tmp)
             (copy_root / "apps" / "starter" / "README.md").unlink()
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
+
+        # Forbidden app-to-app inheritance keys must fail compilation.
+        for bad_key in ("extends", "dependencies", "requires_apps"):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _copy_repo(tmp)
+                app_json = copy_root / "apps" / "starter" / "app.json"
+                data = json.loads(app_json.read_text(encoding="utf-8"))
+                data[bad_key] = ["self-review"]
+                app_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+                with self.assertRaises(ValueError, msg=bad_key):
+                    build_index.compile_index(copy_root)
+
+    def test_requires_apps_includes_all_reviewers_and_transitive_presets(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            index["presets"]["github-reviewers"]["requires_apps"],
+            ["check-run", "human-approval"],
+        )
+        self.assertEqual(
+            index["presets"]["github-autoreview"]["requires_apps"],
+            ["auto-review", "human-approval"],
+        )
+        self.assertEqual(
+            index["presets"]["strict-code-gates"]["requires_apps"],
+            ["test-writer"],
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            composed_dir = copy_root / "presets" / "composed-strict"
+            composed_dir.mkdir()
+            (composed_dir / "README.md").write_bytes(
+                b"# composed-strict\n\nCompose base presets transitively.\n"
+            )
+            composed_preset = {
+                "version": 2,
+                "tags": ["composed", "strict"],
+                "presets": [
+                    {"app": "official", "name": "agent-devcontainers-github"},
+                    {"app": "official", "name": "github-reviewers"},
+                ],
+                "hooks": [
+                    {
+                        "id": "pr-auto-assign",
+                        "stage": "open_pr",
+                        "when": "after",
+                        "mode": "sync",
+                        "app": "pr-auto-assign",
+                        "action": "assign",
+                    },
+                    {
+                        "id": "disabled-starter",
+                        "stage": "open_pr",
+                        "when": "after",
+                        "mode": "sync",
+                        "app": "starter",
+                        "action": "echo",
+                        "enabled": False,
+                    },
+                ],
+            }
+            (composed_dir / "preset.json").write_bytes(
+                (json.dumps(composed_preset, indent=2) + "\n").encode("utf-8")
+            )
+            compiled = build_index.compile_index(copy_root)
+            self.assertEqual(
+                compiled["presets"]["composed-strict"]["requires_apps"],
+                [
+                    "agent-devcontainers-orchestrator",
+                    "github",
+                    "check-run",
+                    "human-approval",
+                    "pr-auto-assign",
+                ],
+            )
+
+            # Cycles in same-catalog presets must fail compilation.
+            cycle_a = copy_root / "presets" / "cycle-a"
+            cycle_b = copy_root / "presets" / "cycle-b"
+            cycle_a.mkdir()
+            cycle_b.mkdir()
+            (cycle_a / "README.md").write_bytes(b"# cycle-a\n\nCycle test.\n")
+            (cycle_b / "README.md").write_bytes(b"# cycle-b\n\nCycle test.\n")
+            (cycle_a / "preset.json").write_bytes(
+                (json.dumps({"version": 2, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-b"}]}) + "\n").encode("utf-8")
+            )
+            (cycle_b / "preset.json").write_bytes(
+                (json.dumps({"version": 2, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-a"}]}) + "\n").encode("utf-8")
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+    def test_presets_have_no_legacy_test_agent_required_or_dev_slots(self) -> None:
+        for preset_path in sorted((REPO_ROOT / "presets").glob("*/preset.json")):
+            text = preset_path.read_text(encoding="utf-8")
+            self.assertNotIn("test_agent_required", text, preset_path)
+            self.assertNotIn("dev-slots", text, preset_path)
+        for readme_path in sorted((REPO_ROOT / "presets").glob("*/README.md")):
+            text = readme_path.read_text(encoding="utf-8")
+            self.assertNotIn("test_agent_required", text, readme_path)
+            self.assertNotIn("dev-slots", text, readme_path)
 
     def test_update_index_release_updates_checksums_and_manifest_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

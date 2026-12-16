@@ -1,21 +1,22 @@
 # strict-code-gates
 
-Require CI checks, linter checks, open task references, and test-writer validation.
+Require CI checks, linter checks, open task references, test-writer validation, and automatic merge policy.
 
 ## When to Use
 
-Use this preset when a repository requires strict code, task, and test gates before merge.
+Use this preset when a repository requires strict code, task, and test-writer gates before merge.
 
 ## Required Apps
 
-None. Combine this preset with a workspace and forge preset.
+- `test-writer`
 
 ## What It Configures
 
-- Enables `gates.ci_required`.
-- Enables `gates.linter_required`.
-- Enables `gates.task_required`.
-- Enables `gates.test_agent_required`.
+- Enables `gates.ci_required`, `gates.linter_required`, and `gates.task_required`.
+- Sets `gates.max_review_rejections` to `3`.
+- Sets `gates.merge_policy` to `"auto"`.
+- Adds `test-writer` to `gates.reviewers`.
+- Configures `test-writer-run` (`implement` / `before`) and `test-writer-verify` (`implement` / `after`) hooks.
 
 ## Example Configuration
 

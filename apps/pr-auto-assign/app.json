@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "name": "pr-auto-assign",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "hooks",
+  "provides": [
+    "hooks"
+  ],
+  "summary": "Assign configured pull request assignees after pull request creation.",
+  "tags": [
+    "pr-auto-assign",
+    "hooks",
+    "pr",
+    "assignees",
+    "automation"
+  ],
+  "license": "MIT",
+  "env_allowlist": [
+    "GH_TOKEN",
+    "GITHUB_TOKEN"
+  ],
+  "env_prefixes": [
+    "GH_"
+  ],
+  "files": {
+    "pr_auto_assign.py": "9ddfdcece146954d49fc62f9b4213ef634449a7d73b0238f130f07a462dc6a21"
+  },
+  "entrypoint": "pr_auto_assign.py",
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/pr-auto-assign-0.1.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "pr-auto-assign.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/pr-auto-assign-0.1.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "pr-auto-assign"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/pr-auto-assign-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "pr-auto-assign"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use pr-auto-assign to assign configured users to pull requests after open_pr.",
+    "prerequisites": [
+      "gh CLI installed and authenticated"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "assignees": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Pull request assignee usernames to add."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "hooks": [
+        {
+          "id": "pr-auto-assign",
+          "stage": "open_pr",
+          "when": "after",
+          "mode": "sync",
+          "app": "pr-auto-assign",
+          "action": "assign",
+          "options": {
+            "assignees": [
+              "octocat"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
