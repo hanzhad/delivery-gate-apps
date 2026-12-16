@@ -37,6 +37,9 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
     "dev-slots": REPO_ROOT / "apps" / "dev-slots" / "dev_slots.py",
     "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
+    "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
+    "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
+    "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
 }
 
@@ -203,6 +206,34 @@ class CatalogValidationTests(unittest.TestCase):
                 "auto-review": (
                     "reviewer.format_rollup_bypass_marker",
                     {"head_sha": "a" * 40, "slice_count": 2},
+                ),
+                "check-run": (
+                    "reviewer.evaluate",
+                    {
+                        "pr": {
+                            "checks": [
+                                {"name": "ci", "status": "completed", "conclusion": "success"}
+                            ]
+                        },
+                        "context": {},
+                    },
+                ),
+                "human-approval": (
+                    "reviewer.evaluate",
+                    {
+                        "pr": {
+                            "author": "alice",
+                            "head_sha": "a" * 40,
+                            "reviews": [
+                                {"author": "bob", "state": "APPROVED", "commit_oid": "a" * 40}
+                            ],
+                        },
+                        "context": {"head_sha": "a" * 40},
+                    },
+                ),
+                "executors": (
+                    "action.describe",
+                    {},
                 ),
                 "antigravity": (
                     "harness.check",

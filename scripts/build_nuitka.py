@@ -25,6 +25,9 @@ APP_SPECS: dict[str, dict[str, object]] = {
     "self-review": {"entry": "apps/self-review/self_review.py", "extra_bins": [], "copy_dirs": []},
     "dev-slots": {"entry": "apps/dev-slots/dev_slots.py", "extra_bins": [], "copy_dirs": []},
     "auto-review": {"entry": "apps/auto-review/auto_review.py", "extra_bins": [], "copy_dirs": []},
+    "check-run": {"entry": "apps/check-run/check_run.py", "extra_bins": [], "copy_dirs": []},
+    "human-approval": {"entry": "apps/human-approval/human_approval.py", "extra_bins": [], "copy_dirs": []},
+    "executors": {"entry": "apps/executors/executors_app.py", "extra_bins": [], "copy_dirs": []},
     "antigravity": {
         "entry": "apps/antigravity/antigravity_app.py",
         "extra_bins": [("guard", "apps/antigravity/guard.py")],

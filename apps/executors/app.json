@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "name": "executors",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "reviewer",
+    "hooks"
+  ],
+  "summary": "Require a non-empty EXECUTORS block in non-docs pull request bodies.",
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "executors.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "executors"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "executors"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use executors to require a non-empty EXECUTORS block in pull request descriptions.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "docs_only": { "type": "boolean", "default": false }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 2,
+      "gates": { "reviewers": [{ "kind": "executors" }] },
+      "hooks": [
+        { "id": "executors-validate", "stage": "gate_evaluate", "when": "before", "mode": "sync", "app": "executors", "action": "validate" }
+      ]
+    }
+  }
+}
