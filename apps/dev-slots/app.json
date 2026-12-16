@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "dev-slots",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "api_version": 1,
   "kind": "workspace",
   "provides": [
@@ -19,18 +19,18 @@
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/dev-slots-0.1.2-windows-amd64.zip",
-      "sha256": "b85815e96e0491519c09798dba9462a08ef6def7c6b65c3041cb12d33bf45c6b",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/dev-slots-0.1.3-windows-amd64.zip",
+      "sha256": "a3fd83cb00fb1a6fe2d394c2c63bcbb8982b695ebc9353ced1ac70b8707e1465",
       "entrypoint": "dev-slots.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/dev-slots-0.1.2-linux-amd64.tar.gz",
-      "sha256": "9a711cf79795c594cd6339399afad1dfb50d6f40f15bf85365cf4e90ce073cee",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/dev-slots-0.1.3-linux-amd64.tar.gz",
+      "sha256": "cd5ba9eca71342988f19e5757ee07e721ecac87d36f905c4c830d3e632f92139",
       "entrypoint": "dev-slots"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/dev-slots-0.1.2-darwin-arm64.tar.gz",
-      "sha256": "df7be5029adfae21e42c929f5525ad08adeebd9e346b77dc8b2fbda18382745b",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/dev-slots-0.1.3-darwin-arm64.tar.gz",
+      "sha256": "89520d2cbc5dac97ac1b70e25690b9493e7786d2ba66b89e9ab7f51a9595f86e",
       "entrypoint": "dev-slots"
     }
   },
