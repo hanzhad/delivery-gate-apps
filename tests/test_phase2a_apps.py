@@ -274,6 +274,42 @@ class LocalWorktreeVcsTests(unittest.TestCase):
                 bad_resp, _ = app.handle_frame({"api_version": 1, "id": 100, "method": method, "params": params})
                 self.assertFalse(bad_resp["ok"], (method, params))
 
+    def test_compare_commits_decodes_c_quoted_empty_added_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            _, repo, app, wid, base_sha = self._setup_repos(tmp_path)
+            blob = subprocess.run(
+                ["git", "-C", str(repo), "hash-object", "-w", "--stdin"],
+                input=b"",
+                capture_output=True,
+                check=True,
+            ).stdout.decode("utf-8").strip()
+            wt_path = Path(_rpc(app, "workspace.status", {"project_root": str(repo), "workspace_id": wid})["leases"][0]["worktree_path"])
+            base_tree = _git(wt_path, "rev-parse", f"{base_sha}^{{tree}}")
+            base_entries = subprocess.run(
+                ["git", "-C", str(wt_path), "ls-tree", base_tree],
+                capture_output=True,
+                check=True,
+            ).stdout
+            tree_in = base_entries + f'100644 blob {blob}\tcaf\u00e9.txt\n100644 blob {blob}\ta"b.txt\n'.encode("utf-8")
+            new_tree = subprocess.run(
+                ["git", "-C", str(wt_path), "mktree"],
+                input=tree_in,
+                capture_output=True,
+                check=True,
+            ).stdout.decode("utf-8").strip()
+            head_sha = _git(wt_path, "commit-tree", new_tree, "-p", base_sha, "-m", "add quoted empty files")
+
+            cmp_res = _rpc(
+                app,
+                "workspace.compare_commits",
+                {"project_root": str(repo), "workspace_id": wid, "base_oid": base_sha, "head_oid": head_sha},
+            )
+            by_path = {f["path"]: f for f in cmp_res["files"]}
+            self.assertEqual(set(by_path), {"café.txt", 'a"b.txt'})
+            self.assertEqual(by_path["café.txt"]["status"], "added")
+            self.assertEqual(by_path['a"b.txt']["status"], "added")
+
 
 class DevSlotsVcsTests(unittest.TestCase):
     def test_vcs_methods_run_via_exec_cmd(self) -> None:
@@ -359,6 +395,45 @@ class DevSlotsVcsTests(unittest.TestCase):
             for method, params in bad_calls:
                 bad_resp, _ = app.handle_frame({"api_version": 1, "id": 100, "method": method, "params": params})
                 self.assertFalse(bad_resp["ok"], (method, params))
+
+    def test_compare_commits_decodes_c_quoted_empty_added_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            tok = "c" * 64
+            sha1, sha2 = "1" * 40, "2" * 40
+            diff = (
+                'diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\n'
+                "new file mode 100644\n"
+                "index 0000000..e69de29\n"
+                'diff --git "a/a\\"b.txt" "b/a\\"b.txt"\n'
+                "new file mode 100644\n"
+                "index 0000000..e69de29\n"
+            )
+
+            def fake_runner(cmd, **kwargs):
+                if "acquire" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({"ok": True, "slot_id": "slot-q", "holder": "h", "branch": "main", "state": "active", "lease_token": tok}),
+                        "",
+                    )
+                if "exec" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd, 0, json.dumps({"exit_code": 0, "stdout": diff, "stderr": ""}), ""
+                    )
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True}), "")
+
+            app = DevSlotsApp(runner=fake_runner)
+            _rpc(app, "initialize", {"app": "dev-slots", "config": {"options": {"transport": "docker"}}, "env": {"state_dir": str(state_dir)}})
+            _rpc(app, "workspace.acquire", {"project_root": "/projects/demo", "holder": "h", "session_id": "s"})
+            cmp_res = _rpc(
+                app,
+                "workspace.compare_commits",
+                {"project_root": "/projects/demo", "workspace_id": "slot-q", "base_oid": sha1, "head_oid": sha2},
+            )
+            self.assertEqual([f["path"] for f in cmp_res["files"]], ["café.txt", 'a"b.txt'])
+            self.assertTrue(all(f["status"] == "added" for f in cmp_res["files"]))
 
 
 if __name__ == "__main__":

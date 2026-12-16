@@ -33,7 +33,7 @@ _LT = re.compile(
 )
 _SAFE_TOK = re.compile(r"[^A-Za-z0-9._-]+")
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-_GIT_HDR_RE = re.compile(r'^diff --git (?:"([^"]+)"|(a/.+?)) (?:"([^"]+)"|(b/.+))$')
+_GIT_HDR_RE = re.compile(r'^diff --git ("(?:[^"\\]|\\.)*"|a/.+?) ("(?:[^"\\]|\\.)*"|b/.+)$')
 _TRANSPORTS = frozenset({"local", "docker", "wsl", "ssh"})
 _WSL_ERR = (
     "dockerdesktoplinuxengine",
@@ -110,9 +110,9 @@ def _validate_git_arg(value: Any, name: str) -> str:
 def _unquote_git_path(raw: str, strip_ab: bool = True) -> str:
     text = raw.strip().split("\t", 1)[0]
     if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
-        esc = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"\\": b"\\", b'"': b'"'}
+        esc = {b"a": b"\a", b"b": b"\b", b"f": b"\f", b"n": b"\n", b"r": b"\r", b"t": b"\t", b"v": b"\v", b"\\": b"\\", b'"': b'"'}
         text = re.sub(
-            rb'\\([0-7]{3}|[nrt"\\])',
+            rb'\\([0-7]{3}|[abfnrtv"\\])',
             lambda m: bytes([int(m.group(1), 8)]) if m.group(1)[:1].isdigit() else esc[m.group(1)],
             text[1:-1].encode("utf-8"),
         ).decode("utf-8", errors="replace")
@@ -160,7 +160,7 @@ def _parse_unified_diff(diff_text: str) -> list[dict[str, Any]]:
     for line in lines:
         if line.startswith("diff --git "):
             m = _GIT_HDR_RE.match(line)
-            push(_unquote_git_path(m.group(1) or m.group(2)) if m else "", _unquote_git_path(m.group(3) or m.group(4)) if m else "")["lines"].append(line)
+            push(_unquote_git_path(m.group(1)) if m else "", _unquote_git_path(m.group(2)) if m else "")["lines"].append(line)
         elif line.startswith("@@ ") and cur is not None:
             hm = _HUNK_RE.match(line)
             old_rem = int(hm.group(2)) if hm and hm.group(2) is not None else 1
