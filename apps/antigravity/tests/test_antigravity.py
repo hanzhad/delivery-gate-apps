@@ -228,6 +228,7 @@ class AntigravityTests(unittest.TestCase):
                     dg_bin="delivery-gate",
                 )
                 self.assertEqual(res["decision"], "force_ask")
+                self.assertEqual(calls[0][0], ["delivery-gate", "guard", "check", "--stdin-json", "--json"])
                 self.assertEqual(calls[0][1]["root_session_id"], "root-1")
                 self.assertFalse(calls[0][1]["is_coordinator"])
 
@@ -237,6 +238,7 @@ class AntigravityTests(unittest.TestCase):
                     dg_bin="delivery-gate",
                 )
                 self.assertEqual(stop_res["decision"], "continue")
+                self.assertEqual(calls[1][0], ["delivery-gate", "guard", "stop", "--stdin-json", "--json"])
                 self.assertEqual(calls[1][1]["root_session_id"], "root-1")
 
     def test_deliver_py_ndjson_callback_bridge(self) -> None:

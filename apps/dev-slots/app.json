@@ -7,9 +7,6 @@
     "workspace",
     "guard"
   ],
-  "aliases": [
-    "agent-devcontainers"
-  ],
   "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
   "license": "MIT",
   "artifacts": {
@@ -30,7 +27,7 @@
     }
   },
   "agent": {
-    "when_to_use": "Use dev-slots (or alias agent-devcontainers) when tasks run inside devcontainer-orchestrator container slots.",
+    "when_to_use": "Use dev-slots when tasks run inside devcontainer-orchestrator container slots.",
     "prerequisites": [
       "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
     ],

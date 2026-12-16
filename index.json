@@ -78,15 +78,13 @@
         "workspace",
         "guard"
       ],
-      "aliases": [
-        "agent-devcontainers"
-      ],
+      "aliases": [],
       "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
       "prerequisites": [
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/dev-slots/app.json",
-      "manifest_sha256": "d5ff3f2ce185e111c57eb21dc30322b6d3381153224dde54089f7de268bc5850",
+      "manifest_sha256": "8950c9990dc2c69df3af073d9b47e0b1fa5992efcf7fb0844b7b1b9623b97f02",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/dev-slots-0.1.0-windows-amd64.zip",
@@ -265,16 +263,6 @@
     }
   },
   "presets": {
-    "agent-devcontainers-github": {
-      "version": 2,
-      "summary": "Configure agent-devcontainers workspaces with GitHub forge, gh_guard rules, and docs-only path relaxation.",
-      "requires_apps": [
-        "agent-devcontainers",
-        "github"
-      ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
-      "sha256": "bef6dfd3ffe4e4a6bf6f32fdd85d90f3c30466f7a42c9d13b69a5b967bd9cb37"
-    },
     "dev-slots-github": {
       "version": 2,
       "summary": "Configure dev-slots workspaces with GitHub forge and docs-only path relaxation.",

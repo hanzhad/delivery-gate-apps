@@ -947,7 +947,7 @@ def _run_dg_guard(
     *,
     runner: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    cmd = [dg_bin, "guard", subcmd, "--stdin-json"]
+    cmd = [dg_bin, "guard", subcmd, "--stdin-json", "--json"]
     inp = json.dumps(payload, ensure_ascii=False)
     if runner is not None:
         proc = runner(cmd, input=inp, capture_output=True, text=True, timeout=10, check=False)

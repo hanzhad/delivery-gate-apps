@@ -23,7 +23,7 @@
 ## Layer A and Layer B Guard
 
 - **Layer A (always active):** Protects secrets, `~/.gemini/config/**`, `$DELIVERY_GATE_HOME/**` writes (exempting `state/worktrees/**`), trust-mutating `delivery-gate` CLI commands (`force_ask`), tracked `.devcontainer/agent-devcontainer/` host files, direct `ssh`/`docker exec` to `devcontainer-orchestrator`, MCP session binding, and `swarm` `workspace: "inherit"`.
-- **Layer B and `Stop`:** Delegates to `<delivery_gate_bin> guard check|stop --stdin-json` when `.delivery-gate/config.json` exists.
+- **Layer B and `Stop`:** Delegates to `<delivery_gate_bin> guard check|stop --stdin-json --json` when `.delivery-gate/config.json` exists.
 
 ## Run Locally
 
