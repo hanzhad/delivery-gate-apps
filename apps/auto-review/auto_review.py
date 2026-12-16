@@ -76,17 +76,11 @@ def _is_windows() -> bool:
 
 def _is_self_binary(candidate: str) -> bool:
     try:
-        cand = Path(candidate).resolve()
-        exe = Path(sys.executable).resolve()
+        cand = os.path.normcase(str(Path(candidate).resolve()))
+        exe = os.path.normcase(str(Path(sys.executable).resolve()))
     except OSError:
         return False
-    if cand == exe:
-        return True
-    try:
-        cand.relative_to(exe.parent)
-        return True
-    except ValueError:
-        return False
+    return cand == exe
 
 
 def _which_auto_review() -> str | None:
@@ -118,10 +112,6 @@ def _which_auto_review() -> str | None:
             if cand.is_file() and os.access(cand, os.X_OK) and not _is_self_binary(str(cand)):
                 return str(cand)
     return None
-
-
-def _has_local_auto_review_cli() -> bool:
-    return _which_auto_review() is not None
 
 
 class AutoReviewApp(StdioApp):

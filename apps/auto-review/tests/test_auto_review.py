@@ -6,6 +6,7 @@ import io
 import json
 import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,7 +17,7 @@ for _p in (str(_REPO_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from auto_review import AutoReviewApp, ExecResult  # noqa: E402
+from auto_review import AutoReviewApp, ExecResult, _which_auto_review  # noqa: E402
 from shared.dg_proto import serve_stdio  # noqa: E402
 
 
@@ -146,6 +147,25 @@ class AutoReviewAppTests(unittest.TestCase):
         ):
             cmd = app._cmd("list", {}, {})
         self.assertEqual(cmd, ["wsl.exe", "--", "bash", "-lc", "auto-review list --json"])
+
+    def test_sibling_auto_review_next_to_python_is_not_treated_as_self(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bin_dir = Path(tmp)
+            fake_python = bin_dir / ("python.exe" if os.name == "nt" else "python3")
+            fake_python.write_text("", encoding="utf-8")
+            cli_name = "auto-review.exe" if os.name == "nt" else "auto-review"
+            fake_cli = bin_dir / cli_name
+            fake_cli.write_text("", encoding="utf-8")
+            if os.name != "nt":
+                fake_cli.chmod(0o755)
+
+            with (
+                mock.patch("auto_review.sys.executable", str(fake_python)),
+                mock.patch.dict(os.environ, {"PATH": str(bin_dir)}, clear=False),
+            ):
+                found = _which_auto_review()
+            self.assertIsNotNone(found)
+            self.assertEqual(Path(found).resolve(), fake_cli.resolve())
 
 
 if __name__ == "__main__":
