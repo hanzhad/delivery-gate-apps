@@ -140,7 +140,7 @@ class AutoReviewAppTests(unittest.TestCase):
             return None
 
         with (
-            mock.patch("auto_review.os.name", "nt"),
+            mock.patch("auto_review._is_windows", return_value=True),
             mock.patch.dict(os.environ, {"PATH": ""}, clear=False),
             mock.patch("auto_review.shutil.which", side_effect=fake_which),
         ):

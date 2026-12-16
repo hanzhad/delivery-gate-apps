@@ -70,6 +70,10 @@ def _trusted_set(opts: Mapping[str, Any]) -> set[str]:
     return {s for x in items if (s := _lw(x).strip())}
 
 
+def _is_windows() -> bool:
+    return os.name == "nt"
+
+
 def _is_self_binary(candidate: str) -> bool:
     try:
         cand = Path(candidate).resolve()
@@ -98,7 +102,7 @@ def _which_auto_review() -> str | None:
         return None
     exts = (
         [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
-        if os.name == "nt"
+        if _is_windows()
         else [""]
     )
     for raw_dir in path_env.split(os.pathsep):
@@ -176,7 +180,7 @@ class AutoReviewApp(StdioApp):
             tg = str(ws_opts.get("ssh_target") or "").strip()
             if not tg and str(ws_opts.get("transport") or "").strip().lower() == "wsl":
                 tg = "wsl"
-        if not tg and self._default_runner and os.name == "nt" and local_bin is None and shutil.which("wsl.exe"):
+        if not tg and self._default_runner and _is_windows() and local_bin is None and shutil.which("wsl.exe"):
             tg = "wsl"
         if tg.lower() == "wsl":
             return ["wsl.exe", "--", "bash", "-lc", f"auto-review {sub} --json"]
