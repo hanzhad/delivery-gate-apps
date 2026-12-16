@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import posixpath
 import re
 import secrets
 import shlex
@@ -49,16 +50,15 @@ _STATE_MAP = {
     "removed": "released",
     "failed": "released",
 }
-_PROTECTED_TOKENS = (
-    "/run/devcontainer-orchestrator",
-    "orchestrator.sock",
-    "/agent-devcontainers-tokens",
-    "/state/leases/",
-    "/state/signing/",
-    "/state/auth/",
-    "/.devcontainer/agent-devcontainer/agent.env",
-    "container_signing",
+_PROTECTED_PATH_TOKENS = (
+    "/run/devcontainer-orchestrator", "/orchestrator.sock", "/agent-devcontainers-tokens",
+    "/state/leases/", "/state/signing/", "/state/auth/", "/.devcontainer/agent-devcontainer/agent.env",
 )
+_PROTECTED_TOKENS = (*_PROTECTED_PATH_TOKENS, "orchestrator.sock", "container_signing")
+_MAX_DC_FILES, _MAX_DC_BYTES = 256, 1 << 20
+_CONFIG_SOURCES = frozenset(("auto", "local", "remote"))
+_GENERIC_HOLDERS = frozenset("agent worker coordinator subagent user default owner main assistant".split())
+_RO_SEARCH_LIST_TOOLS = frozenset("read_file grep_search find_by_name list_dir slot_read slot_grep slot_glob".split())
 _SLOT_MCP_BIND_TOOLS = frozenset((
     "acquire",
     "resume",
@@ -253,15 +253,100 @@ def _is_posix_root(val: str) -> bool:
     )
 
 
-def _parse_remote_root(raw: Any) -> PurePosixPath | None:
-    if raw is None:
-        return None
-    if not isinstance(raw, (str, PurePosixPath)):
-        raise ValueError(f"bad remote_project_root: {raw!r}")
-    val = str(raw).strip()
-    if not _is_posix_root(val) or ".." in val.split("/") or _BP.match(val):
-        raise ValueError(f"bad remote_project_root: {raw!r}")
-    return PurePosixPath(val)
+_DC_MISSING_HINT = "Add .devcontainer/devcontainer.json (or run 'init'), or pass config_source='local', inline_json, or devcontainer_files."
+
+
+def _is_forbidden_dc_secret(rel_path: str) -> bool:
+    base = posixpath.basename(rel_path.strip().replace("\\", "/")).lower().rstrip(".")
+    return bool(base and base not in (".", "/") and (base == ".env" or base.startswith(".env.") or base.endswith((".env", ".pem", ".key"))))
+
+
+def _sanitize_dc_rel_path(raw: str) -> str:
+    if not isinstance(raw, str) or "\x00" in raw or not (norm := raw.strip().replace("\\", "/")):
+        raise ValueError(f"bad devcontainer path: {raw!r}")
+    cleaned = posixpath.normpath(norm)
+    if (
+        norm.startswith("/") or _WD.match(norm) or norm.endswith("/")
+        or cleaned in (".", "..") or cleaned.startswith(("../", "/"))
+        or any(s == ".." or s.lower() == ".git" for s in (*norm.split("/"), *cleaned.split("/")))
+    ):
+        raise PermissionError(f"unsafe devcontainer path: {raw!r}")
+    return cleaned
+
+
+def _validate_devcontainer_files(files: Any) -> dict[str, str]:
+    if not isinstance(files, Mapping):
+        raise ValueError("devcontainer_files must be a mapping")
+    if len(files) > _MAX_DC_FILES:
+        raise ValueError(f"devcontainer_files exceeds {_MAX_DC_FILES} files")
+    out, seen, total = {}, set(), 0
+    for k in sorted(files.keys(), key=str):
+        if not isinstance(k, str) or not isinstance(files[k], str):
+            raise ValueError(f"bad devcontainer_files entry: {k!r}")
+        total += len(k.encode("utf-8")) + len(files[k].encode("utf-8"))
+        if total > _MAX_DC_BYTES:
+            raise ValueError("devcontainer_files exceeds 1 MiB")
+        c = _sanitize_dc_rel_path(k)
+        if _is_forbidden_dc_secret(c):
+            raise ValueError(f"forbidden secret file: {c!r}")
+        if (low := c.lower()) in seen:
+            raise ValueError(f"duplicate devcontainer path: {c!r}")
+        seen.add(low)
+        out[c] = files[k]
+    return out
+
+
+def _scan_local_devcontainer_dir(host_dir: Path) -> dict[str, str]:
+    dc = host_dir / ".devcontainer"
+    if _is_path_link(dc):
+        raise PermissionError(f"symlink disallowed: {dc}")
+    if not dc.exists():
+        return {}
+    if not dc.is_dir():
+        raise ValueError(f".devcontainer not a dir: {dc}")
+    raw, total = {}, 0
+    for dp, dns, fns in os.walk(dc, followlinks=False):
+        cur, kept = Path(dp), []
+        for d in sorted(dns):
+            if _is_path_link(cur / d):
+                raise PermissionError(f"symlink disallowed: {cur / d}")
+            if d.lower() != ".git":
+                kept.append(d)
+        dns[:] = kept
+        for fn in sorted(fns):
+            fp = cur / fn
+            if _is_path_link(fp) or not fp.is_file():
+                raise PermissionError(f"symlink or non-file disallowed: {fp}")
+            c = _sanitize_dc_rel_path(fp.relative_to(dc).as_posix())
+            if _is_forbidden_dc_secret(c):
+                continue
+            txt = fp.read_text(encoding="utf-8")
+            total += len(c.encode("utf-8")) + len(txt.encode("utf-8"))
+            if len(raw) + 1 > _MAX_DC_FILES or total > _MAX_DC_BYTES:
+                raise ValueError("local .devcontainer exceeds limits")
+            raw[c] = txt
+    return _validate_devcontainer_files(raw)
+
+
+def _format_engine_error(err_obj: Mapping[str, Any], secret: str | None = None) -> tuple[str, str]:
+    code, msg = str(err_obj.get("code") or "").strip(), str(err_obj.get("message") or "").strip()
+    key, hint = str(err_obj.get("key") or "").strip(), str(err_obj.get("hint") or "").strip()
+    if code == "ERR_RAM_LOCKED" and "auth-unlock" not in hint:
+        hint = f"Run 'devcontainer-orchestrator auth-unlock --key {key or '<key>'}'."
+    elif code == "ERR_DEVCONTAINER_MISSING" and not hint:
+        hint = _DC_MISSING_HINT
+    head = f"{code}: {msg}" if code and msg else (code or msg or "orchestrator error")
+    return code, _redact(" ".join([head, *([f"key={key}"] if key and key not in head else ()), *([f"Hint: {hint}"] if hint else ())]), secret)
+
+
+def _enrich_error_text(msg: str, secret: str | None = None) -> str:
+    out = _redact(msg.strip(), secret)
+    if "ERR_RAM_LOCKED" in out and "auth-unlock" not in out:
+        m = re.search(r'(?:key|secret)\s*[=:"\s]+([A-Za-z0-9._-]+)', out, re.I)
+        return f"{out} Hint: Run 'devcontainer-orchestrator auth-unlock --key {m.group(1) if m else '<key>'}'."
+    if "ERR_DEVCONTAINER_MISSING" in out and "Hint:" not in out:
+        return f"{out} Hint: {_DC_MISSING_HINT}"
+    return out
 
 
 def _remote_quote(arg: str) -> str:
@@ -464,13 +549,11 @@ def _split_cmd_str(text: str) -> list[str]:
         return text.split()
 
 
-def _is_seg_mutating(toks: Sequence[str]) -> bool:
-    if not toks:
-        return False
+def _unwrap_seg(toks: Sequence[str]) -> tuple[list[str], list[list[str]] | None]:
     cur = list(toks)
     for _ in range(8):
         if not cur:
-            return False
+            return [], None
         exe = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
         if exe == "env":
             i = 1
@@ -491,7 +574,7 @@ def _is_seg_mutating(toks: Sequence[str]) -> bool:
                 if cur[i] in ("-o", "+o"):
                     i += 2
                 elif cur[i].startswith("-") and not cur[i].startswith("--") and "c" in cur[i][1:] and i + 1 < len(cur):
-                    return any(_is_seg_mutating(seg) for seg in _split_shell_segs(_split_cmd_str(cur[i + 1])))
+                    return [], _split_shell_segs(_split_cmd_str(cur[i + 1]))
                 elif len(cur[i]) > 1 and cur[i][0] in "-+":
                     i += 1
                 else:
@@ -501,13 +584,18 @@ def _is_seg_mutating(toks: Sequence[str]) -> bool:
             cur = cur[i:]
             continue
         break
+    return cur, None
+
+
+def _is_seg_mutating(toks: Sequence[str]) -> bool:
+    cur, inner = _unwrap_seg(toks)
+    if inner is not None:
+        return any(_is_seg_mutating(seg) for seg in inner)
     if not cur:
         return False
     if any(t in _REDIR_OPS or (not _FD_DUP_RE.match(t) and _REDIR_PREFIX_RE.match(t)) for t in cur):
         return True
-    cmd = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
-    if cmd.endswith(".exe"):
-        cmd = cmd[:-4]
+    cmd = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
     if cmd in _MUTATING_CMDS:
         return True
     if cmd in ("sed", "perl", "awk") and any(a.startswith("-i") for a in cur[1:]):
@@ -530,31 +618,75 @@ def _is_slot_exec_mutating(tokens: Sequence[str], args: Any) -> bool:
                 if any(_is_seg_mutating(seg) for seg in _split_shell_segs(_split_cmd_str(val))):
                     return True
             elif isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
-                toks = [str(x) for x in val]
-                if any(_is_seg_mutating(seg) for seg in _split_shell_segs(toks)):
+                if any(_is_seg_mutating(seg) for seg in _split_shell_segs([str(x) for x in val])):
                     return True
     return False
 
 
-def _extract_strings(tokens: Sequence[str], args: Any) -> list[str]:
-    out = [str(t) for t in tokens if isinstance(t, str)]
+def _extract_strings(tokens: Sequence[str], args: Any, *, paths_only: bool = False) -> list[str]:
+    out = [] if paths_only else [str(t) for t in tokens if isinstance(t, str)]
     if isinstance(args, Mapping):
-        for k in (*_PATH_KEYS, *_CMD_ARG_KEYS):
+        keys = _PATH_KEYS if paths_only else (*_PATH_KEYS, *_CMD_ARG_KEYS)
+        for k in keys:
             val = args.get(k)
             if isinstance(val, str) and val.strip():
                 out.append(val)
             elif isinstance(val, Sequence) and not isinstance(val, (str, bytes)):
                 out.extend(str(x) for x in val if isinstance(x, str) and x.strip())
-        raw_paths = args.get("paths")
-        if isinstance(raw_paths, Sequence) and not isinstance(raw_paths, (str, bytes)):
-            for p in raw_paths:
-                if isinstance(p, str) and p.strip():
-                    out.append(p)
-    elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
-        for item in args:
-            if isinstance(item, str) and item.strip():
-                out.append(item)
+        if isinstance(raw_paths := args.get("paths"), Sequence) and not isinstance(raw_paths, (str, bytes)):
+            out.extend(p for p in raw_paths if isinstance(p, str) and p.strip())
+    elif not paths_only and isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
+        out.extend(item for item in args if isinstance(item, str) and item.strip())
     return out
+
+
+def _is_protected_path(lo: str, td: str) -> bool:
+    base = lo.rsplit("/", 1)[-1]
+    return bool(
+        (td and (lo == td or lo.startswith(td + "/") or td in lo))
+        or any(k in lo for k in _PROTECTED_PATH_TOKENS)
+        or lo == "orchestrator.sock" or lo.endswith("/orchestrator.sock")
+        or lo == ".devcontainer/agent-devcontainer/agent.env"
+        or (lo.endswith("/agent.env") and ".devcontainer/agent-devcontainer" in lo)
+        or lo.endswith(("/state/leases", "/state/signing", "/state/auth", "/agent-devcontainers-tokens"))
+        or (base.startswith("container_signing.") and base.endswith((".key", ".pem")))
+    )
+
+
+def _is_test_seg(toks: Sequence[str]) -> bool:
+    cur, inner = _unwrap_seg(toks)
+    if inner is not None:
+        return bool(inner) and all(_is_test_seg(seg) for seg in inner)
+    if not cur or any(t in _REDIR_OPS or (not _FD_DUP_RE.match(t) and _REDIR_PREFIX_RE.match(t)) for t in cur):
+        return False
+    cmd = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if cmd in ("pytest", "py.test"):
+        return True
+    i = 1
+    while _PY_BIN_RE.match(cmd) and i < len(cur):
+        if cur[i] in ("-W", "-X"):
+            i += 2
+        elif cur[i] == "-m" and i + 1 < len(cur):
+            return cur[i + 1] in ("unittest", "pytest")
+        elif cur[i].startswith("-"):
+            i += 1
+        else:
+            break
+    return False
+
+
+def _is_test_cmd(tokens: Sequence[str], args: Any) -> bool:
+    segs: list[list[str]] = _split_shell_segs(tokens) if tokens else []
+    if not segs and isinstance(args, Mapping):
+        for k in _CMD_ARG_KEYS:
+            val = args.get(k)
+            if isinstance(val, str) and val.strip():
+                segs = _split_shell_segs(_split_cmd_str(val))
+                break
+            if isinstance(val, Sequence) and not isinstance(val, (str, bytes)) and val:
+                segs = _split_shell_segs([str(x) for x in val])
+                break
+    return bool(segs) and all(_is_test_seg(seg) for seg in segs)
 
 
 class AgentDevcontainersOrchestratorApp(StdioApp):
@@ -570,13 +702,15 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         self.ssh_target = ""
         self.engine_container = _DE
         self.engine_bin = _DE
-        self.remote_project_root: PurePosixPath | None = None
         self.projects_root: PurePath = PurePosixPath("/projects")
         self._state_dir: Path | None = None
         self._tokens_dir: Path | None = None
         self._repo = ""
+        self._configured_root = ""
 
         self.register("workspace.resolve_project_root", self.resolve_project_root)
+        self.register("workspace.writable_roots", self.writable_roots)
+        self.register("workspace.project_clone", self.project_clone)
         self.register("workspace.acquire", self.acquire)
         self.register("workspace.resume", self.resume)
         self.register("workspace.status", self.status)
@@ -609,7 +743,6 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             "ssh_target",
             "engine_container",
             "engine_bin",
-            "remote_project_root",
         ):
             if opts.get(key) is not None and not isinstance(opts.get(key), str):
                 raise ValueError(f"bad {key}: {opts.get(key)!r}")
@@ -634,7 +767,6 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             raise ValueError(f"bad ssh_target: {self.ssh_target!r}")
         self.engine_container = ec
         self.engine_bin = eb
-        self.remote_project_root = _parse_remote_root(opts.get("remote_project_root"))
         raw_pr = str(opts.get("projects_root") or "").strip()
         if not raw_pr:
             if self.transport == "local":
@@ -661,6 +793,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
     def on_initialize(self, params: dict[str, Any]) -> None:
         super().on_initialize(params)
         self._repo = str(self.config.get("repo") or "")
+        self._configured_root = str(self.config.get("project_root") or "")
         opts = self.config.get("options")
         opts_map = opts if isinstance(opts, Mapping) else {}
         self._configure(opts_map, self.env)
@@ -669,33 +802,33 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         if "\x00" in raw_path:
             raise ValueError(f"disallowed: {raw_path!r}")
         n = _clean_raw(raw_path)
-        if self.transport != "local" and self.remote_project_root is not None:
-            return self.remote_project_root
-        lo = n.lower().rstrip("/")
-        b = _norm_lower(self.projects_root)
+        lo, b = n.lower().rstrip("/"), _norm_lower(self.projects_root)
+        remote = self.transport != "local"
+        slug = self._repo if (remote and _OR.fullmatch(self._repo)) else ""
+        rname = slug.split("/", 1)[1].lower() if slug else ""
+        cfg_n = _norm_lower(self._configured_root) if self._configured_root else ""
+        pick = lambda t: PurePosixPath(t) if (remote and _OR.fullmatch(t)) else (PurePosixPath(slug) if (slug and t.lower() == rname) else self.projects_root / t)
+
+        if _OR.fullmatch(n):
+            return Path(n) if not remote else PurePosixPath(n)
+        if slug and (n == "." or (cfg_n and lo == cfg_n) or lo == rname or lo.endswith("/" + slug.lower())):
+            return PurePosixPath(slug)
         if lo == b:
             return self.projects_root
         if lo.startswith(b + "/"):
-            return self.projects_root / n[len(b) + 1 :].strip("/")
-        best = max(
-            ((idx, len(mk)) for mk in _MK if (idx := lo.rfind(mk)) >= 0),
-            default=(-1, 0),
-        )
+            return pick(n[len(b) + 1 :].strip("/"))
+        best = max(((idx, len(mk)) for mk in _MK if (idx := lo.rfind(mk)) >= 0), default=(-1, 0))
         if best[0] >= 0 and (tail := n[best[0] + best[1] :].strip("/")):
-            return self.projects_root / tail
-        if _OR.fullmatch(n):
-            return Path(n) if self.transport == "local" else PurePosixPath(n)
-        if self.transport == "local":
-            if not n.startswith(("/", "~")) and not _WD.match(n):
-                return self.projects_root / n.strip("/")
-            return Path(n).expanduser()
+            return pick(tail)
+        if not remote:
+            return self.projects_root / n.strip("/") if (not n.startswith(("/", "~")) and not _WD.match(n)) else Path(n).expanduser()
         if _WD.match(n):
-            tail = n.split(":", 1)[1].strip("/")
-            if not tail:
+            if not (tail := n.split(":", 1)[1].strip("/")):
                 raise ValueError(f"disallowed: {raw_path!r}")
-            return self.projects_root / PurePosixPath(tail).name
+            name = PurePosixPath(tail).name
+            return PurePosixPath(slug) if (slug and name.lower() == rname) else self.projects_root / name
         if n.startswith(("/", "~")):
-            return PurePosixPath(n)
+            return PurePosixPath(slug) if (slug and PurePosixPath(n).name.lower() == rname) else PurePosixPath(n)
         return self.projects_root / n.strip("/")
 
     def _parg(self, p: Path | str) -> str:
@@ -824,15 +957,14 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         except Exception as err:
             raise RuntimeError(_redact(str(err), secret)) from err
 
-    def _op(
-        self,
-        args: Sequence[Any],
-        *,
-        stdin: str | None = None,
-        timeout: float | None = None,
-        secret: str | None = None,
-    ) -> dict[str, Any]:
-        proc = self._ex(["operator", *args], stdin=stdin, timeout=timeout, secret=secret)
+    @staticmethod
+    def _raise_err(code: str, msg: str) -> None:
+        if code in ("ERR_READONLY_REPO", "ERR_PATH_ESCAPE") or "ERR_READONLY_REPO" in msg or "ERR_PATH_ESCAPE" in msg:
+            raise PermissionError(msg)
+        raise RuntimeError(msg)
+
+    def _run_json_cmd(self, args: Sequence[Any], *, stdin: str | None = None, timeout: float | None = None, secret: str | None = None, label: str = "command") -> dict[str, Any]:
+        proc = self._ex(args, stdin=stdin, timeout=timeout, secret=secret)
         raw = (proc.stdout or "").strip()
         data: dict[str, Any] = {}
         if raw.startswith("{"):
@@ -843,63 +975,109 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             except ValueError:
                 pass
         if proc.returncode or data.get("ok") is False:
-            msg = _redact(
-                str(data.get("error") or proc.stderr or raw or f"operator {args[0]} failed").strip(),
-                secret,
-            )
-            if "ERR_READONLY_REPO" in msg or "ERR_PATH_ESCAPE" in msg:
-                raise PermissionError(msg)
-            raise RuntimeError(msg)
+            err_val = data.get("error")
+            if isinstance(err_val, Mapping):
+                code, msg = _format_engine_error(err_val, secret=secret)
+                self._raise_err(code, msg)
+            self._raise_err("", _enrich_error_text(str(err_val or proc.stderr or raw or f"{label} failed"), secret=secret))
         return data
+
+    def _op(self, args: Sequence[Any], *, stdin: str | None = None, timeout: float | None = None, secret: str | None = None) -> dict[str, Any]:
+        return self._run_json_cmd(["operator", *args], stdin=stdin, timeout=timeout, secret=secret, label=f"operator {args[0]}")
+
+    def _ipc(self, method: str, payload: Mapping[str, Any], *, timeout: float | None = None, secret: str | None = None) -> dict[str, Any]:
+        req = {"method": method, "request_id": f"dg-{secrets.token_hex(6)}", "payload": dict(payload)}
+        data = self._run_json_cmd(["ipc"], stdin=json.dumps(req) + "\n", timeout=timeout, secret=secret, label=f"ipc {method}")
+        return dict(data["payload"]) if isinstance(data.get("payload"), Mapping) else data
 
     def resolve_project_root(self, params: dict[str, Any]) -> dict[str, Any]:
         return {"project_root": str(self._resolve_root(str(params.get("raw_path") or "")))}
 
+    def writable_roots(self, _params: dict[str, Any]) -> dict[str, Any]:
+        return {"writable_roots": []}
+
+    def project_clone(self, params: dict[str, Any]) -> dict[str, Any]:
+        repo = str(params.get("repo") or params.get("project") or params.get("project_root") or self._repo or "").strip()
+        if not repo or repo.startswith("-") or any(c.isspace() or c == "\x00" for c in repo):
+            raise ValueError(f"invalid repo for project_clone: {repo!r}")
+        return self._run_json_cmd(["project", "clone", repo, "--json"], timeout=params.get("timeout"), label="project clone")
+
+    def _find_local_host_dir(self, raw_pr: str) -> Path | None:
+        cands = ([raw_pr] if raw_pr else []) + ([self._configured_root] if self._configured_root and raw_pr in ("", ".", self._repo) else [])
+        for cand in cands:
+            if ".." not in cand and "\x00" not in cand:
+                p = Path(cand).expanduser()
+                if p.is_dir() and ((p / ".devcontainer").exists() or _is_path_link(p / ".devcontainer")):
+                    return p
+        return None
+
     def acquire(self, params: dict[str, Any]) -> dict[str, Any]:
-        root = self._resolve_root(str(params["project_root"]))
-        holder = str(params["holder"])
-        session_id = params.get("session_id")
-        options = params.get("options")
-        opts = dict(options) if isinstance(options, Mapping) else {}
-        for k in ("slot_id", "slot", "ephemeral", "wait", "fresh_db", "refresh", "timeout", "allow_hosts", "cmd_timeout"):
+        holder, sid_in = str(params["holder"]), params.get("session_id")
+        opts = dict(params["options"]) if isinstance(params.get("options"), Mapping) else {}
+        for k in ("slot_id slot ephemeral wait fresh_db refresh timeout allow_hosts cmd_timeout inline_json config_source devcontainer_files project_remote_hint remote_hint".split()):
             if k in params and k not in opts:
                 opts[k] = params[k]
-        args: list[Any] = [
-            "acquire",
-            "--project",
-            root,
-            "--holder",
-            holder,
-            *(["--session", str(session_id)] if session_id else ()),
-        ]
-        if slot := (opts.get("slot_id") or opts.get("slot")):
-            args += ["--slot", str(slot)]
-        for opt, flag in (
-            ("ephemeral", "--ephemeral"),
-            ("wait", "--wait"),
-            ("fresh_db", "--fresh-db"),
-            ("refresh", "--refresh"),
-        ):
-            if opts.get(opt):
-                args.append(flag)
-        if opts.get("timeout") is not None:
-            args += ["--timeout", str(opts["timeout"])]
-        for host in opts.get("allow_hosts") or ():
-            args += ["--allow-host", str(host)]
-        d = self._op([*args, "--json"], timeout=opts.get("cmd_timeout"))
+
+        raw_cs = opts.get("config_source")
+        if raw_cs is not None and (not isinstance(raw_cs, str) or (raw_cs.strip().lower() not in ("", *_CONFIG_SOURCES))):
+            raise ValueError(f"invalid config_source: {raw_cs!r}")
+        cs = raw_cs.strip().lower() if isinstance(raw_cs, str) else ""
+
+        raw_ij = opts.get("inline_json")
+        if raw_ij is not None and not isinstance(raw_ij, (str, Mapping)):
+            raise ValueError("inline_json must be a string or mapping")
+        ij = json.dumps(dict(raw_ij)) if isinstance(raw_ij, Mapping) else (raw_ij or "")
+
+        raw_pr = str(params.get("project_root") or "").strip()
+        root: PurePath | None = None if (not raw_pr and ij.strip()) else self._resolve_root(raw_pr)
+        if opts.get("devcontainer_files") is not None:
+            dc_files = _validate_devcontainer_files(opts["devcontainer_files"])
+        elif not ij.strip() and cs != "remote":
+            dc_files = _scan_local_devcontainer_dir(h) if (h := self._find_local_host_dir(raw_pr)) is not None else {}
+        else:
+            dc_files = {}
+
+        rh = opts.get("project_remote_hint") or opts.get("remote_hint")
+        slot = opts.get("slot_id") or opts.get("slot")
+        hosts = [str(h) for h in (opts.get("allow_hosts") or ())]
+        if dc_files:
+            pl: dict[str, Any] = {"holder": holder, "devcontainer_files": dc_files}
+            if root is not None:
+                pl["project"] = root.as_posix() if isinstance(root, PurePosixPath) or not root.is_absolute() else str(root)
+            for k, v in (("session_id", sid_in), ("slot_id", slot), ("inline_json", ij), ("config_source", cs), ("project_remote_hint", rh)):
+                if v:
+                    pl[k] = str(v)
+            for opt in ("ephemeral", "wait", "fresh_db", "refresh"):
+                if opts.get(opt):
+                    pl[opt] = True
+            if opts.get("timeout") is not None:
+                pl["timeout_sec"] = int(opts["timeout"])
+            if hosts:
+                pl["allow_hosts"] = hosts
+            d = self._ipc("acquire", pl, timeout=opts.get("cmd_timeout"))
+        else:
+            args: list[Any] = ["acquire", *(["--project", root] if root is not None else ()), "--holder", holder, *(["--session", str(sid_in)] if sid_in else ())]
+            for flag, v in (("--slot", slot), ("--timeout", opts.get("timeout")), ("--inline-json", ij), ("--config-source", cs), ("--remote-hint", rh)):
+                if v not in (None, ""):
+                    args += [flag, str(v)]
+            for opt in ("ephemeral", "wait", "fresh_db", "refresh"):
+                if opts.get(opt):
+                    args.append(f"--{opt.replace('_', '-')}")
+            for h in hosts:
+                args += ["--allow-host", h]
+            d = self._op([*args, "--json"], timeout=opts.get("cmd_timeout"))
+
         sid = str(d.get("slot_id") or d.get("slot") or d.get("id") or "").strip()
         if not sid:
             raise RuntimeError("operator acquire returned no slot_id")
         if tok := str(d.pop("lease_token", "") or "").strip():
             self._save_token(sid, tok)
-        return _lease_dict(
-            sid,
-            root,
-            str(d.get("holder") or holder),
-            _sha256_str(str(session_id or "")),
-            _slot_branch(d),
-            _STATE_MAP.get(str(d.get("state") or "active").lower(), "active"),
-        )
+        return {
+            **_lease_dict(sid, root if root is not None else PurePosixPath("."), str(d.get("holder") or holder), _sha256_str(str(sid_in or "")), _slot_branch(d), _STATE_MAP.get(str(d.get("state") or "active").lower(), "active")),
+            "devcontainer_source": str(d.get("devcontainer_source") or ""),
+            "devcontainer_sha256": str(d.get("devcontainer_sha256") or ""),
+            "differs_from_remote": d.get("differs_from_remote") if "differs_from_remote" in d else None,
+        }
 
     def resume(self, params: dict[str, Any]) -> dict[str, Any]:
         root = self._resolve_root(str(params["project_root"]))
@@ -1374,52 +1552,45 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         if not td and ctx_map.get("state_dir"):
             td = _norm_lower(Path(str(ctx_map["state_dir"])) / "agent-devcontainers-tokens")
 
+        _dec = lambda a, r, **kw: {"decision": _guard_decision(a, r, **kw)}
         if _has_lt(args):
-            return {"decision": _guard_decision("deny", "secret (lease_token)")}
+            return _dec("deny", "secret (lease_token)")
 
-        for raw in _extract_strings(tokens, args):
+        is_ro = ts in _RO_SEARCH_LIST_TOOLS
+        is_test = (not is_ro) and _is_test_cmd(tokens, args)
+        for raw in _extract_strings(tokens, args, paths_only=is_ro):
             lo = raw.replace("\\", "/").lower()
-            if any(k in lo for k in _PROTECTED_TOKENS):
-                return {"decision": _guard_decision("deny", "protected engine state")}
-            if td and td in lo:
-                return {"decision": _guard_decision("deny", "protected lease token")}
+            if td and (lo == td or lo.startswith(td + "/") or td in lo):
+                return _dec("deny", "protected lease token")
+            hit = _is_protected_path(lo, "") if is_ro else (
+                any(k in lo for k in _PROTECTED_PATH_TOKENS) or ".devcontainer/agent-devcontainer/agent.env" in lo
+                if is_test else _is_protected_path(lo, "") or any(k in lo for k in _PROTECTED_TOKENS)
+            )
+            if hit:
+                return _dec("deny", "protected engine state")
 
-        if bool(ctx_map.get("is_coordinator")):
-            if ts in _SLOT_COORD_MUT_TOOLS:
-                return {"decision": _guard_decision("deny", "coordinator barrier")}
-            if ts == "slot_exec" and _is_slot_exec_mutating(tokens, args):
-                return {"decision": _guard_decision("deny", "coordinator barrier")}
+        if bool(ctx_map.get("is_coordinator")) and (ts in _SLOT_COORD_MUT_TOOLS or (ts == "slot_exec" and _is_slot_exec_mutating(tokens, args))):
+            return _dec("deny", "coordinator barrier")
 
         if ts in _SLOT_MCP_BIND_TOOLS and isinstance(args, Mapping):
             eff = str(ctx_map.get("root_session_id") or ctx_map.get("session_id") or "").strip()
+            ctx_sid = str(ctx_map.get("session_id") or "").strip()
             if not eff:
-                return {"decision": _guard_decision("deny", f"missing root_session_id for {ts}")}
+                return _dec("deny", f"missing root_session_id for {ts}")
             rw: dict[str, Any] = {}
-            holder = args.get("holder")
-            if holder is None or (isinstance(holder, str) and not holder.strip()):
-                rw["holder"] = eff
-            elif not isinstance(holder, str) or holder.strip() != eff:
-                return {
-                    "decision": _guard_decision(
-                        "deny", f"foreign holder for {ts} (expected {eff!r})"
-                    )
-                }
-            if ts in ("acquire", "resume", "slot_acquire", "slot_resume"):
-                sid = args.get("session_id")
-                if sid is None or (isinstance(sid, str) and not sid.strip()):
-                    rw["session_id"] = eff
-                elif not isinstance(sid, str) or sid.strip() != eff:
-                    return {
-                        "decision": _guard_decision(
-                            "deny", f"foreign session_id for {ts} (expected {eff!r})"
-                        )
-                    }
+            for fld in (("holder", "session_id") if ts in ("acquire", "resume", "slot_acquire", "slot_resume") else ("holder",)):
+                val = args.get(fld)
+                if val is None or (isinstance(val, str) and not val.strip()):
+                    rw[fld] = eff
+                elif not isinstance(val, str):
+                    return _dec("deny", f"invalid {fld} for {ts} (omit {fld} or pass your own session id)")
+                elif (sv := val.strip()) != eff:
+                    if (ctx_sid and sv == ctx_sid) or (fld == "holder" and sv.lower() in _GENERIC_HOLDERS):
+                        rw[fld] = eff
+                    else:
+                        return _dec("deny", f"foreign {fld} {sv!r} for {ts} (expected {eff!r}; omit {fld} or pass your own session id)")
             if rw:
-                return {
-                    "decision": _guard_decision(
-                        "rewrite", f"bind {ts} to session", rewritten_args=rw
-                    )
-                }
+                return _dec("rewrite", f"bind {ts} to session", rewritten_args=rw)
 
         di = next((i for i, a in enumerate(tokens) if a.rsplit("/", 1)[-1] == _DE), -1)
         if di >= 0 and di + 1 < len(tokens) and tokens[di + 1].rsplit("/", 1)[-1] == _DE:

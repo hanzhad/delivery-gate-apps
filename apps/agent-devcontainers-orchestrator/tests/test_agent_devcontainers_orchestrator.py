@@ -286,6 +286,331 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             self.assertEqual(res, {"ok": True, "workspace_id": "slot-1234", "released": True})
             self.assertEqual(len(calls), 1)
 
+    def test_remote_project_root_removed_and_slug_preferred(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertNotIn("remote_project_root", manifest["agent"]["options_schema"]["properties"])
+        self.assertNotIn("remote_project_root", (_APP_DIR / "README.md").read_text(encoding="utf-8"))
+        src = (_APP_DIR / "agent_devcontainers_orchestrator.py").read_text(encoding="utf-8")
+        self.assertNotIn("remote_project_root", src)
+        self.assertNotIn("_parse_remote_root", src)
+
+        seen_cmds: list[list[str]] = []
+
+        def fake_runner(cmd, **kwargs):
+            seen_cmds.append(list(cmd))
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps({"content": "hi", "sha256": "abc"}), ""
+            )
+
+        app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {
+                "repo": "acme/demo",
+                "project_root": "C:\\Users\\user\\IdeaProjects\\demo",
+                "options": {"transport": "docker"},
+            },
+            "env": {},
+        })
+        self.assertEqual(app.writable_roots({"project_root": "."}), {"writable_roots": []})
+        for raw in (
+            "acme/demo",
+            ".",
+            "C:\\Users\\user\\IdeaProjects\\demo",
+            "/Users/user/code/demo",
+            "/projects/demo",
+            "/projects/acme/demo",
+        ):
+            self.assertEqual(
+                app.resolve_project_root({"raw_path": raw})["project_root"],
+                "acme/demo",
+                raw,
+            )
+        self.assertEqual(
+            app.resolve_project_root({"raw_path": "/projects/other"})["project_root"],
+            "/projects/other",
+        )
+        app.fs_read({"project_root": "/projects/demo", "workspace_id": "@main", "path": "README.md"})
+        self.assertIn("acme/demo", seen_cmds[-1])
+
+    def test_acquire_ipc_validation_config_source_inline_and_project_clone(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state_dir = tmp_path / "state"
+            seen_calls: list[tuple[list[str], str | None]] = []
+            tok = "d" * 64
+
+            def fake_runner(cmd, **kwargs):
+                inp = kwargs.get("input")
+                seen_calls.append((list(cmd), inp))
+                if cmd[-1] == "ipc":
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({
+                            "ok": True,
+                            "request_id": json.loads(inp)["request_id"],
+                            "payload": {
+                                "slot_id": "slot-ipc-1",
+                                "lease_token": tok,
+                                "holder": "sess-1",
+                                "branch": "main",
+                                "state": "active",
+                                "devcontainer_source": "local",
+                                "devcontainer_sha256": "deadbeef",
+                                "differs_from_remote": True,
+                            },
+                        }),
+                        "",
+                    )
+                if "clone" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({
+                            "project_key": "12345678",
+                            "project_label": "demo",
+                            "repo_root": "/projects/acme/demo",
+                            "remote_url": "https://github.com/acme/demo.git",
+                            "branch": "main",
+                            "cloned": True,
+                        }),
+                        "",
+                    )
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    json.dumps({
+                        "ok": True,
+                        "slot_id": "slot-cli-1",
+                        "lease_token": tok,
+                        "holder": "sess-1",
+                        "branch": "main",
+                        "state": "active",
+                        "devcontainer_source": "inline",
+                        "devcontainer_sha256": "cafebabe",
+                    }),
+                    "",
+                )
+
+            app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+            app.on_initialize({
+                "app": "agent-devcontainers-orchestrator",
+                "config": {"repo": "acme/demo", "options": {"transport": "docker"}},
+                "env": {"state_dir": str(state_dir)},
+            })
+
+            cloned = app.project_clone({"repo": "acme/demo"})
+            self.assertTrue(cloned["cloned"])
+            self.assertEqual(seen_calls[-1][0][-4:], ["project", "clone", "acme/demo", "--json"])
+
+            res = app.acquire({
+                "project_root": "acme/demo",
+                "holder": "sess-1",
+                "config_source": "local",
+                "devcontainer_files": {"devcontainer.json": '{"image":"python:3.12"}'},
+            })
+            self.assertEqual(res["workspace_id"], "slot-ipc-1")
+            self.assertEqual(res["devcontainer_source"], "local")
+            self.assertEqual(res["devcontainer_sha256"], "deadbeef")
+            self.assertIs(res["differs_from_remote"], True)
+            cmd, inp = seen_calls[-1]
+            self.assertEqual(cmd[-1], "ipc")
+            ipc_req = json.loads(inp or "{}")
+            self.assertEqual(ipc_req["method"], "acquire")
+            self.assertEqual(ipc_req["payload"]["config_source"], "local")
+            self.assertEqual(
+                ipc_req["payload"]["devcontainer_files"],
+                {"devcontainer.json": '{"image":"python:3.12"}'},
+            )
+
+            ephemeral = app.acquire({
+                "holder": "sess-1",
+                "inline_json": '{"image":"alpine:3.20"}',
+                "config_source": "remote",
+            })
+            self.assertEqual(ephemeral["workspace_id"], "slot-cli-1")
+            self.assertEqual(ephemeral["devcontainer_source"], "inline")
+            cli_cmd = seen_calls[-1][0]
+            self.assertIn("--inline-json", cli_cmd)
+            self.assertIn("--config-source", cli_cmd)
+
+            # Client-side validation blocks secrets, traversal, absolute paths, >256 files, >1 MiB, symlinks.
+            for bad_files in (
+                {".env": "A=1"},
+                {"sub/prod.env": "A=1"},
+                {".env.local": "A=1"},
+                {"cert.pem": "x"},
+                {"priv.key": "x"},
+                {"../escape.json": "{}"},
+                {"/etc/passwd": "x"},
+                {"C:\\secret.txt": "x"},
+                {f"f{i}.txt": "x" for i in range(257)},
+                {"big.txt": "x" * ((1 << 20) + 1)},
+            ):
+                with self.assertRaises((ValueError, PermissionError), msg=str(list(bad_files)[:2])):
+                    app.acquire({
+                        "project_root": "acme/demo",
+                        "holder": "sess-1",
+                        "devcontainer_files": bad_files,
+                    })
+
+            with self.assertRaises(ValueError):
+                app.acquire({"project_root": "acme/demo", "holder": "sess-1", "config_source": "bad"})
+
+            local_repo = tmp_path / "repo"
+            (local_repo / ".devcontainer").mkdir(parents=True)
+            (local_repo / ".devcontainer" / "devcontainer.json").write_text('{"image":"x"}', encoding="utf-8")
+            (local_repo / ".devcontainer" / ".env").write_text("SECRET=1", encoding="utf-8")
+            local_res = app.acquire({"project_root": str(local_repo), "holder": "sess-1"})
+            self.assertEqual(local_res["workspace_id"], "slot-ipc-1")
+            sent_files = json.loads(seen_calls[-1][1] or "{}")["payload"]["devcontainer_files"]
+            self.assertEqual(sent_files, {"devcontainer.json": '{"image":"x"}'})
+
+            try:
+                (local_repo / ".devcontainer" / "link.json").symlink_to(local_repo / ".devcontainer" / "devcontainer.json")
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(PermissionError):
+                    app.acquire({"project_root": str(local_repo), "holder": "sess-1"})
+
+    def test_structured_errors_devcontainer_missing_and_ram_locked(self) -> None:
+        def missing_runner(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                json.dumps({
+                    "ok": False,
+                    "error": {
+                        "code": "ERR_DEVCONTAINER_MISSING",
+                        "message": "no devcontainer.json configuration found",
+                    },
+                }),
+                "",
+            )
+
+        app_missing = AgentDevcontainersOrchestratorApp(runner=missing_runner)
+        with self.assertRaises(RuntimeError) as ctx_m:
+            app_missing.acquire({
+                "project_root": "acme/demo",
+                "holder": "sess-1",
+                "devcontainer_files": {"README.md": "hi"},
+            })
+        self.assertIn("ERR_DEVCONTAINER_MISSING", str(ctx_m.exception))
+        self.assertIn("devcontainer.json", str(ctx_m.exception))
+
+        def locked_runner(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                json.dumps({
+                    "ok": False,
+                    "error": {
+                        "code": "ERR_RAM_LOCKED",
+                        "message": "RAM secret is locked",
+                        "key": "github_default",
+                    },
+                }),
+                "",
+            )
+
+        app_locked = AgentDevcontainersOrchestratorApp(runner=locked_runner)
+        with self.assertRaises(RuntimeError) as ctx_l:
+            app_locked.acquire({
+                "project_root": "acme/demo",
+                "holder": "sess-1",
+                "devcontainer_files": {"devcontainer.json": "{}"},
+            })
+        self.assertIn("ERR_RAM_LOCKED", str(ctx_l.exception))
+        self.assertIn("devcontainer-orchestrator auth-unlock --key github_default", str(ctx_l.exception))
+
+    def test_guard_foreign_holder_rewrites_and_ro_test_exemptions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            app = AgentDevcontainersOrchestratorApp()
+            app.on_initialize({
+                "app": "agent-devcontainers-orchestrator",
+                "config": {"options": {"transport": "docker"}},
+                "env": {"state_dir": str(state_dir)},
+            })
+
+            for tool in ("acquire", "slot_acquire", "resume", "slot_resume"):
+                for h_in in (
+                    "",
+                    "sub-1",
+                    "agent",
+                    "worker",
+                    "coordinator",
+                    "subagent",
+                    "user",
+                    "default",
+                    "owner",
+                    "main",
+                    "assistant",
+                ):
+                    rw = app.guard_eval({
+                        "tool_name": tool,
+                        "tokens": [],
+                        "args": {"project": "acme/demo", "holder": h_in},
+                        "context": {"root_session_id": "root-1", "session_id": "sub-1"},
+                    })["decision"]
+                    self.assertEqual(rw["action"], "rewrite", (tool, h_in))
+                    self.assertEqual(rw["rewritten_args"], {"holder": "root-1", "session_id": "root-1"})
+
+                for bad_holder in ("other-sess", "550e8400-e29b-41d4-a716-446655440000"):
+                    denied = app.guard_eval({
+                        "tool_name": tool,
+                        "tokens": [],
+                        "args": {"holder": bad_holder, "session_id": "root-1"},
+                        "context": {"root_session_id": "root-1", "session_id": "sub-1"},
+                    })["decision"]
+                    self.assertEqual(denied["action"], "deny", (tool, bad_holder))
+                    self.assertIn("omit holder or pass your own session id", denied["reason"])
+
+            # RO search/list tools and unittest/pytest commands are exempt from string heuristics.
+            for ro_call in (
+                {"tool_name": "read_file", "args": {"TargetFile": "tests/test_lease_token.py"}},
+                {"tool_name": "grep_search", "args": {"Query": "lease_token", "SearchPath": "apps/"}},
+                {"tool_name": "find_by_name", "args": {"Pattern": "*container_signing*", "SearchDirectory": "apps/"}},
+                {"tool_name": "list_dir", "args": {"DirectoryPath": "apps/agent-devcontainers-orchestrator"}},
+                {"tool_name": "slot_read", "args": {"target": "@main", "path": "docs/container_signing.md"}},
+                {"tool_name": "slot_grep", "args": {"target": "@main", "pattern": "orchestrator.sock"}},
+                {"tool_name": "slot_glob", "args": {"target": "@main", "pattern": "*lease_token*"}},
+            ):
+                res = app.guard_eval({**ro_call, "tokens": [], "context": {"session_id": "s1", "state_dir": str(state_dir)}})
+                self.assertIsNone(res["decision"], ro_call)
+
+            for test_cmd in (
+                ["python3", "-m", "unittest", "-k", "lease_token"],
+                ["pytest", "-k", "container_signing"],
+                ["python3", "-m", "pytest", "-k", "orchestrator.sock"],
+            ):
+                res = app.guard_eval({
+                    "tool_name": "run_command",
+                    "tokens": test_cmd,
+                    "args": {"CommandLine": " ".join(test_cmd)},
+                    "context": {"session_id": "s1", "state_dir": str(state_dir)},
+                })
+                self.assertIsNone(res["decision"], test_cmd)
+
+            # Protected paths remain denied even in RO tools or test commands.
+            for bad_ro in (
+                {"tool_name": "read_file", "args": {"TargetFile": ".devcontainer/agent-devcontainer/agent.env"}},
+                {"tool_name": "slot_read", "args": {"target": "slot-1", "path": "/state/leases/slot-1.json"}},
+                {"tool_name": "list_dir", "args": {"DirectoryPath": "/state/auth/"}},
+            ):
+                dec = app.guard_eval({**bad_ro, "tokens": [], "context": {"session_id": "s1", "state_dir": str(state_dir)}})["decision"]
+                self.assertEqual(dec["action"], "deny", bad_ro)
+
+            bad_test = app.guard_eval({
+                "tool_name": "run_command",
+                "tokens": ["pytest", "/state/signing/container_signing.key"],
+                "args": {"CommandLine": "pytest /state/signing/container_signing.key"},
+                "context": {"session_id": "s1", "state_dir": str(state_dir)},
+            })["decision"]
+            self.assertEqual(bad_test["action"], "deny")
+
 
 if __name__ == "__main__":
     unittest.main()

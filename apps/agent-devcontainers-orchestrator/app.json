@@ -112,10 +112,6 @@
         "projects_root": {
           "type": "string",
           "description": "Optional relative or POSIX projects root override."
-        },
-        "remote_project_root": {
-          "type": "string",
-          "description": "Optional POSIX path to the project inside remote transports."
         }
       },
       "additionalProperties": false

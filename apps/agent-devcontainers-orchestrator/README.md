@@ -1,11 +1,11 @@
 # agent-devcontainers-orchestrator
 
-`agent-devcontainers-orchestrator` implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` Operator JSON API.
+`agent-devcontainers-orchestrator` implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` JSON and IPC API.
 
 ## Provides
 
-- `workspace`: `workspace.resolve_project_root`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
-- `guard`: `guard.eval` (protects orchestrator state and lease tokens, enforces session binding on `devcontainer-orchestrator` commands and MCP tools, and enforces the coordinator barrier).
+- `workspace`: `workspace.resolve_project_root`, `workspace.writable_roots`, `workspace.project_clone`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
+- `guard`: `guard.eval` (protects orchestrator state and lease tokens, enforces session binding, and enforces the coordinator barrier).
 
 ## Prerequisites
 
@@ -21,27 +21,30 @@
 | `engine_container` | `string` | `devcontainer-orchestrator` | Container name for `docker` or `wsl` transports. |
 | `engine_bin` | `string` | `devcontainer-orchestrator` | Orchestrator binary name. |
 | `projects_root` | `string` | `/projects` | Projects root override. |
-| `remote_project_root` | `string` | `null` | Fixed POSIX project root for remote transports. |
+
+## Acquire Options
+
+- `config_source`: `"auto"` (default), `"local"`, or `"remote"`.
+- `inline_json`: Raw `devcontainer.json` string for sandboxes or overrides.
+- `devcontainer_files`: Map of `.devcontainer/` paths to UTF-8 contents (sent via `devcontainer-orchestrator ipc`).
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "workspace": {
-    "kind": "agent-devcontainers-orchestrator",
-    "transport": "docker",
-    "engine_container": "devcontainer-orchestrator"
+  "version": 3,
+  "apps": {
+    "workspace": {
+      "app": "agent-devcontainers-orchestrator",
+      "transport": "docker",
+      "engine_container": "devcontainer-orchestrator"
+    }
   }
 }
 ```
 
 ## Run Locally
 
-1. Start the stdio loop from the repository root.
-
 ```sh
 python3 apps/agent-devcontainers-orchestrator/agent_devcontainers_orchestrator.py --stdio
 ```
-
-2. Send `initialize`, `workspace.*`, `guard.eval`, and `shutdown` NDJSON frames on `stdin`.
