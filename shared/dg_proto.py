@@ -150,10 +150,14 @@ def serve_stdio(
 ) -> int:
     in_stream = stdin if stdin is not None else sys.stdin
     out_stream = stdout if stdout is not None else sys.stdout
+    if stdin is None and hasattr(in_stream, "reconfigure"):
+        in_stream.reconfigure(encoding="utf-8", errors="replace")
+    if stdout is None and hasattr(out_stream, "reconfigure"):
+        out_stream.reconfigure(encoding="utf-8")
     for raw_line in in_stream:
         resp, should_exit = app.handle_line(raw_line)
         if resp is not None:
-            out_stream.write(json.dumps(resp, ensure_ascii=False) + "\n")
+            out_stream.write(json.dumps(resp, ensure_ascii=True) + "\n")
             out_stream.flush()
         if should_exit:
             return 0
