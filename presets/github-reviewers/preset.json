@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "tags": [
     "github",
     "check-run",
@@ -7,14 +7,8 @@
     "reviewers",
     "gates"
   ],
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "check-run"
-      },
-      {
-        "kind": "human-approval"
-      }
-    ]
+  "apps": {
+    "check-run": {},
+    "human-approval": {}
   }
 }

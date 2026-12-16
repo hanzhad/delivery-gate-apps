@@ -13,9 +13,8 @@ Use this preset when a repository requires `[test-writer] ` commit separation an
 
 ## What It Configures
 
-- Adds `test-writer` and `executors` to `gates.reviewers`.
-- Runs `test-writer:run` before `implement` and `test-writer:verify` after `implement`.
-- Runs `executors:validate` before `gate_evaluate`.
+- Enables `apps.test-writer` with `run` before `implement` and `verify` after `implement`.
+- Enables `apps.executors` with `validate` before `gate_evaluate`.
 
 ## Example Configuration
 
@@ -23,14 +22,13 @@ Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "kind": "repo",
+  "repo": "acme/demo",
+  "default_branch": "main",
   "presets": [
     { "app": "official", "name": "agent-devcontainers-github" },
     { "app": "official", "name": "tdd-executors" }
-  ],
-  "forge": {
-    "repo": "acme/demo"
-  }
+  ]
 }
 ```

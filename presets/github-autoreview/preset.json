@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "tags": [
     "github",
     "auto-review",
@@ -7,18 +7,13 @@
     "reviewers",
     "gates"
   ],
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "auto-review"
-      },
-      {
-        "kind": "human-approval",
-        "exclude_body_markers": [
-          "<!-- auto-review:",
-          "Automated review. Not an approval."
-        ]
-      }
-    ]
+  "apps": {
+    "auto-review": {},
+    "human-approval": {
+      "exclude_body_markers": [
+        "<!-- auto-review:",
+        "Automated review. Not an approval."
+      ]
+    }
   }
 }

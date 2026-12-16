@@ -13,9 +13,9 @@ Use this preset when repositories run in local `git worktree` checkouts and merg
 
 ## What It Configures
 
-- Sets `workspace.kind` to `local-worktree`.
-- Sets `forge.kind` to `github` with `default_branch` set to `main` and `approve_on_merge` enabled.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that relaxes code gates.
+- Enables `apps.local-worktree` (`workspace` and `guard`).
+- Enables `apps.github` (`forge` and `guard`) with `approve_on_merge` set to `true`.
+- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, `executors`, and `roles.tracker`.
 
 ## Example Configuration
 
@@ -23,13 +23,12 @@ Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "kind": "repo",
+  "repo": "acme/demo",
+  "default_branch": "main",
   "presets": [
     { "app": "official", "name": "local-worktree-github" }
-  ],
-  "forge": {
-    "repo": "acme/demo"
-  }
+  ]
 }
 ```
