@@ -25,6 +25,8 @@ _BLK = (".git", ".handbook", ".delivery-gate")
 _BP = re.compile(r"^(?://wsl(?:\.localhost|\$)|/mnt/[a-zA-Z]/)", re.I)
 _SAFE_SLUG = re.compile(r"[^A-Za-z0-9._-]+")
 _SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
+_HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+_GIT_HDR_RE = re.compile(r'^diff --git (?:"([^"]+)"|(a/.+?)) (?:"([^"]+)"|(b/.+))$')
 _MUTATING_TOOLS = frozenset(
     "write_file edit_file write_to_file replace_file_content multi_replace_file_content "
     "delete_file move_file create_file notebook_edit".split()
@@ -71,6 +73,108 @@ def _slug(value: str) -> str:
 
 def _norm_path(path: str) -> str:
     return re.sub(r"^(?:\./)+", "", path.replace("\\", "/").strip()).lstrip("/")
+
+
+def _validate_git_arg(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"invalid {name}: must be a non-empty string")
+    if value.startswith("-"):
+        raise ValueError(f"invalid {name}: leading '-' disallowed")
+    if any(ch == "\x00" or ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError(f"invalid {name}: whitespace or control characters disallowed")
+    return value
+
+
+def _unquote_git_path(raw: str, strip_ab: bool = True) -> str:
+    text = raw.strip().split("\t", 1)[0]
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        esc = {b"n": b"\n", b"r": b"\r", b"t": b"\t", b"\\": b"\\", b'"': b'"'}
+        text = re.sub(
+            rb'\\([0-7]{3}|[nrt"\\])',
+            lambda m: bytes([int(m.group(1), 8)]) if m.group(1)[:1].isdigit() else esc[m.group(1)],
+            text[1:-1].encode("utf-8"),
+        ).decode("utf-8", errors="replace")
+    return text[2:] if strip_ab and text.startswith(("a/", "b/")) else text
+
+
+def _parse_commit_log(stdout: str) -> list[dict[str, Any]]:
+    commits: list[dict[str, Any]] = []
+    for rec in stdout.split("\x1e"):
+        if not rec:
+            continue
+        parts = rec.split("\x1f", 2)
+        if len(parts) < 3:
+            continue
+        sha = parts[0].strip()
+        if sha:
+            commits.append({
+                "sha": sha,
+                "message": parts[2].rstrip("\r\n"),
+                "parents": [p for p in parts[1].split() if p],
+            })
+    return commits
+
+
+def _parse_unified_diff(diff_text: str) -> list[dict[str, Any]]:
+    lines = (diff_text[:-1] if diff_text.endswith("\n") else diff_text).split("\n") if diff_text else []
+    files, cur, in_hunk, old_rem, new_rem = [], None, False, 0, 0
+
+    def push(ho: str = "", hn: str = "") -> dict[str, Any]:
+        nonlocal cur, in_hunk, old_rem, new_rem
+        if cur and (path := cur["new"] or cur["old"] or cur["hn"] or cur["ho"]):
+            files.append({
+                "path": _norm_path(path),
+                "additions": cur["add"],
+                "deletions": cur["del"],
+                "added_bytes": cur["bytes"],
+                "status": cur["st"],
+                "previous_path": _norm_path(cur["prev"]) if cur["prev"] else None,
+                "patch": "\n".join(cur["lines"]),
+            })
+        in_hunk, old_rem, new_rem = False, 0, 0
+        cur = {"ho": ho, "hn": hn, "old": "", "new": "", "prev": None, "st": "modified", "add": 0, "del": 0, "bytes": 0, "lines": []}
+        return cur
+
+    for line in lines:
+        if line.startswith("diff --git "):
+            m = _GIT_HDR_RE.match(line)
+            push(_unquote_git_path(m.group(1) or m.group(2)) if m else "", _unquote_git_path(m.group(3) or m.group(4)) if m else "")["lines"].append(line)
+        elif line.startswith("@@ ") and cur is not None:
+            hm = _HUNK_RE.match(line)
+            old_rem = int(hm.group(2)) if hm and hm.group(2) is not None else 1
+            new_rem = int(hm.group(4)) if hm and hm.group(4) is not None else 1
+            in_hunk = True
+            cur["lines"].append(line)
+        elif in_hunk and cur is not None:
+            cur["lines"].append(line)
+            if line.startswith("+"):
+                cur["add"], cur["bytes"], new_rem = cur["add"] + 1, cur["bytes"] + len(line[1:].encode("utf-8")), new_rem - 1
+            elif line.startswith("-"):
+                cur["del"], old_rem = cur["del"] + 1, old_rem - 1
+            elif line.startswith(" ") or line == "":
+                old_rem, new_rem = old_rem - 1, new_rem - 1
+            in_hunk = old_rem > 0 or new_rem > 0
+        elif line.startswith("--- "):
+            rec = push() if (cur is None or any(l.startswith(("@@ ", "--- ")) for l in cur["lines"])) else cur
+            raw = line[4:].strip()
+            rec["old"] = "" if raw.startswith("/dev/null") else _unquote_git_path(raw)
+            rec["lines"].append(line)
+        elif cur is not None:
+            cur["lines"].append(line)
+            if line.startswith("+++ "):
+                raw = line[4:].strip()
+                if raw.startswith("/dev/null"):
+                    cur["st"] = "removed"
+                else:
+                    cur["new"] = _unquote_git_path(raw)
+            elif line.startswith(("new file mode ", "deleted file mode ")):
+                cur["st"] = "added" if line.startswith("new") else "removed"
+            elif line.startswith(("rename from ", "copy from ", "rename to ", "copy to ")):
+                kind, direction, rest = line.split(" ", 2)
+                cur["st"] = "renamed" if kind == "rename" else "copied"
+                cur["prev" if direction == "from" else "new"] = _unquote_git_path(rest, False)
+    push()
+    return files
 
 
 @lru_cache(maxsize=512)
@@ -439,6 +543,13 @@ class LocalWorktreeApp(StdioApp):
         self.register("workspace.fs_diff", self.fs_diff)
         self.register("workspace.fs_write", self.fs_write)
         self.register("workspace.fs_edit", self.fs_edit)
+        self.register("workspace.commit_log", self.commit_log)
+        self.register("workspace.compare_commits", self.compare_commits)
+        self.register("workspace.fetch", self.fetch)
+        self.register("workspace.checkout", self.checkout)
+        self.register("workspace.is_ancestor", self.is_ancestor)
+        self.register("workspace.rebase", self.rebase)
+        self.register("workspace.push", self.push)
         self.register("workspace.park", self.park)
         self.register("workspace.release", self.release)
         self.register("guard.eval", self.guard_eval)
@@ -737,6 +848,81 @@ class LocalWorktreeApp(StdioApp):
         raw = txt.encode("utf-8")
         _atomic_write_bytes(target, raw)
         return {"ok": True, "path": rel, "sha256": _sha256_bytes(raw), "replacements": total}
+
+    def _git_target(
+        self, params: Mapping[str, Any], *, mut: bool, op: str
+    ) -> tuple[Path, str, dict[str, Any] | None]:
+        root = self._resolve_root(str(params["project_root"]))
+        wid = str(params.get("workspace_id") or "")
+        if _is_main_ws(wid):
+            if mut:
+                raise PermissionError(f"{op} read-only @main")
+            return root, wid, None
+        _, lease, wt = self._load_lease(str(root), wid, require_active=True)
+        return wt, wid, lease
+
+    def commit_log(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=False, op="commit_log")
+        raw_base = params.get("base_ref")
+        rev = f"{_validate_git_arg(raw_base, 'base_ref')}..HEAD" if raw_base is not None else "HEAD"
+        out = _git(cwd, "log", "--reverse", "--format=%x1e%H%x1f%P%x1f%B", rev, "--").stdout
+        return {"commits": _parse_commit_log(out)}
+
+    def compare_commits(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=False, op="compare_commits")
+        base_oid = _validate_git_arg(params.get("base_oid"), "base_oid")
+        head_oid = _validate_git_arg(params.get("head_oid"), "head_oid")
+        diff = _git(cwd, "diff", "-M", "--no-color", "--no-ext-diff", base_oid, head_oid, "--").stdout
+        return {"files": _parse_unified_diff(diff)}
+
+    def fetch(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=True, op="fetch")
+        raw_remote = params.get("remote")
+        remote = "origin" if raw_remote is None else _validate_git_arg(raw_remote, "remote")
+        ref = _validate_git_arg(params.get("ref"), "ref")
+        _git(cwd, "fetch", "--", remote, ref)
+        return {"ok": True}
+
+    def checkout(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, wid, lease = self._git_target(params, mut=True, op="checkout")
+        branch = _validate_git_arg(params.get("branch"), "branch")
+        raw_sp = params.get("start_point")
+        start_point = _validate_git_arg(raw_sp, "start_point") if raw_sp is not None else ""
+        create = bool(params.get("create", False))
+        args = ["checkout", *(["-B"] if create else ()), branch, *([start_point] if start_point else ())]
+        _git(cwd, *args)
+        if lease is not None:
+            df = str(lease.get("default_branch") or self._default_branch)
+            branches = list(lease.get("lease_branches") or [])
+            if branch != df and branch not in branches:
+                lease["lease_branches"] = [*branches, branch]
+                self._state.save_local_lease(wid, lease)
+        return {"ok": True, "branch": branch}
+
+    def is_ancestor(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=False, op="is_ancestor")
+        anc = _validate_git_arg(params.get("ancestor_ref"), "ancestor_ref")
+        raw_desc = params.get("descendant_ref")
+        desc = "HEAD" if raw_desc is None else _validate_git_arg(raw_desc, "descendant_ref")
+        proc = _git(cwd, "merge-base", "--is-ancestor", anc, desc, check=False)
+        if proc.returncode in (0, 1):
+            return {"is_ancestor": proc.returncode == 0}
+        raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "git merge-base failed")
+
+    def rebase(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=True, op="rebase")
+        onto_ref = _validate_git_arg(params.get("onto_ref"), "onto_ref")
+        proc = _git(cwd, "rebase", onto_ref, check=False)
+        return {"exit_code": proc.returncode, "stdout": proc.stdout, "stderr": proc.stderr}
+
+    def push(self, params: dict[str, Any]) -> dict[str, Any]:
+        cwd, _, _ = self._git_target(params, mut=True, op="push")
+        raw_remote = params.get("remote")
+        remote = "origin" if raw_remote is None else _validate_git_arg(raw_remote, "remote")
+        branch = _validate_git_arg(params.get("branch"), "branch")
+        force = bool(params.get("force_with_lease", False))
+        _git(cwd, "push", *(["--force-with-lease"] if force else ()), "--", remote, branch)
+        return {"ok": True}
 
     def park(self, params: dict[str, Any]) -> dict[str, Any]:
         wid = str(params["workspace_id"])

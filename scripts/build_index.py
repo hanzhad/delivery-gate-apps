@@ -23,6 +23,15 @@ DEFAULT_PRESETS = (
     "dev-slots-github",
     "github-autoreview",
 )
+DEFAULT_APPS = (
+    "local-worktree",
+    "dev-slots",
+    "github",
+    "self-review",
+    "auto-review",
+    "antigravity",
+)
+DEFAULT_HARNESS = "antigravity"
 BUILTIN_REVIEWERS = frozenset({"check-run", "human-approval"})
 TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -110,6 +119,8 @@ def compile_index(
     branch: str = DEFAULT_BRANCH,
     generated_at: str = DEFAULT_GENERATED_AT,
     default_presets: Sequence[str] = DEFAULT_PRESETS,
+    default_apps: Sequence[str] = DEFAULT_APPS,
+    default_harness: str = DEFAULT_HARNESS,
 ) -> dict[str, Any]:
     """Build the v1 catalog index dictionary from app manifests and preset directories."""
     apps_dir = root / "apps"
@@ -184,12 +195,19 @@ def compile_index(
     missing_defaults = [name for name in default_presets if name not in presets]
     if missing_defaults:
         raise ValueError(f"Missing default preset(s): {', '.join(missing_defaults)}")
+    missing_apps = [name for name in default_apps if name not in apps]
+    if missing_apps:
+        raise ValueError(f"Missing default app(s): {', '.join(missing_apps)}")
+    if default_harness and default_harness not in apps:
+        raise ValueError(f"Missing default harness: {default_harness}")
 
     return {
         "schema": CATALOG_SCHEMA,
         "name": CATALOG_NAME,
         "generated_at": generated_at,
         "default_presets": list(default_presets),
+        "default_apps": list(default_apps),
+        "default_harness": default_harness,
         "apps": apps,
         "presets": presets,
     }
