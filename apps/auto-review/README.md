@@ -15,9 +15,9 @@
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `trusted_logins` | `string[]` | repo owner | GitHub logins trusted to post review markers. |
+| `trusted_logins` | `string[]` | repo owner | Author logins trusted to post review markers. |
 | `harness` | `string` | active harness | Specific harness entry checked for `fault` state. |
-| `ssh_target` | `string` | from workspace | Host (`local`, `wsl`, or SSH target) running `auto-review`. |
+| `ssh_target` | `string` | auto | Host (`local`, `wsl`, or SSH target) running `auto-review`. |
 
 ## Configuration Example
 
@@ -28,13 +28,6 @@
     "reviewers": [
       {
         "kind": "auto-review"
-      },
-      {
-        "kind": "human-approval",
-        "exclude_body_markers": [
-          "<!-- auto-review:",
-          "Automated review. Not an approval."
-        ]
       }
     ]
   }

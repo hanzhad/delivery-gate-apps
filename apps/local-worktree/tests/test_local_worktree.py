@@ -217,6 +217,228 @@ class LocalWorktreeAppTests(unittest.TestCase):
         self.assertEqual(len(resps), 3)
         self.assertTrue(all(r["ok"] for r in resps))
 
+    def test_guard_coordinator_barrier_and_custom_worktrees_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+            custom_wt = repo / ".wt"
+
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {"worktrees_dir": ".wt"},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            wt_file = str(custom_wt / "acme__demo" / "wt-1" / "app.py")
+            default_wt_file = str(state_dir / "worktrees" / "acme__demo" / "wt-1" / "app.py")
+
+            # Worker (is_coordinator=False) may write inside custom and default worktrees_dir.
+            for target in (wt_file, default_wt_file):
+                worker_ok = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "tokens": [],
+                        "args": {"TargetFile": target},
+                        "context": {
+                            "project_root": str(repo),
+                            "state_dir": str(state_dir),
+                            "is_coordinator": False,
+                        },
+                    },
+                )
+                self.assertIsNone(worker_ok["decision"])
+
+            # Coordinator is blocked on mutating tools targeting worktrees_dir.
+            for target in (wt_file, default_wt_file):
+                coord_deny = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "tokens": [],
+                        "args": {"TargetFile": target},
+                        "context": {
+                            "project_root": str(repo),
+                            "state_dir": str(state_dir),
+                            "is_coordinator": True,
+                        },
+                    },
+                )
+                self.assertEqual(coord_deny["decision"]["action"], "deny")
+                self.assertIn("coordinator barrier", coord_deny["decision"]["reason"])
+
+            # Coordinator is blocked on mutating shell and git commands targeting worktrees_dir.
+            cmd_deny = self._call(
+                app,
+                "guard.eval",
+                {
+                    "tool_name": "run_command",
+                    "tokens": ["git", "-C", str(custom_wt / "wt-1"), "commit", "-m", "msg"],
+                    "args": None,
+                    "context": {
+                        "project_root": str(repo),
+                        "state_dir": str(state_dir),
+                        "is_coordinator": True,
+                    },
+                },
+            )
+            self.assertEqual(cmd_deny["decision"]["action"], "deny")
+
+            # Coordinator with relative path inside cwd worktree is also blocked.
+            rel_deny = self._call(
+                app,
+                "guard.eval",
+                {
+                    "tool_name": "edit_file",
+                    "tokens": [],
+                    "args": {"Path": "notes.txt"},
+                    "context": {
+                        "project_root": str(repo),
+                        "state_dir": str(state_dir),
+                        "cwd": str(custom_wt / "wt-1"),
+                        "is_coordinator": True,
+                    },
+                },
+            )
+            self.assertEqual(rel_deny["decision"]["action"], "deny")
+
+            # Coordinator may read inside worktrees_dir.
+            read_ok = self._call(
+                app,
+                "guard.eval",
+                {
+                    "tool_name": "read_file",
+                    "tokens": [],
+                    "args": {"AbsolutePath": wt_file},
+                    "context": {
+                        "project_root": str(repo),
+                        "state_dir": str(state_dir),
+                        "is_coordinator": True,
+                    },
+                },
+            )
+            self.assertIsNone(read_ok["decision"])
+
+    def test_guard_eval_relative_context_worktrees_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            wt_target = str(repo / ".wt" / "acme__demo" / "wt-1" / "app.py")
+
+            worker_ok = self._call(
+                app,
+                "guard.eval",
+                {
+                    "tool_name": "write_file",
+                    "tokens": [],
+                    "args": {"TargetFile": wt_target},
+                    "context": {
+                        "project_root": str(repo),
+                        "worktrees_dir": ".wt",
+                        "is_coordinator": False,
+                    },
+                },
+            )
+            self.assertIsNone(worker_ok["decision"])
+
+            for ctx_root in (str(repo), ""):
+                coord_deny = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "tokens": [],
+                        "args": {"TargetFile": wt_target},
+                        "context": {
+                            "project_root": ctx_root,
+                            "worktrees_dir": ".wt",
+                            "is_coordinator": True,
+                        },
+                    },
+                )
+                self.assertEqual(coord_deny["decision"]["action"], "deny")
+                self.assertEqual(coord_deny["decision"]["reason"], "coordinator barrier")
+
+    def test_guard_eval_attached_redirection_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {"worktrees_dir": ".wt"},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            for op in (">", ">>", "2>>", "&>"):
+                res = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "run_command",
+                        "tokens": ["echo", "x", f"{op}{repo / 'hello.txt'}"],
+                        "args": None,
+                        "context": {
+                            "project_root": str(repo),
+                            "state_dir": str(state_dir),
+                            "cwd": str(repo / ".wt" / "wt-1"),
+                            "is_coordinator": False,
+                        },
+                    },
+                )
+                self.assertEqual(res["decision"]["action"], "deny", op)
+
+    def test_no_handbook_references(self) -> None:
+        src = (_APP_DIR / "local_worktree.py").read_text(encoding="utf-8")
+        self.assertNotIn("." + "handbook", src)
+        manifest = (_APP_DIR / "app.json").read_text(encoding="utf-8")
+        self.assertNotIn("dev-" + "slots", manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

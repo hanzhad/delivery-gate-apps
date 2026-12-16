@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -21,7 +22,7 @@ if (_ROOT / "shared").is_dir() and str(_ROOT) not in sys.path:
 
 from shared.dg_proto import ProtoError, StdioApp, run_cli  # noqa: E402
 
-_BLK = (".git", ".handbook", ".delivery-gate")
+_BLK = (".git", ".delivery-gate")
 _BP = re.compile(r"^(?://wsl(?:\.localhost|\$)|/mnt/[a-zA-Z]/)", re.I)
 _SAFE_SLUG = re.compile(r"[^A-Za-z0-9._-]+")
 _SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -34,7 +35,12 @@ _MUTATING_TOOLS = frozenset(
 _MUTATING_CMDS = frozenset(
     "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp".split()
 )
+_MUTATING_GIT = frozenset(
+    "add commit apply checkout switch restore reset clean rebase merge cherry-pick revert rm mv push".split()
+)
 _REDIR_OPS = frozenset((">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>"))
+_REDIR_PREFIX_RE = re.compile(r"^(?:[12]?(?:>>|>\|)|&>>?|[12]?>)(\S.*)$")
+_FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
 _PATH_ARG_KEYS = (
     "TargetFile",
     "target_file",
@@ -476,11 +482,19 @@ def _lease_dict(
     }
 
 
+def _extract_token_path(tok: str) -> str | None:
+    if not tok or tok.startswith("-") or tok in _REDIR_OPS or _FD_DUP_RE.match(tok):
+        return None
+    if m := _REDIR_PREFIX_RE.match(tok):
+        return m.group(1)
+    return tok
+
+
 def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
     paths: list[str] = []
     for tok in tokens[1:]:
-        if isinstance(tok, str) and tok and not tok.startswith("-"):
-            paths.append(tok)
+        if isinstance(tok, str) and (extracted := _extract_token_path(tok)):
+            paths.append(extracted)
     if isinstance(args, Mapping):
         for key in _PATH_ARG_KEYS:
             val = args.get(key)
@@ -493,26 +507,56 @@ def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
                     paths.append(item)
     elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
         for item in args:
-            if isinstance(item, str) and item.strip() and not item.startswith("-"):
-                paths.append(item)
+            if isinstance(item, str) and (extracted := _extract_token_path(item.strip())):
+                paths.append(extracted)
     return paths
+
+
+def _git_subcmd(tokens: Sequence[str]) -> str:
+    i = 1
+    while i < len(tokens):
+        tok = str(tokens[i])
+        if tok in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path") and i + 1 < len(tokens):
+            i += 2
+        elif tok.startswith("-C") and len(tok) > 2:
+            i += 1
+        elif tok.startswith("-"):
+            i += 1
+        else:
+            return tok.lower()
+    return ""
+
+
+def _resolve_guard_path(raw: str, cwd: str) -> str:
+    cleaned = raw.replace("\\", "/").strip()
+    is_abs = cleaned.startswith(("/", "~")) or (len(cleaned) >= 2 and cleaned[1] == ":")
+    if not is_abs and cwd:
+        base = cwd.replace("\\", "/").rstrip("/")
+        joined = f"{base}/{cleaned}" if base else cleaned
+    else:
+        joined = cleaned
+    return posixpath.normpath(joined).rstrip("/").lower()
 
 
 def _is_mutating_call(tool_name: str, tokens: Sequence[str], args: Any) -> bool:
     tn = tool_name.strip().rsplit(":", 1)[-1].rsplit("__", 1)[-1]
     if tn in _MUTATING_TOOLS:
         return True
-    for tok in tokens:
-        if not isinstance(tok, str):
-            continue
+    toks = [t for t in tokens if isinstance(t, str)]
+    if toks:
+        first = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if first in ("git", "git.exe") and _git_subcmd(toks) in _MUTATING_GIT:
+            return True
+    for tok in toks:
         cmd = tok.replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if cmd in _MUTATING_CMDS or tok in _REDIR_OPS:
+        if cmd in _MUTATING_CMDS or tok in _REDIR_OPS or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok)):
             return True
     if isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
         for tok in args:
             if isinstance(tok, str) and (
                 tok.replace("\\", "/").rsplit("/", 1)[-1].lower() in _MUTATING_CMDS
                 or tok in _REDIR_OPS
+                or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok))
             ):
                 return True
     return False
@@ -1003,30 +1047,53 @@ class LocalWorktreeApp(StdioApp):
         ld = _norm_lower(Path(state_dir) / "local-leases")
         proj_root = str(ctx_map.get("project_root") or self._configured_root or "").strip()
         rd = _norm_lower(proj_root) if proj_root else ""
-        wt_base = self._worktrees_dir or (Path(state_dir) / "worktrees")
-        wd = _norm_lower(wt_base)
+        cwd_raw = str(ctx_map.get("cwd") or "").strip()
+
+        def _norm_wt_cand(raw_cand: Any) -> str:
+            if not raw_cand:
+                return ""
+            if isinstance(raw_cand, Path):
+                p = raw_cand
+            elif isinstance(raw_cand, str) and raw_cand.strip():
+                p = Path(raw_cand.strip()).expanduser()
+            else:
+                return _norm_lower(raw_cand)
+            if not p.is_absolute() and not str(raw_cand).strip().startswith("/") and proj_root:
+                p = Path(proj_root) / p
+            return posixpath.normpath(str(p).replace("\\", "/")).rstrip("/").lower()
+
+        wt_roots: list[str] = []
+        for cand in (ctx_map.get("worktrees_dir"), self._worktrees_dir, Path(state_dir) / "worktrees"):
+            norm_c = _norm_wt_cand(cand)
+            if norm_c and norm_c not in wt_roots:
+                wt_roots.append(norm_c)
+
+        def _in_wt(path_lower: str) -> bool:
+            return any(path_lower == w or path_lower.startswith(w + "/") for w in wt_roots)
+
+        def _deny(reason: str) -> dict[str, Any]:
+            return {
+                "decision": {
+                    "action": "deny",
+                    "reason": reason,
+                    "rewritten_command": None,
+                    "rewritten_args": None,
+                }
+            }
 
         mut = _is_mutating_call(tool_name, tokens, args)
-        for raw in _extract_guard_paths(tokens, args):
-            lo = raw.replace("\\", "/").lower()
-            if (ld and ld in lo) or "/local-leases/" in lo:
-                return {
-                    "decision": {
-                        "action": "deny",
-                        "reason": "protected: local-leases",
-                        "rewritten_command": None,
-                        "rewritten_args": None,
-                    }
-                }
-            if mut and rd and (lo == rd or lo.startswith(rd + "/")) and not lo.startswith(wd + "/"):
-                return {
-                    "decision": {
-                        "action": "deny",
-                        "reason": "read-only project checkout",
-                        "rewritten_command": None,
-                        "rewritten_args": None,
-                    }
-                }
+        is_coord = bool(ctx_map.get("is_coordinator"))
+        paths = _extract_guard_paths(tokens, args)
+        for raw in paths:
+            lo = _resolve_guard_path(raw, cwd_raw)
+            if (ld and (lo == ld or lo.startswith(ld + "/") or ld in lo)) or "/local-leases/" in lo:
+                return _deny("protected: local-leases")
+            if mut and rd and (lo == rd or lo.startswith(rd + "/")) and not _in_wt(lo):
+                return _deny("read-only project checkout")
+            if is_coord and mut and _in_wt(lo):
+                return _deny("coordinator barrier")
+        if is_coord and mut and not paths and cwd_raw and _in_wt(_norm_lower(cwd_raw)):
+            return _deny("coordinator barrier")
         return {"decision": None}
 
 

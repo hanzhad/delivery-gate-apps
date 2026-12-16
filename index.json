@@ -79,7 +79,7 @@
         "auto-review daemon registered for the target repository (local, WSL, or SSH)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "464e5e99a4beb7b56da56a9fe0e6613abf12155484ddfe5c8d3e654ca41013ba",
+      "manifest_sha256": "8c597f4395430e0f510e53c821c4741e32262182474b1ac40a5dafe52c5ff3e8",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/auto-review-0.1.3-windows-amd64.zip",
@@ -241,7 +241,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "6a8420c4029818169789136627156d8e3048e7727d6f0576cd2919d99ca02c6a",
+      "manifest_sha256": "a0c45341b8bc264f875a9bfd6d7a4d455cdcbab8c3b4265993cdc91dac3b4ca6",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/github-0.1.3-windows-amd64.zip",
@@ -279,7 +279,7 @@
       "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "446eb6fff84fa7754140ae7ddd49a4d03c40c259e29f97934f20232163270337",
+      "manifest_sha256": "68651e7eccd26cc5a43575468cea84aafc451ce0d1e925b411a5e388c21f2ef2",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/human-approval-0.1.3-windows-amd64.zip",
@@ -360,7 +360,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "7ca8a1598bf35764a9b594d9e98166739f212b96dad1aa34514e549ec2ac2b5b",
+      "manifest_sha256": "52f03f1fa049be23f32bd628df7a0204e0c22439097e4968c89e8b6d8511c95b",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/local-worktree-0.1.3-windows-amd64.zip",

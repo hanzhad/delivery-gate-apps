@@ -44,6 +44,8 @@ class StdioApp:
     version: str = "0.1.0"
     provides: tuple[str, ...] = ()
     protected_path_globs: tuple[str, ...] = ()
+    run_last: bool = False
+    counts_toward_breaker: bool = False
 
     def __init__(self) -> None:
         self.app_alias: str = self.name
@@ -115,13 +117,18 @@ class StdioApp:
 
     def handle_initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         self.on_initialize(params)
-        return {
+        out: dict[str, Any] = {
             "name": self.name,
             "version": self.version,
             "provides": list(self.provides),
             "protected_path_globs": list(self.protected_path_globs),
             "actions": self.actions_metadata(),
         }
+        if getattr(self, "run_last", False):
+            out["run_last"] = True
+        if getattr(self, "counts_toward_breaker", False):
+            out["counts_toward_breaker"] = True
+        return out
 
     def handle_shutdown(self, _params: dict[str, Any]) -> dict[str, Any]:
         return {"stopped": True}

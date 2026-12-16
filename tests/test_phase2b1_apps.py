@@ -320,7 +320,17 @@ class PresetAndStdioRoundtripTests(unittest.TestCase):
                 {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
             ],
         )
+        self.assertTrue(ha_resps[0]["result"].get("run_last"))
         self.assertEqual(ha_resps[1]["result"]["human_approval"]["enabled"], True)
+
+        ar_resps = _rpc(
+            REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
+            [
+                {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "auto-review"}},
+                {"api_version": 1, "id": 2, "method": "shutdown", "params": {}},
+            ],
+        )
+        self.assertTrue(ar_resps[0]["result"].get("counts_toward_breaker"))
 
 
 if __name__ == "__main__":

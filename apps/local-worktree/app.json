@@ -42,7 +42,7 @@
     }
   },
   "agent": {
-    "when_to_use": "Use local-worktree when tasks run on the local host without dev-slots containers.",
+    "when_to_use": "Use local-worktree to isolate task edits in local git worktrees.",
     "prerequisites": [
       "git >= 2.25"
     ],
