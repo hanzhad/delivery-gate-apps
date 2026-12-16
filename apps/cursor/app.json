@@ -1,0 +1,62 @@
+{
+  "schema": 1,
+  "name": "cursor",
+  "version": "0.2.2",
+  "api_version": 1,
+  "kind": "harness",
+  "provides": [
+    "harness"
+  ],
+  "summary": "Install Cursor hooks, MCP server definitions, and per-project .mdc rule projections for delivery-gate.",
+  "tags": [
+    "cursor",
+    "harness",
+    "hooks",
+    "mcp",
+    "rules"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "protected_paths": [
+      ".cursor/rules/dg-*.mdc"
+    ]
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/cursor-0.2.2-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "cursor.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/cursor-0.2.2-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "cursor"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/cursor-0.2.2-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "cursor"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use cursor when integrating delivery-gate hooks, MCP tools, and .mdc rules into Cursor.",
+    "prerequisites": [
+      "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "target_dir": {
+          "type": "string",
+          "description": "Optional Cursor configuration directory override."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3
+    }
+  }
+}
