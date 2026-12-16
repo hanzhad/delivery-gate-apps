@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "check-run",
+  "version": "0.1.0",
+  "api_version": 1,
+  "provides": [
+    "reviewer"
+  ],
+  "summary": "Evaluate pull request check-run conclusions and optional lint check filters.",
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "check-run.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "check-run"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "check-run"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use check-run to require clean pull request check runs before merging.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "lint_check": { "type": "string" },
+        "names": { "type": "array", "items": { "type": "string" } },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "config_example": {
+      "version": 2,
+      "gates": {
+        "reviewers": [
+          { "kind": "check-run", "lint_check": "lint" }
+        ]
+      }
+    }
+  }
+}

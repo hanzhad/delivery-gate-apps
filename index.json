@@ -71,6 +71,35 @@
         }
       }
     },
+    "check-run": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "reviewer"
+      ],
+      "aliases": [],
+      "summary": "Evaluate pull request check-run conclusions and optional lint check filters.",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
+      "manifest_sha256": "e14eeaa845e7865b4f22f4041bf4c054070b193feddc337fb9a026a95d3b2fc7",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "check-run.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "check-run"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "check-run"
+        }
+      }
+    },
     "dev-slots": {
       "version": "0.1.1",
       "api_version": 1,
@@ -100,6 +129,36 @@
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.1/dev-slots-0.1.1-darwin-arm64.tar.gz",
           "sha256": "f376ef4961eff0c3d8f277533d0047102d88fbb53b827ac3dd058656d97d22a6",
           "entrypoint": "dev-slots"
+        }
+      }
+    },
+    "executors": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "reviewer",
+        "hooks"
+      ],
+      "aliases": [],
+      "summary": "Require a non-empty EXECUTORS block in non-docs pull request bodies.",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/executors/app.json",
+      "manifest_sha256": "871c8b964cfed14d29507377a4f3f4c089f7213108fb2e0fdc17ad64cea10e2b",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "executors.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "executors"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "executors"
         }
       }
     },
@@ -135,6 +194,35 @@
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.1/github-0.1.1-darwin-arm64.tar.gz",
           "sha256": "167d1950c082863bb74020783391bcb215a49e2317d3c6c55f4ed356280fa919",
           "entrypoint": "github"
+        }
+      }
+    },
+    "human-approval": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "provides": [
+        "reviewer"
+      ],
+      "aliases": [],
+      "summary": "Require non-bot human pull request approvals on the current head commit.",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
+      "manifest_sha256": "7cb99c444b87403a573648a8bbde3f27f91542133c0ea72abc86c96bc05e9d1c",
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/human-approval-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "human-approval.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/human-approval-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "human-approval"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/human-approval-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "human-approval"
         }
       }
     },
@@ -281,6 +369,13 @@
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
       "sha256": "00718fe8d0d8e5f616efafa455f76dffd21b8ec46574b2877bb6538f7b38b701"
+    },
+    "github-reviewers": {
+      "version": 2,
+      "summary": "Require passing check runs and human approval on GitHub pull requests.",
+      "requires_apps": [],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-reviewers/preset.json",
+      "sha256": "95cd53b11b7626d007a0bd3594a5dd7bc27608629b34561c0fbd5529c1dc2a32"
     },
     "local-worktree-github": {
       "version": 2,
