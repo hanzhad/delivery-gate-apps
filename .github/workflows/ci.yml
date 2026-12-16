@@ -33,6 +33,9 @@ jobs:
       - name: Scan git history for forbidden content
         run: python scripts/scan.py --history --own-repo hanzhad/delivery-gate-apps
 
+      - name: Verify compiled index.json is up to date
+        run: python scripts/build_index.py --check
+
       - name: Compile Python sources
         run: python -m compileall -q apps shared scripts tests
 
