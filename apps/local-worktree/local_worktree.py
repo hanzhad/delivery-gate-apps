@@ -39,7 +39,8 @@ _MUTATING_GIT = frozenset(
     "add commit apply checkout switch restore reset clean rebase merge cherry-pick revert rm mv push".split()
 )
 _REDIR_OPS = frozenset((">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>"))
-_REDIR_PREFIX_RE = re.compile(r"^(?:[12]?>>?|&>)\S")
+_REDIR_PREFIX_RE = re.compile(r"^(?:[12]?(?:>>|>\|)|&>>?|[12]?>)(\S.*)$")
+_FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
 _PATH_ARG_KEYS = (
     "TargetFile",
     "target_file",
@@ -481,11 +482,19 @@ def _lease_dict(
     }
 
 
+def _extract_token_path(tok: str) -> str | None:
+    if not tok or tok.startswith("-") or tok in _REDIR_OPS or _FD_DUP_RE.match(tok):
+        return None
+    if m := _REDIR_PREFIX_RE.match(tok):
+        return m.group(1)
+    return tok
+
+
 def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
     paths: list[str] = []
     for tok in tokens[1:]:
-        if isinstance(tok, str) and tok and not tok.startswith("-"):
-            paths.append(tok)
+        if isinstance(tok, str) and (extracted := _extract_token_path(tok)):
+            paths.append(extracted)
     if isinstance(args, Mapping):
         for key in _PATH_ARG_KEYS:
             val = args.get(key)
@@ -498,8 +507,8 @@ def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
                     paths.append(item)
     elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
         for item in args:
-            if isinstance(item, str) and item.strip() and not item.startswith("-"):
-                paths.append(item)
+            if isinstance(item, str) and (extracted := _extract_token_path(item.strip())):
+                paths.append(extracted)
     return paths
 
 
@@ -540,14 +549,14 @@ def _is_mutating_call(tool_name: str, tokens: Sequence[str], args: Any) -> bool:
             return True
     for tok in toks:
         cmd = tok.replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if cmd in _MUTATING_CMDS or tok in _REDIR_OPS or _REDIR_PREFIX_RE.match(tok):
+        if cmd in _MUTATING_CMDS or tok in _REDIR_OPS or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok)):
             return True
     if isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
         for tok in args:
             if isinstance(tok, str) and (
                 tok.replace("\\", "/").rsplit("/", 1)[-1].lower() in _MUTATING_CMDS
                 or tok in _REDIR_OPS
-                or _REDIR_PREFIX_RE.match(tok)
+                or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok))
             ):
                 return True
     return False
@@ -1040,12 +1049,24 @@ class LocalWorktreeApp(StdioApp):
         rd = _norm_lower(proj_root) if proj_root else ""
         cwd_raw = str(ctx_map.get("cwd") or "").strip()
 
+        def _norm_wt_cand(raw_cand: Any) -> str:
+            if not raw_cand:
+                return ""
+            if isinstance(raw_cand, Path):
+                p = raw_cand
+            elif isinstance(raw_cand, str) and raw_cand.strip():
+                p = Path(raw_cand.strip()).expanduser()
+            else:
+                return _norm_lower(raw_cand)
+            if not p.is_absolute() and not str(raw_cand).strip().startswith("/") and proj_root:
+                p = Path(proj_root) / p
+            return posixpath.normpath(str(p).replace("\\", "/")).rstrip("/").lower()
+
         wt_roots: list[str] = []
         for cand in (ctx_map.get("worktrees_dir"), self._worktrees_dir, Path(state_dir) / "worktrees"):
-            if cand:
-                norm_c = _norm_lower(cand)
-                if norm_c and norm_c not in wt_roots:
-                    wt_roots.append(norm_c)
+            norm_c = _norm_wt_cand(cand)
+            if norm_c and norm_c not in wt_roots:
+                wt_roots.append(norm_c)
 
         def _in_wt(path_lower: str) -> bool:
             return any(path_lower == w or path_lower.startswith(w + "/") for w in wt_roots)

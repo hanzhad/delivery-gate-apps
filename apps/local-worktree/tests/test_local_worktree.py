@@ -333,6 +333,106 @@ class LocalWorktreeAppTests(unittest.TestCase):
             )
             self.assertIsNone(read_ok["decision"])
 
+    def test_guard_eval_relative_context_worktrees_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            wt_target = str(repo / ".wt" / "acme__demo" / "wt-1" / "app.py")
+
+            worker_ok = self._call(
+                app,
+                "guard.eval",
+                {
+                    "tool_name": "write_file",
+                    "tokens": [],
+                    "args": {"TargetFile": wt_target},
+                    "context": {
+                        "project_root": str(repo),
+                        "worktrees_dir": ".wt",
+                        "is_coordinator": False,
+                    },
+                },
+            )
+            self.assertIsNone(worker_ok["decision"])
+
+            for ctx_root in (str(repo), ""):
+                coord_deny = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "tokens": [],
+                        "args": {"TargetFile": wt_target},
+                        "context": {
+                            "project_root": ctx_root,
+                            "worktrees_dir": ".wt",
+                            "is_coordinator": True,
+                        },
+                    },
+                )
+                self.assertEqual(coord_deny["decision"]["action"], "deny")
+                self.assertEqual(coord_deny["decision"]["reason"], "coordinator barrier")
+
+    def test_guard_eval_attached_redirection_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {"worktrees_dir": ".wt"},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            for op in (">", ">>", "2>>", "&>"):
+                res = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "run_command",
+                        "tokens": ["echo", "x", f"{op}{repo / 'hello.txt'}"],
+                        "args": None,
+                        "context": {
+                            "project_root": str(repo),
+                            "state_dir": str(state_dir),
+                            "cwd": str(repo / ".wt" / "wt-1"),
+                            "is_coordinator": False,
+                        },
+                    },
+                )
+                self.assertEqual(res["decision"]["action"], "deny", op)
+
     def test_no_handbook_references(self) -> None:
         src = (_APP_DIR / "local_worktree.py").read_text(encoding="utf-8")
         self.assertNotIn("." + "handbook", src)
