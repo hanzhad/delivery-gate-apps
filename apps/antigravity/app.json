@@ -17,6 +17,74 @@
     "guard"
   ],
   "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "protected_paths": [
+      ".handbook/**",
+      ".gemini/config/**"
+    ],
+    "mutating_tools": [
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit"
+    ],
+    "coordinator_blocked_tools": [
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content"
+    ],
+    "payload_mapping": {
+      "session_id_keys": [
+        "session_id",
+        "conversationId",
+        "sessionId"
+      ],
+      "root_session_id_keys": [
+        "root_session_id"
+      ],
+      "tool_call": {
+        "keys": [
+          "toolCall"
+        ],
+        "name_keys": [
+          "name"
+        ],
+        "args_keys": [
+          "args"
+        ]
+      },
+      "mcp_wrapper": {
+        "tool": "call_mcp_tool",
+        "name_keys": [
+          "ToolName",
+          "tool_name",
+          "name"
+        ],
+        "args_keys": [
+          "Arguments",
+          "arguments"
+        ]
+      }
+    },
+    "response_mapping": {
+      "check": {
+        "ask": "force_ask"
+      },
+      "stop": {
+        "deny": "continue",
+        "allow": "allow"
+      }
+    }
+  },
   "harness": {
     "bundle_dir": "bundle"
   },

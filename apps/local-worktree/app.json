@@ -17,6 +17,13 @@
     "guard"
   ],
   "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "protected_paths": [
+      ".delivery-gate/**"
+    ]
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/local-worktree-0.1.3-windows-amd64.zip",

@@ -513,7 +513,8 @@ class GitHubApp(StdioApp):
         base_oid = str(params["base_oid"])
         head_oid = str(params["head_oid"])
         data = gh_api(self._runner, f"repos/{repo}/compare/{base_oid}...{head_oid}") or {}
-        return {"changed_files": [_changed_file(f) for f in (data.get("files") or ())]}
+        files = [_changed_file(f) for f in (data.get("files") or ())]
+        return {"files": files, "changed_files": files}
 
     def ensure_remote_branch(self, params: dict[str, Any]) -> dict[str, Any]:
         repo = str(params.get("repo") or self._default_repo)

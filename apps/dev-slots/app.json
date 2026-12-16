@@ -17,6 +17,48 @@
     "guard"
   ],
   "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [
+    "AGENT_DEVCONTAINERS_",
+    "DEVCONTAINER_ORCHESTRATOR_"
+  ],
+  "guard": {
+    "mcp_tool_suffixes": [
+      "slot_acquire",
+      "slot_release",
+      "slot_status",
+      "slot_resume",
+      "slot_write",
+      "slot_edit",
+      "slot_exec",
+      "slot_read",
+      "slot_grep",
+      "slot_glob",
+      "slot_diff",
+      "slot_park",
+      "slot_put",
+      "acquire",
+      "release",
+      "resume",
+      "park"
+    ],
+    "mutating_tools": [
+      "slot_write",
+      "slot_edit",
+      "slot_put"
+    ],
+    "coordinator_blocked_tools": [
+      "slot_write",
+      "slot_edit",
+      "slot_put"
+    ],
+    "exec_tools": [
+      "slot_exec"
+    ],
+    "sensitive_keys": [
+      "lease_token"
+    ]
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/dev-slots-0.1.3-windows-amd64.zip",

@@ -7,6 +7,15 @@
     "dev-slots-github",
     "github-autoreview"
   ],
+  "default_apps": [
+    "local-worktree",
+    "dev-slots",
+    "github",
+    "self-review",
+    "auto-review",
+    "antigravity"
+  ],
+  "default_harness": "antigravity",
   "apps": {
     "antigravity": {
       "version": "0.1.3",
@@ -30,7 +39,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "056ea388b230717179e2ed44514e1da7ebd50304fc6cbe956c2a35ff1b8827f5",
+      "manifest_sha256": "2ddc6b36708c9be518b3445b1f097fb26038f990dec6696b959a81abbe0d3eef",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/antigravity-0.1.3-windows-amd64.zip",
@@ -70,7 +79,7 @@
         "auto-review daemon registered for the target repository (local, WSL, or SSH)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "dbda76dd9f3e8cfb4b7fc4e9b7426aa85062ea4680ac79de104a11a43235df00",
+      "manifest_sha256": "464e5e99a4beb7b56da56a9fe0e6613abf12155484ddfe5c8d3e654ca41013ba",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/auto-review-0.1.3-windows-amd64.zip",
@@ -149,7 +158,7 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/dev-slots/app.json",
-      "manifest_sha256": "9ce44e9e332a644a49b66141d982c92904ae4e50b279d04cd66577dbd30dfcc0",
+      "manifest_sha256": "a9ec6be2b1c86003a78f047ff89b7fd954942b2caf2b962df987c3185ec2e24f",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/dev-slots-0.1.3-windows-amd64.zip",
@@ -232,7 +241,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "f109e8975f41ff5e1f670b36917a38a72c5f6ebc1a9af022af9971c0053123b3",
+      "manifest_sha256": "6a8420c4029818169789136627156d8e3048e7727d6f0576cd2919d99ca02c6a",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/github-0.1.3-windows-amd64.zip",
@@ -310,7 +319,7 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "f5a9f5482d800e7ff0ec7ec7bbd2f26fc85cf9d01021d3a55c1a121df4b4753b",
+      "manifest_sha256": "fca68d7cc4cf80f23d7c255ee8608a4eac511f1d5fc7589dec02b8b42303fe65",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/linear-0.1.3-windows-amd64.zip",
@@ -351,7 +360,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "2d943f27e8fbc0f629767cbf5f973c6c8ffbdc269c5c9de859c3788c33bae147",
+      "manifest_sha256": "7ca8a1598bf35764a9b594d9e98166739f212b96dad1aa34514e549ec2ac2b5b",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/local-worktree-0.1.3-windows-amd64.zip",
@@ -391,7 +400,7 @@
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "db87077f6c6ccedca54de2d8d9608a42f6d389eb7511f74958f4fcf592c067f4",
+      "manifest_sha256": "8fca0f0f31cc6fe3a0d56fb939e52748791fac3e7e45c0d4a805fe6c1860da96",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/self-review-0.1.3-windows-amd64.zip",
@@ -429,7 +438,7 @@
       "readme": "apps/starter/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "daaefd0c35162a6db02428036d66cac3661e3684523bd0e4099f6bdbc8af32a4",
+      "manifest_sha256": "77a7fee15d2185af1dd19d850f500ea414aab98451cead2fb688a2ba7a73352f",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/starter-0.1.3-windows-amd64.zip",
