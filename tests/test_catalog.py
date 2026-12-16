@@ -35,7 +35,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "github": REPO_ROOT / "apps" / "github" / "github_app.py",
     "linear": REPO_ROOT / "apps" / "linear" / "linear_app.py",
     "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
-    "dev-slots": REPO_ROOT / "apps" / "dev-slots" / "dev_slots.py",
+    "agent-devcontainers-orchestrator": REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "agent_devcontainers_orchestrator.py",
     "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
     "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
@@ -219,7 +219,7 @@ class CatalogValidationTests(unittest.TestCase):
                         "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
                     },
                 ),
-                "dev-slots": ("workspace.resolve_project_root", {"raw_path": "/projects/demo"}),
+                "agent-devcontainers-orchestrator": ("workspace.resolve_project_root", {"raw_path": "/projects/demo"}),
                 "auto-review": (
                     "reviewer.format_rollup_bypass_marker",
                     {"head_sha": "a" * 40, "slice_count": 2},

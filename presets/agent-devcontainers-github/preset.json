@@ -1,14 +1,14 @@
 {
   "version": 2,
   "tags": [
-    "dev-slots",
+    "agent-devcontainers-orchestrator",
     "github",
     "workspace",
     "forge",
     "devcontainer"
   ],
   "workspace": {
-    "kind": "dev-slots"
+    "kind": "agent-devcontainers-orchestrator"
   },
   "forge": {
     "kind": "github",

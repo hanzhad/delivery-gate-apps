@@ -1,11 +1,11 @@
-# dev-slots
+# agent-devcontainers-orchestrator
 
-`dev-slots` implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` Operator JSON API.
+`agent-devcontainers-orchestrator` implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` Operator JSON API.
 
 ## Provides
 
 - `workspace`: `workspace.resolve_project_root`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
-- `guard`: `guard.eval` (protects orchestrator state and lease tokens, and enforces session binding on `devcontainer-orchestrator` commands).
+- `guard`: `guard.eval` (protects orchestrator state and lease tokens, enforces session binding on `devcontainer-orchestrator` commands and MCP tools, and enforces the coordinator barrier).
 
 ## Prerequisites
 
@@ -29,7 +29,7 @@
 {
   "version": 2,
   "workspace": {
-    "kind": "dev-slots",
+    "kind": "agent-devcontainers-orchestrator",
     "transport": "docker",
     "engine_container": "devcontainer-orchestrator"
   }
@@ -41,7 +41,7 @@
 1. Start the stdio loop from the repository root.
 
 ```sh
-python3 apps/dev-slots/dev_slots.py --stdio
+python3 apps/agent-devcontainers-orchestrator/agent_devcontainers_orchestrator.py --stdio
 ```
 
 2. Send `initialize`, `workspace.*`, `guard.eval`, and `shutdown` NDJSON frames on `stdin`.

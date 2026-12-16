@@ -1,19 +1,19 @@
-# dev-slots-github
+# agent-devcontainers-github
 
-Configure dev-slots workspaces with GitHub forge and docs-only path relaxation.
+Configure agent-devcontainers-orchestrator workspaces with GitHub forge and docs-only path relaxation.
 
 ## When to Use
 
-Use this preset when repositories run inside `dev-slots` container slots and merge pull requests on GitHub.
+Use this preset when repositories run inside `agent-devcontainers-orchestrator` container slots and merge pull requests on GitHub.
 
 ## Required Apps
 
-- `dev-slots`
+- `agent-devcontainers-orchestrator`
 - `github`
 
 ## What It Configures
 
-- Sets `workspace.kind` to `dev-slots`.
+- Sets `workspace.kind` to `agent-devcontainers-orchestrator`.
 - Sets `forge.kind` to `github` with `default_branch` set to `main` and `approve_on_merge` enabled.
 - Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that relaxes code gates.
 
@@ -26,7 +26,7 @@ Add this preset to `.delivery-gate/config.json`:
   "version": 2,
   "kind": "repo",
   "presets": [
-    { "app": "official", "name": "dev-slots-github" }
+    { "app": "official", "name": "agent-devcontainers-github" }
   ],
   "forge": {
     "repo": "acme/demo"

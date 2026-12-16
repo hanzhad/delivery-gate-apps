@@ -26,7 +26,7 @@ Add this preset to `.delivery-gate/config.json`:
   "version": 2,
   "kind": "repo",
   "presets": [
-    { "app": "official", "name": "dev-slots-github" },
+    { "app": "official", "name": "agent-devcontainers-github" },
     { "app": "official", "name": "tdd-executors" }
   ],
   "forge": {

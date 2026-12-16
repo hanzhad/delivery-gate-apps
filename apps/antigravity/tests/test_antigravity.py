@@ -481,8 +481,8 @@ class AntigravityTests(unittest.TestCase):
 
     def test_zero_foreign_domain_tokens_in_antigravity(self) -> None:
         forbidden = (
-            "dev-slots",
-            "dev_slots",
+            "agent-devcontainers-orchestrator",
+            "agent_devcontainers_orchestrator",
             "local-worktree",
             "local_worktree",
             "devcontainer-orchestrator",

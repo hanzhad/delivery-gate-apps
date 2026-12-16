@@ -16,13 +16,13 @@ for _p in (
     str(REPO_ROOT / "scripts"),
     str(REPO_ROOT / "apps" / "github"),
     str(REPO_ROOT / "apps" / "local-worktree"),
-    str(REPO_ROOT / "apps" / "dev-slots"),
+    str(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator"),
 ):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
 import build_index  # noqa: E402
-from dev_slots import DevSlotsApp  # noqa: E402
+from agent_devcontainers_orchestrator import AgentDevcontainersOrchestratorApp  # noqa: E402
 from github_app import ExecResult as GhExecResult, GitHubApp  # noqa: E402
 from local_worktree import LocalWorktreeApp  # noqa: E402
 
@@ -54,7 +54,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
             "linear": (["LINEAR_API_KEY"], ["LINEAR_"]),
             "auto-review": ([], ["AUTO_REVIEW_"]),
             "local-worktree": ([], []),
-            "dev-slots": ([], ["AGENT_DEVCONTAINERS_", "DEVCONTAINER_ORCHESTRATOR_"]),
+            "agent-devcontainers-orchestrator": ([], ["AGENT_DEVCONTAINERS_", "DEVCONTAINER_ORCHESTRATOR_"]),
             "antigravity": ([], []),
             "self-review": ([], []),
             "starter": ([], []),
@@ -76,7 +76,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
         self.assertEqual(lw["guard"], {"protected_paths": [".delivery-gate/**"]})
 
-        ds = json.loads((REPO_ROOT / "apps" / "dev-slots" / "app.json").read_text(encoding="utf-8"))
+        ds = json.loads((REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json").read_text(encoding="utf-8"))
         self.assertIn("slot_exec", ds["guard"]["exec_tools"])
         self.assertEqual(ds["guard"]["sensitive_keys"], ["lease_token"])
         self.assertEqual(ds["guard"]["mutating_tools"], ["slot_write", "slot_edit", "slot_put"])
@@ -104,7 +104,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         idx = json.loads(idx_path.read_text(encoding="utf-8"))
         self.assertEqual(
             idx["default_apps"],
-            ["local-worktree", "dev-slots", "github", "self-review", "auto-review", "antigravity"],
+            ["local-worktree", "agent-devcontainers-orchestrator", "github", "self-review", "auto-review", "antigravity"],
         )
         self.assertEqual(idx["default_harness"], "antigravity")
         ok, msg = build_index.check_index(REPO_ROOT)
@@ -311,7 +311,7 @@ class LocalWorktreeVcsTests(unittest.TestCase):
             self.assertEqual(by_path['a"b.txt']["status"], "added")
 
 
-class DevSlotsVcsTests(unittest.TestCase):
+class AgentDevcontainersOrchestratorVcsTests(unittest.TestCase):
     def test_vcs_methods_run_via_exec_cmd(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state_dir = Path(tmp) / "state"
@@ -352,8 +352,8 @@ class DevSlotsVcsTests(unittest.TestCase):
                     return subprocess.CompletedProcess(cmd, 0, json.dumps({"exit_code": 0, "stdout": "", "stderr": ""}), "")
                 return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True}), "")
 
-            app = DevSlotsApp(runner=fake_runner)
-            _rpc(app, "initialize", {"app": "dev-slots", "config": {"options": {"transport": "docker"}}, "env": {"state_dir": str(state_dir)}})
+            app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+            _rpc(app, "initialize", {"app": "agent-devcontainers-orchestrator", "config": {"options": {"transport": "docker"}}, "env": {"state_dir": str(state_dir)}})
             _rpc(app, "workspace.acquire", {"project_root": "/projects/demo", "holder": "h", "session_id": "s"})
 
             logs = _rpc(app, "workspace.commit_log", {"project_root": "/projects/demo", "workspace_id": "slot-9", "base_ref": "origin/main"})
@@ -424,8 +424,8 @@ class DevSlotsVcsTests(unittest.TestCase):
                     )
                 return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True}), "")
 
-            app = DevSlotsApp(runner=fake_runner)
-            _rpc(app, "initialize", {"app": "dev-slots", "config": {"options": {"transport": "docker"}}, "env": {"state_dir": str(state_dir)}})
+            app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+            _rpc(app, "initialize", {"app": "agent-devcontainers-orchestrator", "config": {"options": {"transport": "docker"}}, "env": {"state_dir": str(state_dir)}})
             _rpc(app, "workspace.acquire", {"project_root": "/projects/demo", "holder": "h", "session_id": "s"})
             cmp_res = _rpc(
                 app,
