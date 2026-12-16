@@ -3,10 +3,18 @@
   "name": "auto-review",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "reviewer",
   "provides": [
     "reviewer"
   ],
   "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
+  "tags": [
+    "auto-review",
+    "reviewer",
+    "automated-review",
+    "pr",
+    "gate"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

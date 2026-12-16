@@ -1,5 +1,12 @@
 {
   "version": 2,
+  "tags": [
+    "strict",
+    "ci",
+    "lint",
+    "tasks",
+    "gates"
+  ],
   "gates": {
     "ci_required": true,
     "linter_required": true,

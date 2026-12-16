@@ -1,5 +1,12 @@
 {
   "version": 2,
+  "tags": [
+    "dev-slots",
+    "github",
+    "workspace",
+    "forge",
+    "devcontainer"
+  ],
   "workspace": {
     "kind": "dev-slots"
   },

@@ -3,10 +3,18 @@
   "name": "linear",
   "version": "0.1.2",
   "api_version": 1,
+  "kind": "tracker",
   "provides": [
     "tracker"
   ],
   "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
+  "tags": [
+    "linear",
+    "tracker",
+    "issues",
+    "graphql",
+    "tickets"
+  ],
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {

@@ -3,10 +3,18 @@
   "name": "human-approval",
   "version": "0.1.0",
   "api_version": 1,
+  "kind": "reviewer",
   "provides": [
     "reviewer"
   ],
   "summary": "Require non-bot human pull request approvals on the current head commit.",
+  "tags": [
+    "human-approval",
+    "reviewer",
+    "approvals",
+    "pr",
+    "gate"
+  ],
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
@@ -33,10 +41,27 @@
     "options_schema": {
       "type": "object",
       "properties": {
-        "min_approvals": { "type": "integer", "minimum": 1, "default": 1 },
-        "ignore_bots": { "type": "boolean", "default": true },
-        "exclude_logins": { "type": "array", "items": { "type": "string" } },
-        "exclude_body_markers": { "type": "array", "items": { "type": "string" } }
+        "min_approvals": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "ignore_bots": {
+          "type": "boolean",
+          "default": true
+        },
+        "exclude_logins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "exclude_body_markers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       },
       "additionalProperties": true
     },
@@ -44,7 +69,14 @@
       "version": 2,
       "gates": {
         "reviewers": [
-          { "kind": "human-approval", "min_approvals": 1, "ignore_bots": true, "exclude_body_markers": ["<!-- auto-review:"] }
+          {
+            "kind": "human-approval",
+            "min_approvals": 1,
+            "ignore_bots": true,
+            "exclude_body_markers": [
+              "<!-- auto-review:"
+            ]
+          }
         ]
       }
     }

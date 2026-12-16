@@ -11,17 +11,26 @@
     "antigravity": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "harness",
       "provides": [
         "harness",
         "guard"
       ],
       "aliases": [],
       "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+      "tags": [
+        "antigravity",
+        "harness",
+        "plugin",
+        "mcp",
+        "guard"
+      ],
+      "readme": "apps/antigravity/README.md",
       "prerequisites": [
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "11263fcb63cc4ed8f1c65f58ec7bf166a8ff8bf7fa66f13c70f3799c6df8394f",
+      "manifest_sha256": "1fef5a52c9499beef984ec7e8bc789ffcccb1b22770a3dbe2ffe611eacf30707",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/antigravity-0.1.2-windows-amd64.zip",
@@ -43,16 +52,25 @@
     "auto-review": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "reviewer",
       "provides": [
         "reviewer"
       ],
       "aliases": [],
       "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
+      "tags": [
+        "auto-review",
+        "reviewer",
+        "automated-review",
+        "pr",
+        "gate"
+      ],
+      "readme": "apps/auto-review/README.md",
       "prerequisites": [
         "auto-review daemon registered for the target repository (local, WSL, or SSH)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "7e46436369be66eff3e9053c0a566d2d128ac38618e1cc8b1359a5c766f0e725",
+      "manifest_sha256": "dcc2e59f86de5e5cda0b029785d43e6923bf5c192e8ee8cd75ef692f19562ce9",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/auto-review-0.1.2-windows-amd64.zip",
@@ -74,14 +92,23 @@
     "check-run": {
       "version": "0.1.0",
       "api_version": 1,
+      "kind": "reviewer",
       "provides": [
         "reviewer"
       ],
       "aliases": [],
       "summary": "Evaluate pull request check-run conclusions and optional lint check filters.",
+      "tags": [
+        "check-run",
+        "reviewer",
+        "ci",
+        "checks",
+        "lint"
+      ],
+      "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "e14eeaa845e7865b4f22f4041bf4c054070b193feddc337fb9a026a95d3b2fc7",
+      "manifest_sha256": "464d37a9a706ba3e3d194dcbba7959ad1ffbc5c091bea0dedf3af92f29d7468f",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/check-run-0.1.0-windows-amd64.zip",
@@ -103,17 +130,26 @@
     "dev-slots": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "workspace",
       "provides": [
         "workspace",
         "guard"
       ],
       "aliases": [],
       "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
+      "tags": [
+        "dev-slots",
+        "workspace",
+        "devcontainer",
+        "isolation",
+        "guard"
+      ],
+      "readme": "apps/dev-slots/README.md",
       "prerequisites": [
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/dev-slots/app.json",
-      "manifest_sha256": "172ad491251afaa67d74e7db274694a00ae0f8fdce6cd7b50ff1593e10d174b0",
+      "manifest_sha256": "19e7473c40e8d459f43c1317b79fb65cb8504463c478c5d6c207f917dd64d79a",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/dev-slots-0.1.2-windows-amd64.zip",
@@ -135,15 +171,24 @@
     "executors": {
       "version": "0.1.0",
       "api_version": 1,
+      "kind": "reviewer",
       "provides": [
         "reviewer",
         "hooks"
       ],
       "aliases": [],
       "summary": "Require a non-empty EXECUTORS block in non-docs pull request bodies.",
+      "tags": [
+        "executors",
+        "reviewer",
+        "hooks",
+        "pr-body",
+        "gate"
+      ],
+      "readme": "apps/executors/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/executors/app.json",
-      "manifest_sha256": "871c8b964cfed14d29507377a4f3f4c089f7213108fb2e0fdc17ad64cea10e2b",
+      "manifest_sha256": "95a0d66bbe51bd010d5ca39e689a89470e9bb7526b42769fe8b0681d262b2818",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/executors-0.1.0-windows-amd64.zip",
@@ -165,6 +210,7 @@
     "github": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "forge",
       "provides": [
         "forge",
         "tracker",
@@ -174,11 +220,19 @@
         "github-issues"
       ],
       "summary": "Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and gh CLI guard rules.",
+      "tags": [
+        "github",
+        "pr",
+        "forge",
+        "issues",
+        "merge"
+      ],
+      "readme": "apps/github/README.md",
       "prerequisites": [
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "6a0e5a29d50907036c90028ba8ded80977079e6da1fff0bef4a57a0c8b074212",
+      "manifest_sha256": "392b95df652676ede7e47045dde2e528db1ad342dea9b1912f4bd9bf788bc349",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/github-0.1.2-windows-amd64.zip",
@@ -200,14 +254,23 @@
     "human-approval": {
       "version": "0.1.0",
       "api_version": 1,
+      "kind": "reviewer",
       "provides": [
         "reviewer"
       ],
       "aliases": [],
       "summary": "Require non-bot human pull request approvals on the current head commit.",
+      "tags": [
+        "human-approval",
+        "reviewer",
+        "approvals",
+        "pr",
+        "gate"
+      ],
+      "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "7cb99c444b87403a573648a8bbde3f27f91542133c0ea72abc86c96bc05e9d1c",
+      "manifest_sha256": "b398db6dfff1790aaaa6cf8e22d28602d8ac00e67bad734072b29214753871c3",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/human-approval-0.1.0-windows-amd64.zip",
@@ -229,16 +292,25 @@
     "linear": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "tracker",
       "provides": [
         "tracker"
       ],
       "aliases": [],
       "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
+      "tags": [
+        "linear",
+        "tracker",
+        "issues",
+        "graphql",
+        "tickets"
+      ],
+      "readme": "apps/linear/README.md",
       "prerequisites": [
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "983c4634b0d078f75a564741a0a7c06da95170019bcae4294879f7e3977dfc93",
+      "manifest_sha256": "7c458bec855ddc0228bdfeef913b4da5cc0f66397324cb2045e64fd48293c5f3",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/linear-0.1.2-windows-amd64.zip",
@@ -260,17 +332,26 @@
     "local-worktree": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "workspace",
       "provides": [
         "workspace",
         "guard"
       ],
       "aliases": [],
       "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
+      "tags": [
+        "local-worktree",
+        "workspace",
+        "git-worktree",
+        "isolation",
+        "guard"
+      ],
+      "readme": "apps/local-worktree/README.md",
       "prerequisites": [
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "19a218f0c0ed462ae24ed90b4d3a48b2e3316fecb2b12bc55039ab9a71480a0a",
+      "manifest_sha256": "e4dac24e2353f59e1487676802bd17e2f0bf2748bce6a6a8d0052580b38f20cc",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/local-worktree-0.1.2-windows-amd64.zip",
@@ -292,16 +373,25 @@
     "self-review": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "hooks",
       "provides": [
         "hooks"
       ],
       "aliases": [],
       "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
+      "tags": [
+        "self-review",
+        "hooks",
+        "diff",
+        "lint",
+        "quality"
+      ],
+      "readme": "apps/self-review/README.md",
       "prerequisites": [
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "fbb4f2e7b292f1d326e7248b01dd49efd87efa51666185caab17b524b6389e95",
+      "manifest_sha256": "6b43524b60574c5e4170cb336fad7ff022433d253ac37b9e3ced09ab90b474f6",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/self-review-0.1.2-windows-amd64.zip",
@@ -323,14 +413,23 @@
     "starter": {
       "version": "0.1.2",
       "api_version": 1,
+      "kind": "hooks",
       "provides": [
         "hooks"
       ],
       "aliases": [],
       "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
+      "tags": [
+        "starter",
+        "hooks",
+        "template",
+        "example",
+        "diff"
+      ],
+      "readme": "apps/starter/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "b88926f696f9d843b2532074003356ad7dc1572f058f26c5471d38b422c6f906",
+      "manifest_sha256": "b889a262d689bc47c49f0a63b19a30e500cb9583e6ab83731b9ec0857a8c4007",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.2/starter-0.1.2-windows-amd64.zip",
@@ -354,45 +453,85 @@
     "dev-slots-github": {
       "version": 2,
       "summary": "Configure dev-slots workspaces with GitHub forge and docs-only path relaxation.",
+      "tags": [
+        "dev-slots",
+        "github",
+        "workspace",
+        "forge",
+        "devcontainer"
+      ],
+      "readme": "presets/dev-slots-github/README.md",
       "requires_apps": [
         "dev-slots",
         "github"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/dev-slots-github/preset.json",
-      "sha256": "649e9bcc7420daef347099dc9b9241074950f9c7d9fefead42d73f2dfa0125ac"
+      "sha256": "3426c4d90f14ba1842c4a5592324bdddc2b851666f23e7242e7b8990016742ca"
     },
     "github-autoreview": {
       "version": 2,
       "summary": "Require auto-review and human approval while excluding automated review body markers.",
+      "tags": [
+        "github",
+        "auto-review",
+        "human-approval",
+        "reviewers",
+        "gates"
+      ],
+      "readme": "presets/github-autoreview/README.md",
       "requires_apps": [
         "auto-review"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
-      "sha256": "00718fe8d0d8e5f616efafa455f76dffd21b8ec46574b2877bb6538f7b38b701"
+      "sha256": "086d522f734cfa640bc3f43a04892c4ef3fba4a7fc744d80ef61bd8cfd4a913c"
     },
     "github-reviewers": {
       "version": 2,
       "summary": "Require passing check runs and human approval on GitHub pull requests.",
+      "tags": [
+        "github",
+        "check-run",
+        "human-approval",
+        "reviewers",
+        "gates"
+      ],
+      "readme": "presets/github-reviewers/README.md",
       "requires_apps": [],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-reviewers/preset.json",
-      "sha256": "95cd53b11b7626d007a0bd3594a5dd7bc27608629b34561c0fbd5529c1dc2a32"
+      "sha256": "b2c5ecf67e77a99cdaf203e31516657a00c1446cad7c83687a476054d3c133a0"
     },
     "local-worktree-github": {
       "version": 2,
       "summary": "Configure local-worktree workspaces with GitHub forge and docs-only path relaxation.",
+      "tags": [
+        "local-worktree",
+        "github",
+        "workspace",
+        "forge",
+        "git-worktree"
+      ],
+      "readme": "presets/local-worktree-github/README.md",
       "requires_apps": [
         "local-worktree",
         "github"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
-      "sha256": "6c3c639294aec024ebed1dcd10d08f145c74725c6e998425f7e0fac1e5d0b17e"
+      "sha256": "bb4b8293593879256099702c100ecbab98fa77aeb2599bbb10a05e84621e430a"
     },
     "strict-code-gates": {
       "version": 2,
       "summary": "Require CI checks, linter checks, open task references, and test-writer validation.",
+      "tags": [
+        "strict",
+        "ci",
+        "lint",
+        "tasks",
+        "gates"
+      ],
+      "readme": "presets/strict-code-gates/README.md",
       "requires_apps": [],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
-      "sha256": "69979c2b91ae3366cd70785be2cd5be3337b43168b00233611e7259bcd893490"
+      "sha256": "f2d4cd34f4c94ef4e08b4da8386380134c27dfd54d63c885dc9e0531938ce160"
     }
   }
 }

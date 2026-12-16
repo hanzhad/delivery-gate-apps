@@ -95,9 +95,15 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(entry["api_version"], 1)
             manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
             self.assertEqual(entry["version"], manifest["version"])
+            self.assertEqual(entry["kind"], manifest["kind"])
+            self.assertIn(entry["kind"], manifest["provides"])
             self.assertEqual(entry["provides"], manifest["provides"])
             self.assertEqual(entry.get("aliases", []), manifest.get("aliases", []))
             self.assertEqual(entry["summary"], manifest["summary"])
+            self.assertEqual(entry["tags"], manifest["tags"])
+            self.assertTrue(entry["tags"])
+            self.assertEqual(entry["readme"], f"apps/{name}/README.md")
+            self.assertTrue((REPO_ROOT / entry["readme"]).is_file())
             self.assertEqual(
                 entry["prerequisites"], manifest["agent"]["prerequisites"]
             )
@@ -113,9 +119,14 @@ class CatalogValidationTests(unittest.TestCase):
             readme_path = p_path.parent / "README.md"
             self.assertTrue(readme_path.is_file(), f"missing README.md in presets/{name}")
             self.assertNotIn(b"\r\n", p_path.read_bytes(), f"presets/{name}/preset.json must use LF")
+            preset_data = json.loads(p_path.read_text(encoding="utf-8"))
             meta = index["presets"][name]
             self.assertEqual(meta["sha256"], _sha256(p_path))
             self.assertEqual(meta["version"], 2)
+            self.assertEqual(meta["tags"], preset_data["tags"])
+            self.assertTrue(meta["tags"])
+            self.assertEqual(meta["readme"], f"presets/{name}/README.md")
+            self.assertTrue((REPO_ROOT / meta["readme"]).is_file())
             self.assertTrue(meta["url"].endswith(f"/presets/{name}/preset.json"))
 
     def test_every_app_json_schema_and_portable_config_example(self) -> None:
@@ -128,6 +139,11 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(manifest["api_version"], 1)
             self.assertTrue(manifest["provides"])
             self.assertTrue(set(manifest["provides"]).issubset(VALID_PROVIDES))
+            self.assertIn(manifest["kind"], manifest["provides"])
+            self.assertIsInstance(manifest["tags"], list)
+            self.assertTrue(manifest["tags"])
+            for tag in manifest["tags"]:
+                self.assertRegex(tag, build_index.TAG_RE)
             self.assertTrue(manifest["summary"].strip())
 
             agent = manifest["agent"]
@@ -293,6 +309,60 @@ class CatalogValidationTests(unittest.TestCase):
 
             # Removing a preset README.md must fail compilation.
             (copy_root / "presets" / "strict-code-gates" / "README.md").unlink()
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+    def test_build_index_validates_metadata_and_app_readme(self) -> None:
+        def _copy_repo(tmp: str) -> Path:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            return copy_root
+
+        # Missing app tags must fail compilation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            app_json = copy_root / "apps" / "starter" / "app.json"
+            data = json.loads(app_json.read_text(encoding="utf-8"))
+            data.pop("tags")
+            app_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        # Missing preset tags must fail compilation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            preset_json = copy_root / "presets" / "strict-code-gates" / "preset.json"
+            data = json.loads(preset_json.read_text(encoding="utf-8"))
+            data["tags"] = []
+            preset_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        # Missing or mismatched app kind must fail compilation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            app_json = copy_root / "apps" / "starter" / "app.json"
+            data = json.loads(app_json.read_text(encoding="utf-8"))
+            data["kind"] = "forge"
+            app_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        # Empty app summary must fail compilation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            app_json = copy_root / "apps" / "starter" / "app.json"
+            data = json.loads(app_json.read_text(encoding="utf-8"))
+            data["summary"] = "   "
+            app_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        # Missing app README.md must fail compilation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            (copy_root / "apps" / "starter" / "README.md").unlink()
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
 

@@ -3,10 +3,18 @@
   "name": "check-run",
   "version": "0.1.0",
   "api_version": 1,
+  "kind": "reviewer",
   "provides": [
     "reviewer"
   ],
   "summary": "Evaluate pull request check-run conclusions and optional lint check filters.",
+  "tags": [
+    "check-run",
+    "reviewer",
+    "ci",
+    "checks",
+    "lint"
+  ],
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
@@ -33,9 +41,18 @@
     "options_schema": {
       "type": "object",
       "properties": {
-        "lint_check": { "type": "string" },
-        "names": { "type": "array", "items": { "type": "string" } },
-        "name": { "type": "string" }
+        "lint_check": {
+          "type": "string"
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
       },
       "additionalProperties": true
     },
@@ -43,7 +60,10 @@
       "version": 2,
       "gates": {
         "reviewers": [
-          { "kind": "check-run", "lint_check": "lint" }
+          {
+            "kind": "check-run",
+            "lint_check": "lint"
+          }
         ]
       }
     }
