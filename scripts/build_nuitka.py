@@ -21,11 +21,14 @@ APP_SPECS: dict[str, dict[str, object]] = {
     "starter": {"entry": "apps/starter/starter.py", "extra_bins": [], "copy_dirs": []},
     "local-worktree": {"entry": "apps/local-worktree/local_worktree.py", "extra_bins": [], "copy_dirs": []},
     "github": {"entry": "apps/github/github_app.py", "extra_bins": [], "copy_dirs": []},
+    "github-issues": {"entry": "apps/github-issues/github_issues_app.py", "extra_bins": [], "copy_dirs": []},
     "linear": {"entry": "apps/linear/linear_app.py", "extra_bins": [], "copy_dirs": []},
     "self-review": {"entry": "apps/self-review/self_review.py", "extra_bins": [], "copy_dirs": []},
     "agent-devcontainers-orchestrator": {"entry": "apps/agent-devcontainers-orchestrator/agent_devcontainers_orchestrator.py", "extra_bins": [], "copy_dirs": []},
     "auto-review": {"entry": "apps/auto-review/auto_review.py", "extra_bins": [], "copy_dirs": []},
     "check-run": {"entry": "apps/check-run/check_run.py", "extra_bins": [], "copy_dirs": []},
+    "diff-budget": {"entry": "apps/diff-budget/diff_budget_app.py", "extra_bins": [], "copy_dirs": []},
+    "pr-policy": {"entry": "apps/pr-policy/pr_policy_app.py", "extra_bins": [], "copy_dirs": []},
     "human-approval": {"entry": "apps/human-approval/human_approval.py", "extra_bins": [], "copy_dirs": []},
     "executors": {"entry": "apps/executors/executors_app.py", "extra_bins": [], "copy_dirs": []},
     "test-writer": {"entry": "apps/test-writer/test_writer.py", "extra_bins": [], "copy_dirs": []},
@@ -35,7 +38,10 @@ APP_SPECS: dict[str, dict[str, object]] = {
         "extra_bins": [("guard", "apps/antigravity/guard.py")],
         "copy_dirs": ["apps/antigravity/bundle"],
     },
+    "claude-code": {"entry": "apps/claude-code/claude_code_app.py", "extra_bins": [], "copy_dirs": []},
+    "cursor": {"entry": "apps/cursor/cursor_app.py", "extra_bins": [], "copy_dirs": []},
 }
+DOC_FILES = ("AGENTS.md", "SKILL.md")
 
 
 def detect_platform() -> str:
@@ -116,6 +122,33 @@ def _package_archive(stage_dir: Path, archive_path: Path, plat: str) -> str:
     return hashlib.sha256(archive_path.read_bytes()).hexdigest()
 
 
+def stage_app_metadata(app_dir: Path, dist_dir: Path) -> list[str]:
+    """Copy app.json and optional AGENTS.md / SKILL.md into dist_dir."""
+    copied: list[str] = []
+    shutil.copy2(app_dir / "app.json", dist_dir / "app.json")
+    copied.append("app.json")
+    for doc_name in DOC_FILES:
+        src_doc = app_dir / doc_name
+        if src_doc.is_symlink():
+            raise RuntimeError(f"refusing symlink in build input: {src_doc}")
+        if src_doc.is_file():
+            shutil.copy2(src_doc, dist_dir / doc_name)
+            copied.append(doc_name)
+    return copied
+
+
+def collect_files_sha256(dist_dir: Path) -> dict[str, str]:
+    """Return deterministic {rel_posix: sha256} map for all files in dist_dir."""
+    files: dict[str, str] = {}
+    for item in sorted(dist_dir.rglob("*")):
+        if item.is_symlink():
+            raise RuntimeError(f"refusing symlink in build output: {item}")
+        if item.is_file():
+            rel = item.relative_to(dist_dir).as_posix()
+            files[rel] = hashlib.sha256(item.read_bytes()).hexdigest()
+    return files
+
+
 def build_app(name: str, version: str, plat: str, out_dir: Path) -> tuple[Path, str]:
     spec = APP_SPECS[name]
     entry = REPO_ROOT / str(spec["entry"])
@@ -129,10 +162,11 @@ def build_app(name: str, version: str, plat: str, out_dir: Path) -> tuple[Path, 
             extra_dist = _run_nuitka(REPO_ROOT / extra_rel, extra_name, extra_out, plat)
             _merge_tree(extra_dist, dist_dir)
 
-        shutil.copy2(REPO_ROOT / "apps" / name / "app.json", dist_dir / "app.json")
+        stage_app_metadata(REPO_ROOT / "apps" / name, dist_dir)
         for copy_rel in spec["copy_dirs"]:  # type: ignore[attr-defined]
             src_dir = REPO_ROOT / copy_rel
             _merge_tree(src_dir, dist_dir / src_dir.name)
+        collect_files_sha256(dist_dir)
 
         ext = "zip" if plat.startswith("windows") else "tar.gz"
         archive_path = out_dir / f"{name}-{version}-{plat}.{ext}"
