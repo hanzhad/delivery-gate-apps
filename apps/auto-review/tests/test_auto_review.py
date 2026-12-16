@@ -167,6 +167,48 @@ class AutoReviewAppTests(unittest.TestCase):
             self.assertIsNotNone(found)
             self.assertEqual(Path(found).resolve(), fake_cli.resolve())
 
+    def test_windows_cwd_nuitka_binary_ignored_and_falls_back_to_wsl(self) -> None:
+        app = AutoReviewApp()
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp) / "app"
+            other_dir = Path(tmp) / "other"
+            app_dir.mkdir()
+            other_dir.mkdir()
+            fake_self = app_dir / "auto-review.exe"
+            fake_self.write_text("", encoding="utf-8")
+            if os.name != "nt":
+                fake_self.chmod(0o755)
+            fake_python = other_dir / "python.exe"
+            fake_python.write_text("", encoding="utf-8")
+
+            orig_cwd = os.getcwd()
+            os.chdir(app_dir)
+            try:
+                with (
+                    mock.patch("auto_review._is_windows", return_value=True),
+                    mock.patch("auto_review.sys.executable", str(fake_python)),
+                    mock.patch("auto_review.sys.argv", [str(fake_python)]),
+                    mock.patch.dict(os.environ, {"PATH": str(other_dir)}, clear=False),
+                    mock.patch(
+                        "auto_review.shutil.which",
+                        side_effect=lambda name, *_a, **_kw: (
+                            r"C:\Windows\System32\wsl.exe" if name == "wsl.exe" else str(fake_self)
+                        ),
+                    ),
+                ):
+                    self.assertIsNone(_which_auto_review())
+                    cmd = app._cmd("list", {}, {})
+                with (
+                    mock.patch("auto_review._is_windows", return_value=True),
+                    mock.patch("auto_review.sys.executable", str(fake_python)),
+                    mock.patch("auto_review.sys.argv", [str(fake_self)]),
+                    mock.patch.dict(os.environ, {"PATH": str(app_dir)}, clear=False),
+                ):
+                    self.assertIsNone(_which_auto_review())
+            finally:
+                os.chdir(orig_cwd)
+        self.assertEqual(cmd, ["wsl.exe", "--", "bash", "-lc", "auto-review list --json"])
+
 
 if __name__ == "__main__":
     unittest.main()

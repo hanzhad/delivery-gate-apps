@@ -77,26 +77,35 @@ def _is_windows() -> bool:
 def _is_self_binary(candidate: str) -> bool:
     try:
         cand = os.path.normcase(str(Path(candidate).resolve()))
-        exe = os.path.normcase(str(Path(sys.executable).resolve()))
     except OSError:
         return False
-    return cand == exe
+    for raw in (sys.executable, sys.argv[0] if sys.argv else ""):
+        if not raw:
+            continue
+        try:
+            if cand == os.path.normcase(str(Path(raw).resolve())):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _which_auto_review() -> str | None:
-    found = shutil.which("auto-review")
-    if found and not _is_self_binary(found):
-        return found
-    if not found:
-        return None
-    # shutil.which resolved to this binary (for example, Windows cwd shadowing).
+    is_win = _is_windows()
+    if not is_win:
+        found = shutil.which("auto-review")
+        if found and not _is_self_binary(found):
+            return found
+        if not found:
+            return None
+    # On Windows, skip bare shutil.which because it checks cwd first.
     # Search PATH entries explicitly, excluding empty entries, '.', and self-matches.
     path_env = os.environ.get("PATH", "")
     if not path_env:
         return None
     exts = (
-        [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
-        if _is_windows()
+        [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e]
+        if is_win
         else [""]
     )
     for raw_dir in path_env.split(os.pathsep):
