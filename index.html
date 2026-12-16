@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>delivery-gate Marketplace</title>
+<style>
+:root{--bg:#f6f8fa;--surface:#ffffff;--alt:#f0f3f7;--border:#d0d7de;--border-hi:#8c959f;--text:#1f2328;--muted:#59636e;--accent:#0969da;--accent-bg:#ddf4ff;--accent-fg:#0550ae;--ok:#1a7f37;--ok-bg:#dafbe1;--code:#eef2f6;--shadow:0 2px 8px rgba(31,35,40,.06);--sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--surface:#161b22;--alt:#1f2630;--border:#30363d;--border-hi:#6e7681;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--accent-bg:#132c47;--accent-fg:#79c0ff;--ok:#3fb950;--ok-bg:#122d1e;--code:#21262d;--shadow:0 4px 14px rgba(0,0,0,.35)}}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--sans);background:var(--bg);color:var(--text);line-height:1.5}
+.wrap{max-width:1120px;margin:0 auto;padding:24px 20px 56px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:18px;border-bottom:1px solid var(--border);margin-bottom:20px}
+header h1{margin:0;font-size:1.7rem;letter-spacing:-.02em}
+header p{margin:4px 0 0;color:var(--muted);font-size:.94rem}
+.meta-pill{font:.8rem var(--mono);color:var(--muted);background:var(--surface);border:1px solid var(--border);padding:6px 10px;border-radius:999px}
+.controls{display:grid;gap:12px;margin-bottom:20px}
+.search-row{display:flex;gap:10px;align-items:center}
+.search-input{flex:1;padding:10px 14px;font-size:.95rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:10px;outline:none}
+.search-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.btn{font:500 .84rem var(--sans);padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer}
+.btn:hover{border-color:var(--border-hi);background:var(--alt)}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#ffffff}
+.btn-primary:hover{opacity:.92;background:var(--accent)}
+.btn-copied{background:var(--ok-bg);border-color:var(--ok);color:var(--ok)}
+.pill-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pill{font-size:.82rem;padding:5px 11px;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.pill:hover{border-color:var(--border-hi)}
+.pill[aria-pressed="true"]{background:var(--accent-bg);border-color:var(--accent);color:var(--accent-fg);font-weight:600}
+.pill .count{font:.74rem var(--mono);opacity:.8}
+.tag-label{font-size:.76rem;color:var(--muted);font-weight:600;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(305px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:10px;cursor:pointer;transition:border-color .15s,transform .15s}
+.card:hover,.card:focus-visible{border-color:var(--accent);transform:translateY(-2px);outline:none}
+.card-title{margin:0;font:600 1.04rem var(--mono);word-break:break-word}
+.badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.badge{font:.72rem var(--mono);padding:2px 7px;border-radius:999px;border:1px solid var(--border);background:var(--alt);color:var(--muted)}
+.badge-kind{background:var(--accent-bg);border-color:transparent;color:var(--accent-fg)}
+.badge-default{background:var(--ok-bg);border-color:transparent;color:var(--ok)}
+.card-summary{margin:0;color:var(--muted);font-size:.9rem;flex:1}
+.card-footer{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:8px;border-top:1px solid var(--border)}
+.cmd-preview{font:.74rem var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.status-box{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:28px;text-align:center;color:var(--muted)}
+.modal-backdrop{position:fixed;inset:0;background:rgba(13,17,23,.62);display:none;justify-content:flex-end;z-index:50}
+.modal-backdrop.open{display:flex}
+.drawer{width:min(720px,100vw);height:100vh;background:var(--surface);border-left:1px solid var(--border);display:flex;flex-direction:column}
+.drawer-head{padding:18px 22px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.drawer-head h2{margin:0;font:600 1.25rem var(--mono)}
+.drawer-body{padding:20px 22px 40px;overflow-y:auto;flex:1;display:grid;gap:18px;align-content:start}
+.cmd-box{display:flex;align-items:center;gap:10px;background:var(--code);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.cmd-box code{font:.85rem var(--mono);flex:1;overflow-x:auto;white-space:nowrap}
+.section-title{margin:0 0 8px;font-size:.8rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.meta-list{margin:0;padding-left:18px;font-size:.9rem}
+.req-chip{font:.8rem var(--mono);padding:4px 9px;border-radius:6px;border:1px solid var(--border);background:var(--alt);color:var(--accent-fg);cursor:pointer}
+.req-chip:hover{border-color:var(--accent)}
+.md{font-size:.93rem;line-height:1.6}
+.md h1,.md h2,.md h3,.md h4{margin:1.1em 0 .45em;line-height:1.3}
+.md h1{font-size:1.3rem;border-bottom:1px solid var(--border);padding-bottom:6px}
+.md h2{font-size:1.1rem}
+.md h3{font-size:1rem}
+.md p{margin:.55em 0}
+.md ul,.md ol{margin:.5em 0;padding-left:22px}
+.md blockquote{margin:.7em 0;padding:6px 12px;border-left:3px solid var(--accent);color:var(--muted);background:var(--alt)}
+.md code{font:.84em var(--mono);background:var(--code);padding:2px 5px;border-radius:4px}
+.md pre{background:var(--code);border:1px solid var(--border);border-radius:8px;padding:12px;overflow-x:auto}
+.md pre code{background:transparent;padding:0;font-size:.82rem}
+.md table{width:100%;border-collapse:collapse;margin:.8em 0;font-size:.86rem}
+.md th,.md td{border:1px solid var(--border);padding:6px 10px;text-align:left}
+.md th{background:var(--alt)}
+.md a{color:var(--accent)}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>delivery-gate Marketplace</h1><p>Official apps and presets catalog for <code>delivery-gate</code>.</p></div>
+    <div id="catalog-meta" class="meta-pill">Loading catalog...</div>
+  </header>
+  <section class="controls" aria-label="Catalog filters">
+    <div class="search-row">
+      <input id="search-input" class="search-input" type="search" placeholder="Search apps and presets by name, summary, tags, or aliases..." aria-label="Search apps and presets">
+      <button id="reset-btn" class="btn hidden" type="button">Reset</button>
+    </div>
+    <div id="category-filters" class="pill-row" role="group" aria-label="Filter by category"></div>
+    <div id="tag-filters" class="pill-row hidden" role="group" aria-label="Filter by tag"></div>
+  </section>
+  <main id="catalog-grid" class="grid" aria-live="polite"></main>
+  <div id="status-box" class="status-box hidden"></div>
+</div>
+<div id="detail-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer">
+    <div class="drawer-head">
+      <div><h2 id="drawer-title"></h2><div id="drawer-badges" class="badges" style="margin-top:8px"></div></div>
+      <button id="drawer-close" class="btn" type="button" aria-label="Close details">Close</button>
+    </div>
+    <div class="drawer-body">
+      <div>
+        <h3 class="section-title">Install Command</h3>
+        <div class="cmd-box"><code id="drawer-cmd"></code><button id="drawer-copy" class="btn btn-primary" type="button">Copy</button></div>
+      </div>
+      <div id="drawer-deps-section" class="hidden">
+        <h3 id="drawer-deps-title" class="section-title"></h3>
+        <div id="drawer-deps-body"></div>
+      </div>
+      <div><h3 class="section-title">Documentation</h3><div id="drawer-readme" class="md"></div></div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+  var CATS = ["all", "workspace", "forge", "tracker", "reviewer", "hooks", "harness", "preset"];
+  var st = { items: [], cat: "all", tags: new Set(), q: "", cache: new Map(), active: null };
+  var $ = function (id) { return document.getElementById(id); };
+  var elMeta = $("catalog-meta"), elQ = $("search-input"), elRst = $("reset-btn"), elCats = $("category-filters");
+  var elTags = $("tag-filters"), elGrid = $("catalog-grid"), elSt = $("status-box"), elMod = $("detail-modal");
+  var elT = $("drawer-title"), elB = $("drawer-badges"), elC = $("drawer-cmd"), elCp = $("drawer-copy");
+  var elDS = $("drawer-deps-section"), elDT = $("drawer-deps-title"), elDB = $("drawer-deps-body"), elMd = $("drawer-readme");
+
+  // Escape raw text before inserting into HTML to prevent XSS.
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  // Validate pre-escaped relative or http(s) URLs without double-escaping.
+  function safeHref(u) {
+    var s = String(u || "").trim();
+    return /^(https?:\/\/|\.\/|\/|#)/i.test(s) && !/["'<>]/.test(s) ? s : "#";
+  }
+  // Reject external URLs or parent traversal when fetching local README files.
+  function isSafePath(p) {
+    return typeof p === "string" && !!p && !/^(?:[a-z]+:|\/\/|\/)/i.test(p) && p.split("/").every(function (x) { return x !== ".."; });
+  }
+  function inlineMd(esc) {
+    var sp = [];
+    var o = esc.replace(/`([^`]+)`/g, function (_, c) { return "\u0000C" + (sp.push("<code>" + c + "</code>") - 1) + "\u0000"; });
+    o = o.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, l, h) { return '<a href="' + safeHref(h) + '" target="_blank" rel="noopener noreferrer">' + l + "</a>"; });
+    o = o.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/\*([^*]+)\*/g, "<em>$1</em>");
+    return o.replace(/\u0000C(\d+)\u0000/g, function (_, i) { return sp[Number(i)]; });
+  }
+  // Convert Markdown to safe HTML by escaping raw input before formatting.
+  function renderMarkdown(md) {
+    var ls = String(md || "").replace(/\r\n/g, "\n").split("\n"), out = [], i = 0;
+    while (i < ls.length) {
+      var l = ls[i];
+      if (/^```/.test(l)) {
+        var code = [];
+        for (i += 1; i < ls.length && !/^```/.test(ls[i]); i += 1) code.push(escapeHtml(ls[i]));
+        if (i < ls.length) i += 1;
+        out.push("<pre><code>" + code.join("\n") + "</code></pre>"); continue;
+      }
+      if (!l.trim()) { i += 1; continue; }
+      var h = l.match(/^(#{1,6})\s+(.*)$/);
+      if (h) { out.push("<h" + h[1].length + ">" + inlineMd(escapeHtml(h[2])) + "</h" + h[1].length + ">"); i += 1; continue; }
+      if (/^(?:-{3,}|\*{3,})$/.test(l.trim())) { out.push("<hr>"); i += 1; continue; }
+      if (l.indexOf("|") !== -1 && i + 1 < ls.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(ls[i + 1])) {
+        var cells = function (r) { return r.trim().replace(/^\||\|$/g, "").split("|").map(function (c) { return inlineMd(escapeHtml(c.trim())); }); };
+        var hd = cells(l), rs = [];
+        for (i += 2; i < ls.length && ls[i].trim() && ls[i].indexOf("|") !== -1; i += 1) rs.push(cells(ls[i]));
+        out.push("<table><thead><tr>" + hd.map(function (x) { return "<th>" + x + "</th>"; }).join("") + "</tr></thead><tbody>" +
+          rs.map(function (r) { return "<tr>" + r.map(function (x) { return "<td>" + x + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>");
+        continue;
+      }
+      if (/^>\s?/.test(l)) {
+        var q = [];
+        while (i < ls.length && /^>\s?/.test(ls[i])) { q.push(inlineMd(escapeHtml(ls[i].replace(/^>\s?/, "")))); i += 1; }
+        out.push("<blockquote><p>" + q.join("<br>") + "</p></blockquote>"); continue;
+      }
+      if (/^\s*[-*]\s+/.test(l)) {
+        var ul = [];
+        while (i < ls.length && /^\s*[-*]\s+/.test(ls[i])) { ul.push("<li>" + inlineMd(escapeHtml(ls[i].replace(/^\s*[-*]\s+/, ""))) + "</li>"); i += 1; }
+        out.push("<ul>" + ul.join("") + "</ul>"); continue;
+      }
+      if (/^\s*\d+\.\s+/.test(l)) {
+        var ol = [];
+        while (i < ls.length && /^\s*\d+\.\s+/.test(ls[i])) { ol.push("<li>" + inlineMd(escapeHtml(ls[i].replace(/^\s*\d+\.\s+/, ""))) + "</li>"); i += 1; }
+        out.push("<ol>" + ol.join("") + "</ol>"); continue;
+      }
+      var p = [];
+      while (i < ls.length && ls[i].trim() && !/^(?:```|#{1,6}\s|>\s?|\s*[-*]\s+|\s*\d+\.\s+|-{3,}$|\*{3,}$)/.test(ls[i])) {
+        p.push(inlineMd(escapeHtml(ls[i]))); i += 1;
+      }
+      out.push("<p>" + p.join(" ") + "</p>");
+    }
+    return out.join("\n");
+  }
+
+  function normalizeCatalog(data) {
+    var defs = new Set(Array.isArray(data.default_presets) ? data.default_presets : []), items = [];
+    Object.entries(data.apps || {}).forEach(function (kv) {
+      var n = kv[0], e = kv[1] || {}, prov = Array.isArray(e.provides) ? e.provides : [], k = e.kind || prov[0] || "app";
+      items.push({
+        id: "app:" + n, name: n, type: "app", ver: e.version != null ? String(e.version) : "", kind: k, provides: prov,
+        cats: new Set([k].concat(prov)), tags: Array.isArray(e.tags) ? e.tags : [], aliases: Array.isArray(e.aliases) ? e.aliases : [],
+        summary: e.summary || "", prerequisites: Array.isArray(e.prerequisites) ? e.prerequisites : [], requiresApps: [],
+        readme: e.readme || ("apps/" + n + "/README.md"), isDefault: false, cmd: "delivery-gate app install " + n
+      });
+    });
+    Object.entries(data.presets || {}).forEach(function (kv) {
+      var n = kv[0], e = kv[1] || {}, k = e.kind || "preset";
+      items.push({
+        id: "preset:" + n, name: n, type: "preset", ver: e.version != null ? String(e.version) : "", kind: k, provides: [],
+        cats: new Set([k, "preset"]), tags: Array.isArray(e.tags) ? e.tags : [], aliases: Array.isArray(e.aliases) ? e.aliases : [],
+        summary: e.summary || "", prerequisites: [], requiresApps: Array.isArray(e.requires_apps) ? e.requires_apps : [],
+        readme: e.readme || ("presets/" + n + "/README.md"), isDefault: defs.has(n), cmd: "delivery-gate init --preset official/" + n
+      });
+    });
+    return items.sort(function (a, b) { return a.type !== b.type ? (a.type === "app" ? -1 : 1) : a.name.localeCompare(b.name); });
+  }
+
+  function matches(it) {
+    if (st.cat !== "all" && !it.cats.has(st.cat)) return false;
+    if (st.tags.size && !Array.from(st.tags).every(function (t) { return it.tags.indexOf(t) !== -1; })) return false;
+    if (st.q) {
+      var hay = [it.name, it.summary, it.kind].concat(it.tags, it.aliases, it.provides).join(" ").toLowerCase();
+      if (hay.indexOf(st.q.toLowerCase()) === -1) return false;
+    }
+    return true;
+  }
+
+  function copyText(txt, btn) {
+    var ok = function () {
+      var prev = btn.textContent; btn.textContent = "Copied"; btn.classList.add("btn-copied");
+      setTimeout(function () { btn.textContent = prev; btn.classList.remove("btn-copied"); }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(ok, function () { fallbackCopy(txt, ok); });
+    } else { fallbackCopy(txt, ok); }
+  }
+  function fallbackCopy(txt, done) {
+    var ta = document.createElement("textarea"); ta.value = txt; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (_) {}
+    document.body.removeChild(ta); done();
+  }
+
+  function badgeHtml(it, withProv) {
+    var b = ['<span class="badge badge-kind">' + escapeHtml(it.kind) + "</span>"];
+    if (it.ver) b.push('<span class="badge">v' + escapeHtml(it.ver) + "</span>");
+    if (it.isDefault) b.push('<span class="badge badge-default">default</span>');
+    if (withProv) it.provides.forEach(function (p) { if (p !== it.kind) b.push('<span class="badge">' + escapeHtml(p) + "</span>"); });
+    it.tags.forEach(function (t) { b.push('<span class="badge">' + escapeHtml(t) + "</span>"); });
+    if (it.aliases.length) b.push('<span class="badge">alias: ' + escapeHtml(it.aliases.join(", ")) + "</span>");
+    return b.join("");
+  }
+
+  function renderAll() {
+    elCats.innerHTML = "";
+    CATS.forEach(function (c) {
+      var n = st.items.filter(function (it) { return c === "all" || it.cats.has(c); }).length;
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "pill";
+      btn.setAttribute("aria-pressed", String(st.cat === c));
+      btn.innerHTML = escapeHtml(c) + ' <span class="count">' + n + "</span>";
+      btn.addEventListener("click", function () { st.cat = c; renderAll(); });
+      elCats.appendChild(btn);
+    });
+    var tags = Array.from(new Set(st.items.reduce(function (a, it) { return a.concat(it.tags); }, []))).sort();
+    elTags.classList.toggle("hidden", !tags.length);
+    elTags.innerHTML = tags.length ? '<span class="tag-label">Tags</span>' : "";
+    tags.forEach(function (t) {
+      var btn = document.createElement("button"); btn.type = "button"; btn.className = "pill";
+      btn.setAttribute("aria-pressed", String(st.tags.has(t))); btn.textContent = t;
+      btn.addEventListener("click", function () { if (st.tags.has(t)) st.tags.delete(t); else st.tags.add(t); renderAll(); });
+      elTags.appendChild(btn);
+    });
+    renderGrid();
+  }
+
+  function renderGrid() {
+    var list = st.items.filter(matches);
+    elRst.classList.toggle("hidden", st.cat === "all" && !st.tags.size && !st.q);
+    elGrid.innerHTML = ""; elSt.classList.toggle("hidden", !!list.length);
+    if (!list.length) { elSt.innerHTML = "<p>No matching apps or presets found.</p>"; return; }
+    list.forEach(function (it) {
+      var card = document.createElement("article"); card.className = "card"; card.tabIndex = 0;
+      card.innerHTML = '<h2 class="card-title">' + escapeHtml(it.name) + '</h2><div class="badges">' + badgeHtml(it, false) +
+        '</div><p class="card-summary">' + escapeHtml(it.summary) + '</p><div class="card-footer"><span class="cmd-preview" title="' +
+        escapeHtml(it.cmd) + '">' + escapeHtml(it.cmd) + '</span><button type="button" class="btn cp-btn">Copy</button></div>';
+      var cb = card.querySelector(".cp-btn");
+      cb.addEventListener("click", function (ev) { ev.stopPropagation(); copyText(it.cmd, cb); });
+      card.addEventListener("click", function () { openDrawer(it); });
+      card.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openDrawer(it); } });
+      elGrid.appendChild(card);
+    });
+  }
+
+  function openDrawer(it) {
+    st.active = it; elT.textContent = it.name; elC.textContent = it.cmd; elB.innerHTML = badgeHtml(it, true); elDB.innerHTML = "";
+    if (it.type === "app" && it.prerequisites.length) {
+      elDS.classList.remove("hidden"); elDT.textContent = "Prerequisites";
+      elDB.innerHTML = '<ul class="meta-list">' + it.prerequisites.map(function (p) { return "<li>" + escapeHtml(p) + "</li>"; }).join("") + "</ul>";
+    } else if (it.type === "preset" && it.requiresApps.length) {
+      elDS.classList.remove("hidden"); elDT.textContent = "Requires Apps";
+      var row = document.createElement("div"); row.className = "pill-row";
+      it.requiresApps.forEach(function (a) {
+        var ch = document.createElement("button"); ch.type = "button"; ch.className = "req-chip"; ch.textContent = a;
+        ch.addEventListener("click", function () {
+          var tgt = st.items.find(function (x) { return x.type === "app" && x.name === a; });
+          if (tgt) openDrawer(tgt);
+        });
+        row.appendChild(ch);
+      });
+      elDB.appendChild(row);
+    } else { elDS.classList.add("hidden"); }
+    elMod.classList.add("open");
+    loadReadme(it);
+  }
+  function closeDrawer() { elMod.classList.remove("open"); st.active = null; }
+
+  function loadReadme(it) {
+    if (!isSafePath(it.readme)) { elMd.innerHTML = "<p>Invalid README path.</p>"; return; }
+    if (st.cache.has(it.readme)) { elMd.innerHTML = renderMarkdown(st.cache.get(it.readme)); return; }
+    elMd.innerHTML = "<p>Loading README...</p>";
+    fetch("./" + it.readme)
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+      .then(function (md) { st.cache.set(it.readme, md); if (st.active && st.active.id === it.id) elMd.innerHTML = renderMarkdown(md); })
+      .catch(function (err) {
+        if (st.active && st.active.id === it.id) elMd.innerHTML = "<p>Could not load <code>" + escapeHtml(it.readme) + "</code> (" + escapeHtml(err.message) + ").</p>";
+      });
+  }
+
+  elQ.addEventListener("input", function () { st.q = elQ.value.trim(); renderGrid(); });
+  elRst.addEventListener("click", function () { st.cat = "all"; st.tags.clear(); st.q = ""; elQ.value = ""; renderAll(); });
+  elCp.addEventListener("click", function () { if (st.active) copyText(st.active.cmd, elCp); });
+  $("drawer-close").addEventListener("click", closeDrawer);
+  elMod.addEventListener("click", function (ev) { if (ev.target === elMod) closeDrawer(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && elMod.classList.contains("open")) closeDrawer();
+    else if (ev.key === "/" && document.activeElement !== elQ && !elMod.classList.contains("open")) { ev.preventDefault(); elQ.focus(); }
+  });
+
+  fetch("./index.json")
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then(function (data) {
+      st.items = normalizeCatalog(data);
+      var a = st.items.filter(function (x) { return x.type === "app"; }).length;
+      var p = st.items.filter(function (x) { return x.type === "preset"; }).length;
+      elMeta.textContent = a + " apps \u00b7 " + p + " presets";
+      renderAll();
+    })
+    .catch(function (err) {
+      elMeta.textContent = "Catalog unavailable"; elSt.classList.remove("hidden");
+      elSt.innerHTML = "<p>Failed to load <code>./index.json</code> (" + escapeHtml(err.message) + ").</p>";
+    });
+})();
+</script>
+</body>
+</html>
