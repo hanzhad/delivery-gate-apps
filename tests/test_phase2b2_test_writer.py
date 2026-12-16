@@ -326,6 +326,27 @@ class TestWriterReviewerTests(unittest.TestCase):
         )
         self.assertEqual(resp["result"]["status"], "CLEAN", resp)
 
+    def test_inline_block_comment_before_assertion_counts_both_lines(self) -> None:
+        commits = (tw.CommitInfo("a" * 40, "[test-writer] inline comment spec"),)
+        ts_patch = (
+            "@@ -0,0 +1,2 @@\n"
+            "+/* setup */ expect(a).toBe(1);\n"
+            "+expect(b).toBe(2);\n"
+        )
+        res = tw.validate_test_writer(
+            commits,
+            (tw.ChangedFile("tests/app.test.ts", 2, 0, 48, "added", None, ts_patch),),
+        )
+        self.assertTrue(res.valid, res.reason)
+        self.assertEqual(res.added_assertions, 2)
+
+        st: list[str | None] = [None]
+        self.assertEqual(
+            tw._strip_comments("/* a */ code /* b */ expect(x)", ".ts", st),
+            " code  expect(x)",
+        )
+        self.assertIsNone(st[0])
+
 
 class TestWriterHookTests(unittest.TestCase):
     def test_action_describe_metadata(self) -> None:
