@@ -27,13 +27,16 @@ Follow these steps in order to onboard a repository onto `delivery-gate` (`deliv
 
 ## 3. Discover Extensions and Write `.delivery-gate/config.json`
 
-Adding `.delivery-gate/config.json` enables Layer B guard enforcement on top of always-on Layer A host protections.
+Adding `.delivery-gate/config.json` enables Layer B guard enforcement on top of always-on Layer A host protections. Find apps, adapters, hooks, and presets with two-step catalog discovery instead of crawling repositories or directories. Catalog commands search `official` and connected private `sources.json` registries together.
 
 1. Run `delivery-gate app list` to inspect installed apps, `self-review` actions, and preset providers.
-2. Confirm `version: 2`, `presets[]`, workspace kind, default branch, reviewer policy, and `hooks[]` with the owner.
-3. Run `delivery-gate init --project-root <dir> --repo <owner/repo>` or write `.delivery-gate/config.json` via `gate_config_set`.
-4. Verify the resolved config with `gate_config_get` (`delivery-gate-ro`) or `delivery-gate config get --resolved`.
-5. Verify diff budget defaults with `delivery-gate diff-check`.
+2. Step 1 (search): Run `delivery-gate catalog search [query] [--kind ...] [--tag ...] --json` to select 1-3 candidates.
+3. Step 2 (inspect): Run `delivery-gate catalog show <name> --json` to inspect `README.md` and `install_command` only for selected candidates.
+4. Recommend `delivery-gate catalog browse` for human visual browsing of combined public and private registries.
+5. Confirm `version: 2`, `presets[]`, workspace kind, default branch, reviewer policy, and `hooks[]` with the owner.
+6. Run `delivery-gate init --project-root <dir> --repo <owner/repo>` or write `.delivery-gate/config.json` via `gate_config_set`.
+7. Verify the resolved config with `gate_config_get` (`delivery-gate-ro`) or `delivery-gate config get --resolved`.
+8. Verify diff budget defaults with `delivery-gate diff-check`.
 
 ## 4. Configure Linter and Canary Test (Owned Code Repositories)
 
