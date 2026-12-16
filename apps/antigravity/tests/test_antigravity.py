@@ -287,36 +287,20 @@ class AntigravityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             dg_home = Path(tmp) / "dg-home"
             state_dir = dg_home / "state"
-            wt_file = state_dir / "worktrees" / "acme__demo" / "wt-1" / "src.py"
+            ws_file = state_dir / "custom-ws" / "src.py"
             lock_file = dg_home / "apps.lock.json"
 
             with mock.patch.dict(
                 os.environ,
                 {"DELIVERY_GATE_HOME": str(dg_home), "PR_GATE_STATE_DIR": str(state_dir)},
             ):
-                # Write to $DELIVERY_GATE_HOME/apps.lock.json -> denied
-                d1 = guard.evaluate_hook({
-                    "conversationId": "conv-1",
-                    "toolCall": {"name": "write_file", "args": {"TargetFile": str(lock_file)}},
-                })
-                self.assertEqual(d1["decision"], "deny")
-
-                # Write inside $DELIVERY_GATE_HOME/state/worktrees/** -> allowed
-                d2 = guard.evaluate_hook({
-                    "conversationId": "conv-1",
-                    "toolCall": {"name": "write_file", "args": {"TargetFile": str(wt_file)}},
-                })
-                self.assertEqual(d2["decision"], "allow")
-
-                # Traversal out of worktrees -> denied
-                d3 = guard.evaluate_hook({
-                    "conversationId": "conv-1",
-                    "toolCall": {
-                        "name": "write_file",
-                        "args": {"TargetFile": str(state_dir / "worktrees" / ".." / ".." / "apps.lock.json")},
-                    },
-                })
-                self.assertEqual(d3["decision"], "deny")
+                # Without project config (has_cfg=False), all $DELIVERY_GATE_HOME/** and $PR_GATE_STATE_DIR/** writes -> denied
+                for target_file in (lock_file, ws_file):
+                    d1 = guard.evaluate_hook({
+                        "conversationId": "conv-1",
+                        "toolCall": {"name": "write_file", "args": {"TargetFile": str(target_file)}},
+                    })
+                    self.assertEqual(d1["decision"], "deny", target_file)
 
                 # Trust-mutating CLI commands -> force_ask
                 for cmd in (
@@ -478,6 +462,188 @@ class AntigravityTests(unittest.TestCase):
                     r_ask["overwrite"],
                     {"CommandLine": "delivery-gate app install starter --yes"},
                 )
+
+    def test_layer_a_delegates_dgh_writes_when_has_cfg_true(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            dg_home = tmp_path / "dg-home"
+            state_dir = tmp_path / "dg-state"
+            repo = tmp_path / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+
+            calls: list[dict] = []
+
+            def fake_dg(cmd, **kwargs):
+                calls.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"decision": "allow"}), "")
+
+            ws_target = state_dir / "ws-1" / "src.py"
+            with mock.patch.dict(
+                os.environ,
+                {"DELIVERY_GATE_HOME": str(dg_home), "PR_GATE_STATE_DIR": str(state_dir)},
+            ):
+                res = guard.handle_pre_tool(
+                    {
+                        "conversationId": "conv-1",
+                        "cwd": str(repo),
+                        "toolCall": {"name": "write_file", "args": {"TargetFile": str(ws_target)}},
+                    },
+                    dg_runner=fake_dg,
+                    dg_bin="delivery-gate",
+                )
+                self.assertEqual(res["decision"], "allow")
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["project_root"], str(repo))
+
+                # Generic secrets and plugin path remain blocked in Layer A even when has_cfg=True
+                res_sec = guard.handle_pre_tool(
+                    {
+                        "conversationId": "conv-1",
+                        "cwd": str(repo),
+                        "toolCall": {"name": "read_file", "args": {"Path": "~/.ssh/id_rsa"}},
+                    },
+                    dg_runner=fake_dg,
+                    dg_bin="delivery-gate",
+                )
+                self.assertEqual(res_sec["decision"], "deny")
+
+    def test_tamper_detected_and_blocked_infra_recovery_hints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+
+            with mock.patch.object(guard, "resolve_delivery_gate_bin", return_value=None):
+                res_missing = guard.handle_pre_tool(
+                    {
+                        "conversationId": "conv-1",
+                        "cwd": str(repo),
+                        "toolCall": {"name": "write_file", "args": {"TargetFile": str(repo / "a.py")}},
+                    },
+                    dg_bin=None,
+                )
+            self.assertEqual(res_missing["decision"], "deny")
+            self.assertIn("BLOCKED_INFRA", res_missing["reason"])
+            self.assertIn("delivery-gate setup", res_missing["reason"])
+
+            def fake_tamper(cmd, **kwargs):
+                return subprocess.CompletedProcess(cmd, 1, "", "TAMPER_DETECTED: sha256 mismatch")
+
+            res_tamper = guard.handle_pre_tool(
+                {
+                    "conversationId": "conv-1",
+                    "cwd": str(repo),
+                    "toolCall": {"name": "write_file", "args": {"TargetFile": str(repo / "a.py")}},
+                },
+                dg_runner=fake_tamper,
+                dg_bin="delivery-gate",
+            )
+            self.assertEqual(res_tamper["decision"], "deny")
+            self.assertIn("TAMPER_DETECTED", res_tamper["reason"])
+            self.assertIn("delivery-gate app update", res_tamper["reason"])
+            self.assertIn("delivery-gate app register", res_tamper["reason"])
+            self.assertIn("delivery-gate preset update", res_tamper["reason"])
+
+    def test_harness_install_prunes_legacy_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = tmp_path / "plugin"
+            for rel in (
+                "core/old.py",
+                "adapters/old.py",
+                "hooks/old.py",
+                "mcp/old.py",
+                "skills/slot-delivery/scripts/deliver.py",
+            ):
+                p = target / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("# legacy\n", encoding="utf-8")
+
+            app = antigravity_app.AntigravityApp()
+            res = app.harness_install({
+                "target_dir": str(target),
+                "delivery_gate_bin": "delivery-gate",
+                "os_name": "linux",
+            })
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["pruned"])
+            for legacy_dir in ("core", "adapters", "hooks", "mcp"):
+                self.assertFalse((target / legacy_dir).exists())
+            self.assertFalse((target / "skills" / "slot-delivery" / "scripts" / "deliver.py").exists())
+
+    def test_harness_sync_rules_projection_markers_and_symlinks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            rules_dir = repo / ".agents" / "rules"
+            skills_dir = repo / ".agents" / "skills"
+            rules_dir.mkdir(parents=True)
+            (rules_dir / "custom.md").write_text("# user rule\n", encoding="utf-8")
+            (rules_dir / "dg-manual.md").write_text("# user dg rule without marker\n", encoding="utf-8")
+
+            app = antigravity_app.AntigravityApp()
+            res = app.harness_sync_rules({
+                "project_root": str(repo),
+                "apps": [
+                    {"app": "alpha", "agents_md": "# Alpha\n\nUse alpha.", "skill_md": "---\nname: alpha\n---\n\nSteps."},
+                    {"app": "beta", "agents_md": "# Beta\n\nUse beta."},
+                ],
+            })
+            self.assertTrue(res["ok"])
+            alpha_rule = (rules_dir / "dg-alpha.md").read_text(encoding="utf-8")
+            self.assertTrue(alpha_rule.startswith("---\ntrigger: always_on\n---\n"))
+            self.assertIn("<!-- delivery-gate:managed app=alpha -->", alpha_rule)
+            self.assertIn("Use alpha.", alpha_rule)
+
+            alpha_skill = (skills_dir / "dg-alpha" / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(alpha_skill.startswith("---\nname: alpha\n---"))
+            self.assertIn("<!-- delivery-gate:managed app=alpha -->", alpha_skill)
+
+            # Unmanaged dg-* file cannot be overwritten
+            with self.assertRaises(PermissionError):
+                app.harness_sync_rules({
+                    "project_root": str(repo),
+                    "apps": [{"app": "manual", "agents_md": "# Overwrite attempt"}],
+                })
+
+            # Removing alpha from apps prunes only managed dg-alpha files, keeping custom.md & unmanaged dg-manual.md
+            res2 = app.harness_sync_rules({
+                "project_root": str(repo),
+                "apps": [{"app": "beta", "agents_md": "# Beta\n\nUse beta."}],
+            })
+            self.assertFalse((rules_dir / "dg-alpha.md").exists())
+            self.assertFalse((skills_dir / "dg-alpha").exists())
+            self.assertTrue((rules_dir / "dg-beta.md").is_file())
+            self.assertTrue((rules_dir / "custom.md").is_file())
+            self.assertTrue((rules_dir / "dg-manual.md").is_file())
+            self.assertIn(".agents/rules/dg-alpha.md", res2["removed"])
+
+            # Symlink target is refused
+            sym_path = rules_dir / "dg-sym.md"
+            try:
+                sym_path.symlink_to(rules_dir / "custom.md")
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(PermissionError):
+                    app.harness_sync_rules({
+                        "project_root": str(repo),
+                        "apps": [{"app": "sym", "agents_md": "# Sym"}],
+                    })
+
+    def test_bundle_agents_and_skills_v3_contract(self) -> None:
+        agents_text = (_APP_DIR / "bundle" / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for req in (".delivery-gate/", "gate_config_get", "delivery-gate config get --resolved", "gate_merge", "confirm_owner", "delivery-gate <PR> --merge", "delivery-gate --help", "delivery-gate app list"):
+            self.assertIn(req, agents_text)
+        for dropped in ("600", "24576", "1500", "61440", "worktrees", "ASD-STE100", "Layer A", "Layer B", "Stop"):
+            self.assertNotIn(dropped, agents_text)
+
+        for skill_name in ("project-onboarding", "slot-delivery"):
+            sk_text = (_APP_DIR / "bundle" / "skills" / skill_name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("version: 3", sk_text)
+            for dropped in ("gates.size", "gates.reviewers", "600", "24576", "1500", "61440"):
+                self.assertNotIn(dropped, sk_text)
 
     def test_zero_foreign_domain_tokens_in_antigravity(self) -> None:
         forbidden = (

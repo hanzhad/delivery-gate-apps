@@ -102,7 +102,11 @@ def _cmd(tok: str) -> str:
 
 
 def _ap(raw: str, base: Path | None = None) -> str:
-    p = Path(raw).expanduser()
+    norm_raw = raw.replace("\\", "/") if raw.startswith(("~/", "~\\")) else raw
+    try:
+        p = Path(norm_raw).expanduser()
+    except RuntimeError:
+        p = Path(norm_raw)
     joined = (base / p) if (not p.is_absolute() and base is not None) else p
     return os.path.normpath(str(joined)).replace("\\", "/").rstrip("/")
 
@@ -640,7 +644,11 @@ def _sec_hit(raw: str, sh: str) -> str | None:
 
 
 def _abs(raw: str, cwd: str | None) -> Path:
-    p = Path(raw).expanduser()
+    norm_raw = raw.replace("\\", "/") if raw.startswith(("~/", "~\\")) else raw
+    try:
+        p = Path(norm_raw).expanduser()
+    except RuntimeError:
+        p = Path(norm_raw)
     joined = (Path(cwd) / p) if (not p.is_absolute() and cwd) else p
     return Path(os.path.normpath(str(joined)))
 
@@ -678,7 +686,7 @@ def _target_root(ts: str, a: Mapping[str, Any], cwd: str | None) -> Path | None:
         for p in ps:
             if r := _walk(_abs(p, cwd)):
                 return r
-        return None
+        return _walk(Path(cwd)) if cwd else None
     toks = next(
         (
             [str(x) for x in v]
@@ -768,28 +776,38 @@ def _is_dgh_protected_write(
     lo = _n(s)
     hd = _ap(str(home_dir)).lower()
     sd = _ap(str(state_dir)).lower()
-    wt_sd = f"{sd}/worktrees"
-    wt_hd = f"{hd}/state/worktrees"
     base = Path(cwd) if cwd else None
     ap_lo = _ap(s, base).lower()
 
-    if ".." in lo.split("/"):
-        if "delivery_gate_home" in lo or "pr_gate_state_dir" in lo or _in_dir(ap_lo, hd) or _in_dir(ap_lo, sd):
-            return True
-        return False
-
     if "delivery_gate_home" in lo or "pr_gate_state_dir" in lo:
-        if "/worktrees/" in lo or lo.endswith("/worktrees"):
-            return False
         return True
-
-    if _in_dir(ap_lo, wt_sd) or _in_dir(ap_lo, wt_hd):
-        return False
-    if _in_dir(ap_lo, hd) or (len(hd) > 3 and hd in lo and "/worktrees/" not in lo):
+    if _in_dir(ap_lo, hd) or (len(hd) > 3 and hd in lo):
         return True
-    if _in_dir(ap_lo, sd) or (len(sd) > 3 and sd in lo and "/worktrees/" not in lo):
+    if _in_dir(ap_lo, sd) or (len(sd) > 3 and sd in lo):
         return True
     return False
+
+
+def _recovery_hint(text: str) -> str:
+    msg = str(text or "").strip()
+    hints: list[str] = []
+    if (
+        "TAMPER_DETECTED" in msg
+        and "delivery-gate app update" not in msg
+        and "delivery-gate app register" not in msg
+    ):
+        hints.append(
+            "recover: run 'delivery-gate app update <name>', "
+            "'delivery-gate app register <src> --name <name> --confirm-owner', "
+            "or 'delivery-gate preset update <provider>/<name>'"
+        )
+    if (
+        "BLOCKED_INFRA" in msg
+        and "delivery-gate setup" not in msg
+        and "delivery-gate app install" not in msg
+    ):
+        hints.append("recover: run 'delivery-gate setup' or 'delivery-gate app install <name>'")
+    return f"{msg} ({'; '.join(hints)})" if hints else msg
 
 
 def _merge_decision(cur: dict[str, Any], nxt: dict[str, Any] | None) -> dict[str, Any]:
@@ -870,6 +888,7 @@ def _eval_layer_a(
     root_sid: str,
     home_dir: Path,
     state_dir: Path,
+    has_cfg: bool = False,
 ) -> dict[str, Any]:
     del tn, ak, root_sid
     dec: dict[str, Any] = {"decision": "allow"}
@@ -909,7 +928,7 @@ def _eval_layer_a(
         if ts in _MT:
             if _is_dg_plugin_protected_path(p, cwd, gh):
                 return {"decision": "deny", "reason": "~/.gemini/config/plugins/delivery-gate/** protected"}
-            if _is_dgh_protected_write(p, cwd, home_dir, state_dir):
+            if not has_cfg and _is_dgh_protected_write(p, cwd, home_dir, state_dir):
                 return {"decision": "deny", "reason": "protected: $DELIVERY_GATE_HOME/**"}
 
     # Command segment checks (with wrapper unwrapping)
@@ -935,7 +954,7 @@ def _eval_layer_a(
             if mut:
                 if _is_dg_plugin_protected_path(tok, cwd, gh):
                     return {"decision": "deny", "reason": "~/.gemini/config/plugins/delivery-gate/** protected"}
-                if _is_dgh_protected_write(tok, cwd, home_dir, state_dir):
+                if not has_cfg and _is_dgh_protected_write(tok, cwd, home_dir, state_dir):
                     return {"decision": "deny", "reason": "protected: $DELIVERY_GATE_HOME/**"}
         if ts == "run_command" and toks:
             ex = _cmd(toks[0])
@@ -1021,19 +1040,6 @@ def handle_pre_tool(
         payload.get("transcriptPath"), sid, state_dir=state_dir
     )
 
-    dec_a = _eval_layer_a(
-        tn,
-        ts,
-        ea,
-        ak,
-        cwd=cwd,
-        root_sid=root_sid,
-        home_dir=home_dir,
-        state_dir=state_dir,
-    )
-    if dec_a.get("decision") == "deny":
-        return dec_a
-
     rt = _target_root(ts, ea, cwd)
     has_cfg = bool(
         rt
@@ -1043,11 +1049,29 @@ def handle_pre_tool(
             or _is_path_link(rt / ".delivery-gate" / "config.json")
         )
     )
+
+    dec_a = _eval_layer_a(
+        tn,
+        ts,
+        ea,
+        ak,
+        cwd=cwd,
+        root_sid=root_sid,
+        home_dir=home_dir,
+        state_dir=state_dir,
+        has_cfg=has_cfg,
+    )
+    if dec_a.get("decision") == "deny":
+        return dec_a
+
     if has_cfg:
         resolved_bin = dg_bin or resolve_delivery_gate_bin()
         if not resolved_bin:
             if ts not in _RO:
-                return {"decision": "deny", "reason": "delivery-gate binary missing for Layer B"}
+                return {
+                    "decision": "deny",
+                    "reason": _recovery_hint("BLOCKED_INFRA: delivery-gate binary missing for Layer B"),
+                }
         else:
             layer_b_payload = {
                 **payload,
@@ -1060,10 +1084,15 @@ def handle_pre_tool(
             }
             try:
                 dec_b = _run_dg_guard(resolved_bin, "check", layer_b_payload, runner=dg_runner)
+                if isinstance(dec_b.get("reason"), str) and dec_b["reason"]:
+                    dec_b["reason"] = _recovery_hint(dec_b["reason"])
                 dec_a = _merge_decision(dec_a, _translate_layer_b(dec_b, tn=tn, ea=ea, ak=ak))
             except Exception as exc:  # noqa: BLE001
                 if ts not in _RO:
-                    return {"decision": "deny", "reason": f"Layer B guard error: {exc}"}
+                    return {
+                        "decision": "deny",
+                        "reason": _recovery_hint(f"Layer B guard error: {exc}"),
+                    }
 
     return dec_a
 
