@@ -244,9 +244,10 @@ class ExecutorsTests(unittest.TestCase):
             self.app.format_rollup_bypass_marker({"head_sha": HEAD, "slice_count": 2}),
             {"marker": None},
         )
+        # docs_only no longer bypasses inside executors (handled by path_rules in v3).
         self.assertEqual(
             self.app.evaluate({"pr": {"body": ""}, "context": {"docs_only": True}})["status"],
-            "CLEAN",
+            "FINDINGS",
         )
         missing = self.app.evaluate({"pr": {"body": "Summary only"}, "context": {}})
         self.assertEqual(missing["status"], "FINDINGS")
@@ -270,7 +271,7 @@ class ExecutorsTests(unittest.TestCase):
         self.assertEqual(self.app.action_run({"action": "validate", "event": {}})["decision"], "continue")
         self.assertEqual(
             self.app.action_run({"action": "validate", "event": {"pr": {"body": ""}, "options": {"docs_only": True}}})["decision"],
-            "continue",
+            "tighten",
         )
         tight = self.app.action_run({"action": "validate", "event": {"pr": {"body": "no block"}}})
         self.assertEqual(tight["decision"], "tighten")
@@ -283,8 +284,8 @@ class ExecutorsTests(unittest.TestCase):
 class PresetAndStdioRoundtripTests(unittest.TestCase):
     def test_github_reviewers_preset(self) -> None:
         preset = json.loads((REPO_ROOT / "presets" / "github-reviewers" / "preset.json").read_text(encoding="utf-8"))
-        self.assertEqual(preset["version"], 2)
-        self.assertEqual(preset["gates"]["reviewers"], [{"kind": "check-run"}, {"kind": "human-approval"}])
+        self.assertEqual(preset["version"], 3)
+        self.assertEqual(preset["apps"], {"check-run": {}, "human-approval": {}})
 
     def test_stdio_roundtrips(self) -> None:
         exec_resps = _rpc(

@@ -33,17 +33,23 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "starter": REPO_ROOT / "apps" / "starter" / "starter.py",
     "local-worktree": REPO_ROOT / "apps" / "local-worktree" / "local_worktree.py",
     "github": REPO_ROOT / "apps" / "github" / "github_app.py",
+    "github-issues": REPO_ROOT / "apps" / "github-issues" / "github_issues_app.py",
     "linear": REPO_ROOT / "apps" / "linear" / "linear_app.py",
     "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
     "agent-devcontainers-orchestrator": REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "agent_devcontainers_orchestrator.py",
     "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
     "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
+    "diff-budget": REPO_ROOT / "apps" / "diff-budget" / "diff_budget_app.py",
+    "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "pr_policy_app.py",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
     "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
     "test-writer": REPO_ROOT / "apps" / "test-writer" / "test_writer.py",
     "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "pr_auto_assign.py",
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
+    "claude-code": REPO_ROOT / "apps" / "claude-code" / "claude_code_app.py",
+    "cursor": REPO_ROOT / "apps" / "cursor" / "cursor_app.py",
 }
+AGENT_FACING_APPS = frozenset(APP_ENTRYPOINTS) - {"antigravity", "claude-code", "cursor"}
 
 
 def _sha256(path: Path) -> str:
@@ -89,6 +95,10 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
         self.assertEqual(set(build_nuitka.APP_SPECS), set(APP_ENTRYPOINTS))
 
+        self.assertEqual(index["default_harness"], "antigravity")
+        for req_app in ("antigravity", "claude-code", "cursor", "github-issues", "diff-budget", "pr-policy"):
+            self.assertIn(req_app, index["apps"])
+
         for name, entry in index["apps"].items():
             app_json_path = REPO_ROOT / "apps" / name / "app.json"
             self.assertTrue(app_json_path.is_file(), app_json_path)
@@ -110,6 +120,12 @@ class CatalogValidationTests(unittest.TestCase):
                 entry["prerequisites"], manifest["agent"]["prerequisites"]
             )
             self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
+            entry_files = entry.get("files", {})
+            for doc_name in ("AGENTS.md", "SKILL.md"):
+                doc_path = REPO_ROOT / "apps" / name / doc_name
+                if doc_path.is_file():
+                    self.assertNotIn(b"\r\n", doc_path.read_bytes(), f"{name}/{doc_name} must use LF")
+                    self.assertEqual(entry_files.get(doc_name), _sha256(doc_path))
 
         preset_files = sorted((REPO_ROOT / "presets").glob("*/preset.json"))
         self.assertEqual(list((REPO_ROOT / "presets").glob("*.json")), [])
@@ -124,7 +140,7 @@ class CatalogValidationTests(unittest.TestCase):
             preset_data = json.loads(p_path.read_text(encoding="utf-8"))
             meta = index["presets"][name]
             self.assertEqual(meta["sha256"], _sha256(p_path))
-            self.assertEqual(meta["version"], 2)
+            self.assertEqual(meta["version"], 3)
             self.assertEqual(meta["tags"], preset_data["tags"])
             self.assertTrue(meta["tags"])
             self.assertEqual(meta["readme"], f"presets/{name}/README.md")
@@ -135,6 +151,15 @@ class CatalogValidationTests(unittest.TestCase):
         for name in APP_ENTRYPOINTS:
             app_dir = REPO_ROOT / "apps" / name
             self.assertTrue((app_dir / "README.md").is_file(), f"missing README in {name}")
+            if name in AGENT_FACING_APPS:
+                agents_path = app_dir / "AGENTS.md"
+                self.assertTrue(agents_path.is_file(), f"missing AGENTS.md in {name}")
+                agents_raw = agents_path.read_bytes()
+                self.assertNotIn(b"\r\n", agents_raw, f"{name}/AGENTS.md must use LF")
+                agents_text = agents_raw.decode("utf-8")
+                self.assertTrue(agents_text.strip(), f"empty AGENTS.md in {name}")
+                self.assertNotIn("trigger: always_on", agents_text)
+                self.assertNotIn("alwaysApply:", agents_text)
             manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["schema"], 1)
             self.assertEqual(manifest["name"], name)
@@ -154,7 +179,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIsInstance(agent["options_schema"], dict)
             cfg = agent["config_example"]
             self.assertIsInstance(cfg, dict)
-            self.assertEqual(cfg.get("version"), 2)
+            self.assertIn(cfg.get("version"), (2, 3))
 
             # Zero URLs and zero absolute/home paths in config_example
             for text in _walk_strings(cfg):
@@ -173,6 +198,15 @@ class CatalogValidationTests(unittest.TestCase):
             for hk in cfg.get("hooks", []):
                 self.assertRegex(hk["app"], IDENT_RE)
                 self.assertRegex(hk["action"], IDENT_RE)
+            for inst_id, app_cfg in (cfg.get("apps") or {}).items():
+                self.assertRegex(inst_id, IDENT_RE)
+                if isinstance(app_cfg, Mapping):
+                    if "app" in app_cfg:
+                        self.assertRegex(app_cfg["app"], IDENT_RE)
+                    for hk in app_cfg.get("hooks", []):
+                        if "app" in hk:
+                            self.assertRegex(hk["app"], IDENT_RE)
+                        self.assertRegex(hk["action"], IDENT_RE)
             for pr in cfg.get("presets", []):
                 self.assertRegex(pr["app"], IDENT_RE)
                 self.assertRegex(pr["name"], IDENT_RE)
@@ -181,12 +215,12 @@ class CatalogValidationTests(unittest.TestCase):
         preset = json.loads(
             (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
         )
-        reviewers = preset["gates"]["reviewers"]
-        by_kind = {r["kind"]: r for r in reviewers}
-        self.assertIn("auto-review", by_kind)
-        self.assertIn("human-approval", by_kind)
+        self.assertEqual(preset["version"], 3)
+        apps_cfg = preset["apps"]
+        self.assertIn("auto-review", apps_cfg)
+        self.assertIn("human-approval", apps_cfg)
         self.assertEqual(
-            by_kind["human-approval"]["exclude_body_markers"],
+            apps_cfg["human-approval"]["exclude_body_markers"],
             ["<!-- auto-review:", "Automated review. Not an approval."],
         )
 
@@ -205,6 +239,10 @@ class CatalogValidationTests(unittest.TestCase):
                 "starter": ("action.describe", {}),
                 "local-worktree": ("workspace.resolve_project_root", {"raw_path": "."}),
                 "github": (
+                    "guard.eval",
+                    {"command_tokens": ["gh", "pr", "merge"], "tool_name": "run_command"},
+                ),
+                "github-issues": (
                     "tracker.extract_refs",
                     {"text": "Fixes acme/demo#12", "options": {"repos": ["acme/demo"]}},
                 ),
@@ -236,6 +274,26 @@ class CatalogValidationTests(unittest.TestCase):
                         "context": {},
                     },
                 ),
+                "diff-budget": (
+                    "action.run",
+                    {
+                        "action": "check",
+                        "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
+                    },
+                ),
+                "pr-policy": (
+                    "reviewer.evaluate",
+                    {
+                        "pr": {
+                            "body": "summary",
+                            "base_ref": "main",
+                            "head_ref": "feat/x",
+                            "labels": [],
+                            "changed_files": [],
+                        },
+                        "context": {"finding_commits": []},
+                    },
+                ),
                 "human-approval": (
                     "reviewer.evaluate",
                     {
@@ -264,6 +322,14 @@ class CatalogValidationTests(unittest.TestCase):
                 "antigravity": (
                     "harness.check",
                     {"target_dir": str(tmp_path / "missing-plugin"), "delivery_gate_bin": "delivery-gate"},
+                ),
+                "claude-code": (
+                    "harness.check",
+                    {"target_dir": str(tmp_path / "missing-claude"), "delivery_gate_bin": "delivery-gate"},
+                ),
+                "cursor": (
+                    "harness.check",
+                    {"target_dir": str(tmp_path / "missing-cursor"), "delivery_gate_bin": "delivery-gate"},
                 ),
             }
             for name, entry in APP_ENTRYPOINTS.items():
@@ -399,7 +465,11 @@ class CatalogValidationTests(unittest.TestCase):
         )
         self.assertEqual(
             index["presets"]["strict-code-gates"]["requires_apps"],
-            ["test-writer"],
+            ["check-run", "diff-budget", "pr-policy", "test-writer"],
+        )
+        self.assertEqual(
+            index["presets"]["agent-devcontainers-github"]["requires_apps"],
+            ["agent-devcontainers-orchestrator", "github"],
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -413,29 +483,39 @@ class CatalogValidationTests(unittest.TestCase):
                 b"# composed-strict\n\nCompose base presets transitively.\n"
             )
             composed_preset = {
-                "version": 2,
+                "version": 3,
                 "tags": ["composed", "strict"],
                 "presets": [
                     {"app": "official", "name": "agent-devcontainers-github"},
                     {"app": "official", "name": "github-reviewers"},
                 ],
-                "hooks": [
+                "roles": {"tracker": {"enabled": False}},
+                "apps": {
+                    "pr-auto-assign": {
+                        "hooks": [
+                            {
+                                "id": "pr-auto-assign",
+                                "stage": "open_pr",
+                                "when": "after",
+                                "mode": "sync",
+                                "action": "assign",
+                            }
+                        ]
+                    },
+                    "disabled-starter": {"app": "starter", "enabled": False},
+                    "github-issues": {"enabled": True},
+                },
+                "path_rules": [
                     {
-                        "id": "pr-auto-assign",
-                        "stage": "open_pr",
-                        "when": "after",
-                        "mode": "sync",
-                        "app": "pr-auto-assign",
-                        "action": "assign",
+                        "name": "docs-only",
+                        "when_all_files_match": ["*.md"],
+                        "apps": {"executors": {"enabled": False}},
+                        "roles": {"reviewer": {"enabled": False}},
                     },
                     {
-                        "id": "disabled-starter",
-                        "stage": "open_pr",
-                        "when": "after",
-                        "mode": "sync",
-                        "app": "starter",
-                        "action": "echo",
-                        "enabled": False,
+                        "name": "extra-self-review",
+                        "when_all_files_match": ["src/**"],
+                        "apps": {"self-review": {}},
                     },
                 ],
             }
@@ -451,8 +531,30 @@ class CatalogValidationTests(unittest.TestCase):
                     "check-run",
                     "human-approval",
                     "pr-auto-assign",
+                    "github-issues",
+                    "self-review",
                 ],
             )
+
+            # roles.<role>.enabled: false disables prior-layer apps providing that role.
+            override_dir = copy_root / "presets" / "no-tracker"
+            override_dir.mkdir()
+            (override_dir / "README.md").write_bytes(b"# no-tracker\n\nDisable inherited tracker.\n")
+            (override_dir / "preset.json").write_bytes(
+                (
+                    json.dumps(
+                        {
+                            "version": 3,
+                            "tags": ["composed"],
+                            "presets": [{"app": "official", "name": "composed-strict"}],
+                            "roles": {"tracker": {"enabled": False}},
+                        }
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            compiled_no_tr = build_index.compile_index(copy_root)
+            self.assertNotIn("github-issues", compiled_no_tr["presets"]["no-tracker"]["requires_apps"])
 
             # Cycles in same-catalog presets must fail compilation.
             cycle_a = copy_root / "presets" / "cycle-a"
@@ -462,11 +564,56 @@ class CatalogValidationTests(unittest.TestCase):
             (cycle_a / "README.md").write_bytes(b"# cycle-a\n\nCycle test.\n")
             (cycle_b / "README.md").write_bytes(b"# cycle-b\n\nCycle test.\n")
             (cycle_a / "preset.json").write_bytes(
-                (json.dumps({"version": 2, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-b"}]}) + "\n").encode("utf-8")
+                (json.dumps({"version": 3, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-b"}]}) + "\n").encode("utf-8")
             )
             (cycle_b / "preset.json").write_bytes(
-                (json.dumps({"version": 2, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-a"}]}) + "\n").encode("utf-8")
+                (json.dumps({"version": 3, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-a"}]}) + "\n").encode("utf-8")
             )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+    def test_build_nuitka_stages_docs_and_computes_files_sha256(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            dist_dir = Path(tmp) / "dist"
+            dist_dir.mkdir()
+            (dist_dir / "agent-devcontainers-orchestrator").write_bytes(b"bin")
+            copied = build_nuitka.stage_app_metadata(
+                REPO_ROOT / "apps" / "agent-devcontainers-orchestrator",
+                dist_dir,
+            )
+            self.assertEqual(copied, ["app.json", "AGENTS.md", "SKILL.md"])
+            fmap = build_nuitka.collect_files_sha256(dist_dir)
+            self.assertEqual(
+                fmap["AGENTS.md"],
+                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "AGENTS.md"),
+            )
+            self.assertEqual(
+                fmap["SKILL.md"],
+                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "SKILL.md"),
+            )
+            self.assertEqual(
+                fmap["app.json"],
+                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json"),
+            )
+
+    def test_build_index_rejects_v2_keys_in_v3_preset_and_crlf_agents_md(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            bad_preset = copy_root / "presets" / "github-reviewers" / "preset.json"
+            bad_preset.write_bytes(
+                (json.dumps({"version": 3, "tags": ["bad"], "gates": {"reviewers": []}}) + "\n").encode("utf-8")
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            (copy_root / "apps" / "starter" / "AGENTS.md").write_bytes(b"# starter\r\n\r\nCRLF.\r\n")
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
 
