@@ -24,7 +24,6 @@ STATIC_BUNDLE_FILES = (
     "assets/logo.svg",
     "skills/project-onboarding/SKILL.md",
     "skills/slot-delivery/SKILL.md",
-    "skills/slot-delivery/scripts/deliver.py",
 )
 RENDERED_FILES = ("mcp_config.json", "hooks.json")
 

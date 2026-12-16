@@ -26,7 +26,7 @@
         "guard"
       ],
       "aliases": [],
-      "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+      "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
       "tags": [
         "antigravity",
         "harness",
@@ -39,7 +39,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "2ddc6b36708c9be518b3445b1f097fb26038f990dec6696b959a81abbe0d3eef",
+      "manifest_sha256": "a9124590016573037983b5f9fa537e65731eb130bdce0b2854e68165d97af2ac",
       "artifacts": {
         "windows-amd64": {
           "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.3/antigravity-0.1.3-windows-amd64.zip",

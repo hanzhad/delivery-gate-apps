@@ -8,7 +8,7 @@
     "harness",
     "guard"
   ],
-  "summary": "Install the Antigravity plugin bundle, MCP server definitions, standalone guard binary, and thin deliver.py bridge.",
+  "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
   "tags": [
     "antigravity",
     "harness",
@@ -21,8 +21,7 @@
   "env_prefixes": [],
   "guard": {
     "protected_paths": [
-      ".handbook/**",
-      ".gemini/config/**"
+      ".gemini/config/plugins/delivery-gate/**"
     ],
     "mutating_tools": [
       "write_file",
@@ -121,17 +120,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "presets": [
-        {
-          "app": "official",
-          "name": "dev-slots-github"
-        }
-      ],
-      "forge": {
-        "kind": "github",
-        "repo": "acme/demo"
-      }
+      "version": 2
     }
   }
 }
