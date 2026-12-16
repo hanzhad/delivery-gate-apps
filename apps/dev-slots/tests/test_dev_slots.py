@@ -68,7 +68,7 @@ class DevSlotsAppTests(unittest.TestCase):
                     "id": 1,
                     "method": "initialize",
                     "params": {
-                        "app": "agent-devcontainers",
+                        "app": "dev-slots",
                         "config": {"options": {"transport": "docker"}},
                         "env": {"state_dir": str(state_dir)},
                     },

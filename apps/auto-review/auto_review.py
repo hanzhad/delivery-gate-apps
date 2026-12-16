@@ -70,6 +70,56 @@ def _trusted_set(opts: Mapping[str, Any]) -> set[str]:
     return {s for x in items if (s := _lw(x).strip())}
 
 
+def _is_self_binary(candidate: str) -> bool:
+    try:
+        cand = Path(candidate).resolve()
+        exe = Path(sys.executable).resolve()
+    except OSError:
+        return False
+    if cand == exe:
+        return True
+    try:
+        cand.relative_to(exe.parent)
+        return True
+    except ValueError:
+        return False
+
+
+def _which_auto_review() -> str | None:
+    found = shutil.which("auto-review")
+    if found and not _is_self_binary(found):
+        return found
+    if not found:
+        return None
+    # shutil.which resolved to this binary (for example, Windows cwd shadowing).
+    # Search PATH entries explicitly, excluding empty entries, '.', and self-matches.
+    path_env = os.environ.get("PATH", "")
+    if not path_env:
+        return None
+    exts = (
+        [e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if e]
+        if os.name == "nt"
+        else [""]
+    )
+    for raw_dir in path_env.split(os.pathsep):
+        entry = raw_dir.strip().strip('"')
+        if not entry or entry in (".", os.curdir):
+            continue
+        base = Path(entry)
+        if not base.is_dir():
+            continue
+        names = ["auto-review"] + [f"auto-review{ext}" for ext in exts if ext]
+        for name in names:
+            cand = base / name
+            if cand.is_file() and os.access(cand, os.X_OK) and not _is_self_binary(str(cand)):
+                return str(cand)
+    return None
+
+
+def _has_local_auto_review_cli() -> bool:
+    return _which_auto_review() is not None
+
+
 class AutoReviewApp(StdioApp):
     name = "auto-review"
     version = "0.1.0"
@@ -121,17 +171,18 @@ class AutoReviewApp(StdioApp):
         ws_map = ws if isinstance(ws, Mapping) else {}
         ws_kind = str(ws_map.get("kind") or "")
         ws_opts = ws_map.get("options") if isinstance(ws_map.get("options"), Mapping) else {}
-        if not tg and ws_kind in ("agent-devcontainers", "dev-slots") and shutil.which("auto-review") is None:
+        local_bin = _which_auto_review()
+        if not tg and ws_kind in ("agent-devcontainers", "dev-slots") and local_bin is None:
             tg = str(ws_opts.get("ssh_target") or "").strip()
             if not tg and str(ws_opts.get("transport") or "").strip().lower() == "wsl":
                 tg = "wsl"
-        if not tg and self._default_runner and os.name == "nt" and shutil.which("auto-review") is None and shutil.which("wsl.exe"):
+        if not tg and self._default_runner and os.name == "nt" and local_bin is None and shutil.which("wsl.exe"):
             tg = "wsl"
         if tg.lower() == "wsl":
             return ["wsl.exe", "--", "bash", "-lc", f"auto-review {sub} --json"]
         if tg and tg.lower() != "local":
             return ["ssh", "-T", tg, f"auto-review {sub} --json"]
-        return ["auto-review", sub, "--json"]
+        return [local_bin or "auto-review", sub, "--json"]
 
     def _read_registry(self, opts: Mapping[str, Any], ctx: Mapping[str, Any]) -> Any:
         pf = self._projects_file or (

@@ -1,6 +1,6 @@
 # dev-slots
 
-`dev-slots` (alias `agent-devcontainers`) implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` Operator JSON API.
+`dev-slots` implements `WorkspacePort` and slot guard rules over the `devcontainer-orchestrator` Operator JSON API.
 
 ## Provides
 

@@ -25,7 +25,7 @@ The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and
 | :--- | :--- | :--- | :--- |
 | `antigravity` | — | `harness`, `guard` | Install the Antigravity plugin bundle, MCP server definitions, standalone `guard` binary, and thin `deliver.py` bridge. |
 | `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts and daemon health via the `auto-review` CLI. |
-| `dev-slots` | `agent-devcontainers` | `workspace`, `guard` | Manage isolated `devcontainer-orchestrator` slots, lease tokens, filesystem operations, and slot command guards. |
+| `dev-slots` | — | `workspace`, `guard` | Manage isolated `devcontainer-orchestrator` slots, lease tokens, filesystem operations, and slot command guards. |
 | `github` | `github-issues` | `forge`, `tracker`, `guard` | Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and `gh` CLI guard rules. |
 | `linear` | — | `tracker` | Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL. |
 | `local-worktree` | — | `workspace`, `guard` | Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards. |
@@ -40,7 +40,6 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 | :--- | :--- | :--- |
 | `local-worktree-github` | `local-worktree`, `github` | Configure `local-worktree` workspaces with GitHub forge and docs-only path relaxation. |
 | `dev-slots-github` | `dev-slots`, `github` | Configure `dev-slots` workspaces with GitHub forge and docs-only path relaxation. |
-| `agent-devcontainers-github` | `agent-devcontainers`, `github` | Configure `agent-devcontainers` workspaces with GitHub forge, `gh_guard` rules, and docs-only path relaxation. |
 | `github-autoreview` | `auto-review` | Require `auto-review` and `human-approval` while excluding automated review body markers. |
 | `strict-code-gates` | — | Require CI checks, linter checks, open task references, and test-writer validation. |
 

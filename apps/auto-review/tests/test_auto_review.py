@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _APP_DIR = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _APP_DIR.parents[1]
@@ -126,6 +128,24 @@ class AutoReviewAppTests(unittest.TestCase):
         })
         self.assertTrue(resp["ok"])
         self.assertEqual(resp["result"]["status"], "BLOCKED_INFRA")
+
+    def test_windows_self_shadowing_falls_back_to_wsl(self) -> None:
+        app = AutoReviewApp()
+
+        def fake_which(name: str, *_args, **_kwargs) -> str | None:
+            if name == "auto-review":
+                return sys.executable
+            if name == "wsl.exe":
+                return r"C:\Windows\System32\wsl.exe"
+            return None
+
+        with (
+            mock.patch("auto_review.os.name", "nt"),
+            mock.patch.dict(os.environ, {"PATH": ""}, clear=False),
+            mock.patch("auto_review.shutil.which", side_effect=fake_which),
+        ):
+            cmd = app._cmd("list", {}, {})
+        self.assertEqual(cmd, ["wsl.exe", "--", "bash", "-lc", "auto-review list --json"])
 
 
 if __name__ == "__main__":
