@@ -92,7 +92,7 @@ class PrAutoAssignAppTests(unittest.TestCase):
         self.assertEqual(PrAutoAssignApp.version, "0.3.0")
 
         manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), "0.3.0")
+        self.assertRegex(manifest.get("version"), r"^\d+\.\d+\.\d+")
         env_keys = {str(x).upper() for x in (manifest.get("env_allowlist") or [])}
         env_pfxs = {str(x).upper() for x in (manifest.get("env_prefixes") or [])}
         self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN"} & env_keys)

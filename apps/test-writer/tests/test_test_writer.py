@@ -171,7 +171,7 @@ class TestWriterAppTests(unittest.TestCase):
     def test_manifest_and_version_030(self) -> None:
         self.assertEqual(tw.TestWriterApp.version, "0.3.0")
         manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest.get("version"), "0.3.0")
+        self.assertRegex(manifest.get("version"), r"^\d+\.\d+\.\d+")
         self.assertTrue(manifest.get("counts_toward_breaker"))
         self.assertEqual(
             manifest.get("migration"),

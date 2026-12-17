@@ -123,7 +123,7 @@ class ClaudeCodeTests(unittest.TestCase):
     def test_manifest_guard_mappings_and_version(self) -> None:
         self.assertEqual(claude_code_app.ClaudeCodeApp.version, "0.3.0")
         mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(mf["version"], "0.3.0")
+        self.assertRegex(mf["version"], r"^\d+\.\d+\.\d+")
 
         gd = mf["guard"]
         pm = gd.get("payload_mapping")

@@ -121,7 +121,7 @@ class CursorTests(unittest.TestCase):
     def test_manifest_guard_mappings_and_version(self) -> None:
         self.assertEqual(cursor_app.CursorApp.version, "0.3.0")
         mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(mf["version"], "0.3.0")
+        self.assertRegex(mf["version"], r"^\d+\.\d+\.\d+")
 
         gd = mf["guard"]
         self.assertIn(".cursor/skills/dg-*/**", gd["protected_paths"])

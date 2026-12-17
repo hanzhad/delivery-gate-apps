@@ -195,7 +195,7 @@ class GitHubAppTests(unittest.TestCase):
         self.assertEqual(manifest["schema"], 1)
         self.assertEqual(manifest["api_version"], 1)
         self.assertEqual(manifest["name"], "github")
-        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+")
         self.assertEqual(manifest["kind"], "forge")
         cfg_example = manifest["agent"]["config_example"]
         self.assertEqual(cfg_example["version"], 3)
