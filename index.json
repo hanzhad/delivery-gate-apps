@@ -430,7 +430,8 @@
       "api_version": 1,
       "kind": "tracker",
       "provides": [
-        "tracker"
+        "tracker",
+        "guard"
       ],
       "aliases": [],
       "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
@@ -445,7 +446,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "32a2e0e20a2fc05ebcb6c3c295186675065874eb72310db9f8c9caad6695c72c",
+      "manifest_sha256": "69d92f10b247f1c59333a7e81e564c07e8f80a1ffd01216cc59a6e5ba4560bf1",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
@@ -516,7 +517,8 @@
       "api_version": 1,
       "kind": "tracker",
       "provides": [
-        "tracker"
+        "tracker",
+        "guard"
       ],
       "aliases": [],
       "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
@@ -532,7 +534,7 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "e91dca45d02cefc5b752aff75f11f7995408a0518b9622768fefea43f5d0ff9a",
+      "manifest_sha256": "98a2754402c025764628839761463ad1824629b02f8d27df00bff2b37a5284fb",
       "files": {
         "AGENTS.md": "20c913c07bec9c69b1f34b4364ad71297549adf4d0e54292a2bf5f2373fc528f"
       },

@@ -5,7 +5,8 @@
   "api_version": 1,
   "kind": "tracker",
   "provides": [
-    "tracker"
+    "tracker",
+    "guard"
   ],
   "capabilities": [
     "plan_sync"

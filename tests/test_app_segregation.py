@@ -622,6 +622,25 @@ def _b_ghi_markers(tc: unittest.TestCase) -> None:
     tc.assertIn("<!-- plan:feat/x -->", patched[-1]["body"])
 
 
+def _b_ghi_guard(tc: unittest.TestCase) -> None:
+    tc.assertEqual(_manifest("github-issues")["provides"], ["tracker", "guard"])
+    mod = _load_module("github-issues", "github_issues_app.py")
+
+    def _run(cmd: list[str], **_kw: Any) -> Any:
+        if cmd[-1].endswith("/10"):
+            return mod.ExecResult(0, json.dumps({"number": 10, "title": "Epic", "body": "Goal", "state": "open"}), "")
+        return mod.ExecResult(0, json.dumps({"number": 42, "title": "Sub", "body": "Part of #10", "state": "open"}), "")
+
+    with tempfile.TemporaryDirectory() as sd:
+        _, app = _init_app("github-issues", {"options": {"repos": ["acme/demo"]}}, env={"state_dir": sd}, runner=_run)
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "run_command", "tokens": ["gh", "issue", "create", "--title", "x"], "context": {}})["decision"]["action"], "allow")
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "slot_edit", "args": {"path": "a.py"}, "context": {"workspace_id": "w1", "branch": "feat/no-ref"}})["decision"]["action"], "deny")
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "slot_edit", "args": {"path": "a.py"}, "context": {"workspace_id": "w1", "branch": "feat/42-guard"}})["decision"]["action"], "allow")
+        tkt = _call(app, "tracker.get_tickets", {"refs": [{"tracker_kind": "github-issues", "key": "acme/demo#42", "raw": "#42"}]})
+        tc.assertEqual(tkt["status"], "VALID")
+        tc.assertEqual(tkt["tickets"][0]["parent"]["key"], "acme/demo#10")
+
+
 def _b_ha(reviews: list[dict[str, Any]], expected: str) -> Callable[[unittest.TestCase], None]:
     def _check(tc: unittest.TestCase) -> None:
         _, app = _init_app("human-approval", {"options": {"exclude_body_markers": ["<!-- bot:"]}})
@@ -659,6 +678,19 @@ def _b_lin_key(tc: unittest.TestCase) -> None:
     _, app = _init_app("linear")
     with mock.patch.dict(os.environ, {"LINEAR_API_KEY": ""}, clear=False):
         tc.assertEqual(_call(app, "tracker.validate_open", {"key": "ENG-1"})["status"], "BLOCKED_INFRA")
+
+
+def _b_lin_guard(tc: unittest.TestCase) -> None:
+    tc.assertEqual(_manifest("linear")["provides"], ["tracker", "guard"])
+    tr = lambda _q, _v: {"data": {"issue": {"id": "u42", "identifier": "ENG-42", "title": "Sub", "description": "Body", "state": {"name": "Started", "type": "started"}, "parent": {"identifier": "ENG-10", "title": "Epic", "description": "Goal", "state": {"name": "Todo", "type": "unstarted"}}}}}
+    with tempfile.TemporaryDirectory() as sd:
+        _, app = _init_app("linear", {"options": {"teams": ["ENG"]}}, env={"state_dir": sd}, transport=tr)
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "save_issue", "args": {"title": "x"}, "context": {}})["decision"]["action"], "allow")
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "slot_edit", "args": {"path": "a.py"}, "context": {"workspace_id": "w1", "branch": "feat/no-ref"}})["decision"]["action"], "deny")
+        tc.assertEqual(_call(app, "guard.eval", {"tool_name": "slot_edit", "args": {"path": "a.py"}, "context": {"workspace_id": "w1", "branch": "feat/eng-42-guard"}})["decision"]["action"], "allow")
+        tkt = _call(app, "tracker.get_tickets", {"refs": [{"tracker_kind": "linear", "key": "ENG-42", "raw": "ENG-42"}]})
+        tc.assertEqual(tkt["status"], "VALID")
+        tc.assertEqual(tkt["tickets"][0]["parent"]["key"], "ENG-10")
 
 
 def _b_lw_repo(fn: Callable[[unittest.TestCase, Any, Path, Path], None]) -> Callable[[unittest.TestCase], None]:
@@ -833,6 +865,7 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "plan_and_task_markers": _b_ghi_markers,
         "repos_scope_enforced": lambda tc: tc.assertEqual(_call(_init_app("github-issues", {"options": {"repos": ["acme/demo"]}})[1], "tracker.validate_open", {"key": "other/repo#1"})["status"], "INVALID"),
         "auth_failure_blocked_infra": lambda tc: tc.assertEqual(_call(_init_app("github-issues", runner=lambda _c, **_kw: _load_module("github-issues", "github_issues_app.py").ExecResult(1, "", "not logged into"))[1], "tracker.health", {})["status"], "BLOCKED_INFRA"),
+        "guard_and_get_tickets": _b_ghi_guard,
     },
     "human-approval": {
         "min_approvals_head_sha": _b_ha([], "NEEDS_OWNER"),
@@ -845,6 +878,7 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "teams_allowlist_enforced": _b_lin_teams,
         "plan_and_task_markers": _b_lin_markers,
         "missing_api_key_blocked_infra": _b_lin_key,
+        "guard_and_get_tickets": _b_lin_guard,
     },
     "local-worktree": {
         "acquire_and_resume_lease": _b_lw_repo(lambda tc, app, repo, _sd: (acq := _call(app, "workspace.acquire", {"project_root": str(repo), "holder": "s1", "session_id": "s1"}), tc.assertEqual(_call(app, "workspace.resume", {"project_root": str(repo), "workspace_id": acq["workspace_id"], "holder": "s1"})["workspace_id"], acq["workspace_id"]), _call(app, "workspace.release", {"project_root": str(repo), "workspace_id": acq["workspace_id"], "holder": "s1", "discard": True}))[0]),

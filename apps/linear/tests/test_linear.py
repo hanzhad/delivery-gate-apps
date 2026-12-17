@@ -6,6 +6,8 @@ import io
 import json
 import os
 import sys
+import tempfile
+import time
 import unittest
 import urllib.error
 from pathlib import Path
@@ -632,6 +634,394 @@ class LinearAppTests(unittest.TestCase):
         self.assertTrue(val_res["ok"])
         self.assertTrue(val_res["result"]["valid"])
         self.assertEqual(val_res["result"]["status"], "VALID")
+
+
+class LinearGuardAndEpicTests(unittest.TestCase):
+    def _init_app(
+        self,
+        *,
+        transport=None,
+        state_dir: Path | None = None,
+        teams: list[str] | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> tuple[LinearApp, dict]:
+        app = LinearApp(transport=transport)
+        env = dict(extra_env or {})
+        if state_dir is not None:
+            env["state_dir"] = str(state_dir)
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "app": "linear",
+                "config": {"options": {"teams": teams if teams is not None else ["ENG"]}},
+                "env": env,
+            },
+        })
+        self.assertTrue(resp["ok"], resp)
+        return app, resp["result"]
+
+    def _guard(
+        self,
+        app: LinearApp,
+        tool_name: str,
+        *,
+        tokens: list[str] | None = None,
+        args: dict | None = None,
+        context: dict | None = None,
+        req_id: int = 2,
+    ) -> dict:
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": req_id,
+            "method": "guard.eval",
+            "params": {
+                "tool_name": tool_name,
+                "tokens": tokens or [],
+                "args": args,
+                "context": context or {},
+            },
+        })
+        self.assertTrue(resp["ok"], resp)
+        return resp["result"]
+
+    def _assert_allow(self, result: dict) -> None:
+        dec = result.get("decision") or {}
+        self.assertEqual(dec.get("action"), "allow", result)
+
+    def _assert_deny(self, result: dict) -> None:
+        dec = result.get("decision") or {}
+        self.assertEqual(dec.get("action"), "deny", result)
+        self.assertTrue(str(dec.get("reason") or "").strip(), result)
+
+    def test_manifest_provides_guard_and_preserves_env(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("provides"), ["tracker", "guard"])
+        self.assertEqual(manifest.get("env_allowlist"), ["LINEAR_API_KEY"])
+        self.assertEqual(manifest.get("env_prefixes"), ["LINEAR_"])
+
+        _, init_res = self._init_app()
+        self.assertEqual(init_res.get("provides"), ["tracker", "guard"])
+
+    def test_guard_allows_save_issue_without_ask_or_deny(self) -> None:
+        calls: list[str] = []
+
+        def fail_transport(query: str, variables: dict) -> dict:
+            calls.append(query)
+            raise AssertionError(f"unexpected GraphQL call: {query}")
+
+        app, _ = self._init_app(transport=fail_transport)
+        ctx = {
+            "workspace_id": "ws-1",
+            "branch": "feat/no-ticket-yet",
+            "task_id": "",
+            "active_roles": {"tracker": {"enabled": True}},
+        }
+        cases = (
+            ("save_issue", {"title": "New task", "team": "ENG"}),
+            ("mcp_linear_save_issue", {"title": "New task"}),
+            ("call_mcp_tool", {"ServerName": "linear_linear", "ToolName": "save_issue", "Arguments": {"title": "New"}}),
+        )
+        for tool, args in cases:
+            with self.subTest(tool=tool):
+                self._assert_allow(self._guard(app, tool, args=args, context=ctx))
+        self.assertEqual(calls, [])
+
+    def test_extract_refs_branch_case_insensitive(self) -> None:
+        app_eng, _ = self._init_app(teams=["ENG"])
+        for text, expected in (
+            ("feat/eng-42-guard", ["ENG-42"]),
+            ("fix/eng-42-and-ENG-42", ["ENG-42"]),
+            ("feat/ops-7-other", []),
+        ):
+            with self.subTest(text=text):
+                res, _ = app_eng.handle_frame({
+                    "api_version": 1,
+                    "id": 2,
+                    "method": "tracker.extract_refs",
+                    "params": {"text": text},
+                })
+                self.assertTrue(res["ok"], res)
+                self.assertEqual([r["key"] for r in res["result"]["refs"]], expected)
+
+        app_all, _ = self._init_app(teams=["*"])
+        res_all, _ = app_all.handle_frame({
+            "api_version": 1,
+            "id": 3,
+            "method": "tracker.extract_refs",
+            "params": {"text": "chore/utf-8-sha-256-eng-7"},
+        })
+        self.assertEqual([r["key"] for r in res_all["result"]["refs"]], ["ENG-7"])
+
+        res_md, _ = app_all.handle_frame({
+            "api_version": 1,
+            "id": 4,
+            "method": "tracker.extract_refs",
+            "params": {"text": "feat/md-12-docs", "options": {"teams": ["MD"]}},
+        })
+        self.assertEqual([r["key"] for r in res_md["result"]["refs"]], ["MD-12"])
+
+    def test_validate_open_and_get_tickets_with_parent_epic(self) -> None:
+        queries: list[str] = []
+
+        def epic_transport(query: str, variables: dict) -> dict:
+            queries.append(query)
+            issue_id = variables.get("id")
+            if issue_id == "ENG-42":
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "u-42",
+                            "identifier": "ENG-42",
+                            "title": "Add guard",
+                            "description": "Problem\nBoundaries",
+                            "state": {"name": "In Progress", "type": "started"},
+                            "parent": {
+                                "identifier": "ENG-10",
+                                "title": "Parent epic",
+                                "description": "Epic context",
+                                "state": {"name": "Backlog", "type": "backlog"},
+                            },
+                        }
+                    }
+                }
+            if issue_id == "ENG-43":
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "u-43",
+                            "identifier": "ENG-43",
+                            "title": "Standalone",
+                            "description": "Body",
+                            "state": {"name": "Todo", "type": "unstarted"},
+                            "parent": None,
+                        }
+                    }
+                }
+            if issue_id == "ENG-44":
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "u-44",
+                            "identifier": "ENG-44",
+                            "title": "Done",
+                            "description": "Finished",
+                            "state": {"name": "Done", "type": "completed"},
+                            "parent": None,
+                        }
+                    }
+                }
+            return {"data": {"issue": None}}
+
+        app, _ = self._init_app(transport=epic_transport)
+
+        val_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 2,
+            "method": "tracker.validate_open",
+            "params": {"key": "ENG-42"},
+        })
+        self.assertTrue(val_res["ok"], val_res)
+        vr = val_res["result"]
+        self.assertEqual(vr["status"], "VALID")
+        self.assertTrue(vr["valid"])
+        self.assertIn("parent", queries[-1])
+        self.assertIn("description", queries[-1])
+        self.assertIn("title", queries[-1])
+        self.assertEqual(
+            vr["tickets"],
+            [
+                {
+                    "key": "ENG-42",
+                    "title": "Add guard",
+                    "body": "Problem\nBoundaries",
+                    "state": "open",
+                    "parent": {
+                        "key": "ENG-10",
+                        "title": "Parent epic",
+                        "body": "Epic context",
+                        "state": "open",
+                    },
+                }
+            ],
+        )
+
+        get_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 3,
+            "method": "tracker.get_tickets",
+            "params": {"refs": [{"tracker_kind": "linear", "key": "ENG-43", "raw": "ENG-43"}]},
+        })
+        self.assertEqual(get_res["result"]["status"], "VALID")
+        self.assertIsNone(get_res["result"]["tickets"][0]["parent"])
+
+        closed_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 4,
+            "method": "tracker.get_tickets",
+            "params": {"refs": [{"tracker_kind": "linear", "key": "ENG-44", "raw": "ENG-44"}]},
+        })
+        self.assertEqual(closed_res["result"]["status"], "INVALID")
+        self.assertEqual(closed_res["result"]["tickets"][0]["state"], "closed")
+
+        missing_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 5,
+            "method": "tracker.get_tickets",
+            "params": {"refs": [{"tracker_kind": "linear", "key": "ENG-404", "raw": "ENG-404"}]},
+        })
+        self.assertEqual(missing_res["result"]["status"], "INVALID")
+        self.assertEqual(missing_res["result"]["tickets"], [])
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            infra_app, _ = self._init_app()
+            infra_res, _ = infra_app.handle_frame({
+                "api_version": 1,
+                "id": 2,
+                "method": "tracker.get_tickets",
+                "params": {"refs": [{"tracker_kind": "linear", "key": "ENG-42", "raw": "ENG-42"}]},
+            })
+            self.assertEqual(infra_res["result"]["status"], "BLOCKED_INFRA")
+            self.assertEqual(infra_res["result"]["tickets"], [])
+
+    def test_guard_context_tickets_and_disabled_tracker_role(self) -> None:
+        calls: list[str] = []
+
+        def fail_transport(query: str, variables: dict) -> dict:
+            calls.append(query)
+            raise AssertionError(f"unexpected GraphQL call: {query}")
+
+        app, _ = self._init_app(transport=fail_transport)
+        open_ticket = {"key": "ENG-42", "title": "T", "body": "", "state": "open", "parent": None}
+        closed_ticket = {"key": "ENG-42", "title": "T", "body": "", "state": "closed", "parent": None}
+
+        self._assert_allow(
+            self._guard(
+                app,
+                "slot_edit",
+                args={"path": "src/app.py"},
+                context={"active_roles": {"tracker": {"enabled": True}}, "tickets": [open_ticket]},
+            )
+        )
+        self._assert_deny(
+            self._guard(
+                app,
+                "slot_edit",
+                args={"path": "src/app.py"},
+                context={"active_roles": {"tracker": {"enabled": True}}, "tickets": [closed_ticket]},
+            )
+        )
+        self._assert_allow(
+            self._guard(
+                app,
+                "slot_edit",
+                args={"path": "src/app.py"},
+                context={"active_roles": {"tracker": {"enabled": False}}, "branch": "feat/no-ticket"},
+            )
+        )
+        self.assertEqual(calls, [])
+
+    def test_guard_pre_edit_gate_and_sub_5ms_state_dir_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            sd = Path(tmp) / "state"
+            calls: list[str] = []
+
+            def open_transport(query: str, variables: dict) -> dict:
+                calls.append(str(variables.get("id") or ""))
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "u-42",
+                            "identifier": "ENG-42",
+                            "title": "Open",
+                            "description": "",
+                            "state": {"name": "In Progress", "type": "started"},
+                            "parent": None,
+                        }
+                    }
+                }
+
+            app, _ = self._init_app(transport=open_transport, state_dir=sd)
+
+            for tool in ("slot_edit", "slot_write", "write_file", "edit_file"):
+                with self.subTest(missing_ref_tool=tool):
+                    self._assert_deny(
+                        self._guard(
+                            app,
+                            tool,
+                            args={"path": "src/app.py"},
+                            context={"workspace_id": "ws-1", "branch": "feat/no-ref", "task_id": ""},
+                        )
+                    )
+            self._assert_deny(
+                self._guard(
+                    app,
+                    "slot_edit",
+                    tokens=["src/app.py"],
+                    args=None,
+                    context={"workspace_id": "ws-1", "branch": "feat/no-ref", "task_id": ""},
+                )
+            )
+            self.assertEqual(calls, [])
+
+            ctx_open = {
+                "workspace_id": "ws-1",
+                "branch": "feat/eng-42-guard",
+                "task_id": "",
+                "active_roles": {"tracker": {"enabled": True}},
+            }
+            self._assert_allow(self._guard(app, "slot_edit", args={"path": "src/a.py"}, context=ctx_open))
+            self.assertEqual(len(calls), 1)
+
+            fresh_app, _ = self._init_app(transport=open_transport, state_dir=sd)
+            t0 = time.perf_counter()
+            cached_res = self._guard(fresh_app, "write_file", args={"path": "src/b.py"}, context=ctx_open)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.0
+            self._assert_allow(cached_res)
+            self.assertEqual(len(calls), 1)
+            self.assertLess(elapsed_ms, 5.0)
+
+            for miss_ctx in (
+                {**ctx_open, "workspace_id": "ws-2"},
+                {**ctx_open, "branch": "feat/eng-42-other"},
+            ):
+                calls_before = len(calls)
+                self._assert_allow(self._guard(fresh_app, "edit_file", args={"path": "src/c.py"}, context=miss_ctx))
+                self.assertEqual(len(calls), calls_before + 1)
+
+            closed_calls: list[str] = []
+
+            def closed_transport(_query: str, variables: dict) -> dict:
+                closed_calls.append(str(variables.get("id") or ""))
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "u-77",
+                            "identifier": "ENG-77",
+                            "title": "Done",
+                            "description": "",
+                            "state": {"name": "Done", "type": "completed"},
+                            "parent": None,
+                        }
+                    }
+                }
+
+            closed_app, _ = self._init_app(transport=closed_transport, state_dir=sd)
+            closed_ctx = {"workspace_id": "ws-closed", "branch": "main", "task_id": "ENG-77"}
+            self._assert_deny(self._guard(closed_app, "slot_write", args={"path": "src/x.py"}, context=closed_ctx))
+            self._assert_deny(self._guard(closed_app, "slot_write", args={"path": "src/x.py"}, context=closed_ctx))
+            self.assertEqual(len(closed_calls), 2)
+
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch(
+                "urllib.request.urlopen",
+                side_effect=urllib.error.URLError("down"),
+            ) as mocked_open:
+                infra_app, _ = self._init_app(state_dir=sd, extra_env={"LINEAR_API_KEY": "lin_key"})
+                infra_ctx = {"workspace_id": "ws-infra", "branch": "feat/eng-88-err", "task_id": ""}
+                self._assert_deny(self._guard(infra_app, "slot_edit", args={"path": "src/x.py"}, context=infra_ctx))
+                self._assert_deny(self._guard(infra_app, "slot_edit", args={"path": "src/x.py"}, context=infra_ctx))
+                self.assertEqual(mocked_open.call_count, 2)
 
 
 if __name__ == "__main__":
