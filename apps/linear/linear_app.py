@@ -33,6 +33,7 @@ _IGNORED_KEY_PREFIXES = (
     "ASN",
     "TLS",
 )
+STRICT_KEY_RE = re.compile(r"\b([A-Z][A-Z0-9]+-\d+)\b")
 KEY_RE = re.compile(
     r"\b(?!(?:"
     + "|".join(_IGNORED_KEY_PREFIXES)
@@ -210,12 +211,12 @@ class LinearApp(StdioApp):
     def extract_refs(self, params: dict[str, Any]) -> dict[str, Any]:
         text = str(params.get("text") or "")
         teams, _ = self._effective_teams(params)
-        keys = dict.fromkeys(m.group(1) for m in KEY_RE.finditer(text))
-        refs = [
-            {"tracker_kind": "linear", "key": k, "raw": k}
-            for k in keys
-            if "*" in teams or k.split("-", 1)[0] in teams
-        ]
+        keys = dict.fromkeys(m.group(1) for m in STRICT_KEY_RE.finditer(text))
+        refs = []
+        for k in keys:
+            prefix = k.split("-", 1)[0]
+            if prefix in teams or ("*" in teams and prefix not in _IGNORED_KEY_PREFIXES):
+                refs.append({"tracker_kind": "linear", "key": k, "raw": k})
         return {"refs": refs}
 
     def validate_open(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -225,7 +226,7 @@ class LinearApp(StdioApp):
             if isinstance(raw_ref, Mapping)
             else str(params.get("key") or "")
         ).strip()
-        if not KEY_RE.fullmatch(key):
+        if not STRICT_KEY_RE.fullmatch(key):
             return {
                 "valid": False,
                 "status": "INVALID",

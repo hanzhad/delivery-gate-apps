@@ -592,6 +592,47 @@ class LinearAppTests(unittest.TestCase):
         self.assertEqual(resps[4]["result"]["parent_id"], "ENG-10")
         self.assertEqual(len(resps[4]["result"]["slice_tickets"]), 4)
 
+    def test_explicit_team_key_matching_ignored_prose_prefix_validates_and_extracts(self) -> None:
+        def fake_transport(_query: str, variables: dict) -> dict:
+            if variables.get("id") == "MD-12":
+                return {
+                    "data": {
+                        "issue": {
+                            "id": "id-md-12",
+                            "identifier": "MD-12",
+                            "state": {"name": "In Progress", "type": "started"},
+                        }
+                    }
+                }
+            return {"data": {"issue": None}}
+
+        app = LinearApp(transport=fake_transport)
+        app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "linear", "config": {"options": {"teams": ["MD"]}}},
+        })
+
+        ext_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 2,
+            "method": "tracker.extract_refs",
+            "params": {"text": "Use UTF-8 and MD-12", "options": {"teams": ["MD"]}},
+        })
+        self.assertTrue(ext_res["ok"])
+        self.assertEqual([r["key"] for r in ext_res["result"]["refs"]], ["MD-12"])
+
+        val_res, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 3,
+            "method": "tracker.validate_open",
+            "params": {"key": "MD-12", "options": {"teams": ["MD"]}},
+        })
+        self.assertTrue(val_res["ok"])
+        self.assertTrue(val_res["result"]["valid"])
+        self.assertEqual(val_res["result"]["status"], "VALID")
+
 
 if __name__ == "__main__":
     unittest.main()
