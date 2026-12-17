@@ -19,7 +19,7 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 
 import build_index  # noqa: E402
 import build_nuitka  # noqa: E402
-import update_index_release  # noqa: E402
+import sync_release_checksums  # noqa: E402
 
 VALID_PROVIDES = frozenset(
     {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets"}
@@ -636,7 +636,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertNotIn("test_agent_required", text, readme_path)
             self.assertNotIn("dev-slots", text, readme_path)
 
-    def test_update_index_release_updates_checksums_and_manifest_hashes(self) -> None:
+    def test_sync_release_checksums_updates_checksums_and_manifest_hashes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = Path(tmp) / "repo"
             shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
@@ -644,15 +644,20 @@ class CatalogValidationTests(unittest.TestCase):
 
             sums_file = Path(tmp) / "SHA256SUMS.txt"
             digest = "f" * 64
-            sums_file.write_text(
-                f"{digest}  starter-0.2.0-linux-amd64.tar.gz\n", encoding="utf-8"
-            )
-            parsed = update_index_release.parse_checksums([sums_file])
-            update_index_release.update_catalog(
+            lines = []
+            for app_json in sorted((copy_root / "apps").glob("*/app.json")):
+                app_name = app_json.parent.name
+                manifest = json.loads(app_json.read_text(encoding="utf-8"))
+                for plat in sorted(manifest.get("artifacts", {})):
+                    ext = "zip" if plat.startswith("windows") else "tar.gz"
+                    lines.append(f"{digest}  {app_name}-0.2.0-{plat}.{ext}")
+            sums_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            sync_release_checksums.sync_release_checksums(
                 copy_root,
-                version="0.2.0",
+                tag="v0.2.0",
+                checksums_path=sums_file,
                 repo="acme/apps",
-                checksums=parsed,
             )
             updated_idx = json.loads((copy_root / "index.json").read_text(encoding="utf-8"))
             starter_art = updated_idx["apps"]["starter"]["artifacts"]["linux-amd64"]

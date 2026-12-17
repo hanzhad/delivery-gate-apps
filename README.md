@@ -77,7 +77,7 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 ## Cross-Platform Nuitka Builds
 
 The release workflow builds `--standalone` Nuitka archives for `windows-amd64`, `linux-amd64`, and `darwin-arm64` via `scripts/build_nuitka.py`.
-Run `scripts/update_index_release.py` after a release to populate archive `sha256` values and refresh `manifest_sha256` entries in `index.json`.
+The workflow runs `scripts/sync_release_checksums.py` after publishing a release to update `apps/*/app.json` archive `sha256` values and rebuild `index.json`.
 
 ## Verification
 
