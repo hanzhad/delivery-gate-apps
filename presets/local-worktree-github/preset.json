@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "tags": [
     "local-worktree",
     "github",
@@ -7,13 +7,11 @@
     "forge",
     "git-worktree"
   ],
-  "workspace": {
-    "kind": "local-worktree"
-  },
-  "forge": {
-    "kind": "github",
-    "default_branch": "main",
-    "approve_on_merge": true
+  "apps": {
+    "local-worktree": {},
+    "github": {
+      "approve_on_merge": true
+    }
   },
   "path_rules": [
     {
@@ -23,11 +21,24 @@
         "**/*.md",
         "docs/**"
       ],
-      "gates": {
-        "docs_only": true,
-        "ci_required": false,
-        "linter_required": false,
-        "task_required": false
+      "apps": {
+        "ci": {
+          "enabled": false
+        },
+        "lint": {
+          "enabled": false
+        },
+        "test-writer": {
+          "enabled": false
+        },
+        "executors": {
+          "enabled": false
+        }
+      },
+      "roles": {
+        "tracker": {
+          "enabled": false
+        }
       }
     }
   ]

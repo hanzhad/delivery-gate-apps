@@ -13,32 +13,26 @@
 
 ## Options
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `docs_only` | `boolean` | `false` | Skip validation for documentation-only pull requests. |
+No configuration options. Use `path_rules` to disable `executors` on documentation-only pull requests.
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "executors"
-      }
-    ]
-  },
-  "hooks": [
-    {
-      "id": "executors-validate",
-      "stage": "gate_evaluate",
-      "when": "before",
-      "mode": "sync",
-      "app": "executors",
-      "action": "validate"
+  "version": 3,
+  "apps": {
+    "executors": {
+      "hooks": [
+        {
+          "id": "executors-validate",
+          "stage": "gate_evaluate",
+          "when": "before",
+          "mode": "sync",
+          "action": "validate"
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 

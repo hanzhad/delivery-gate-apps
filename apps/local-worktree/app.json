@@ -19,11 +19,6 @@
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
-  "guard": {
-    "protected_paths": [
-      ".delivery-gate/**"
-    ]
-  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/local-worktree-0.2.2-windows-amd64.zip",
@@ -57,9 +52,9 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "workspace": {
-        "kind": "local-worktree"
+      "version": 3,
+      "apps": {
+        "local-worktree": {}
       }
     }
   }

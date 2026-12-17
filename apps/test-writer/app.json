@@ -8,6 +8,13 @@
     "reviewer",
     "hooks"
   ],
+  "option_weakening": {
+    "skip_test_writer": "true",
+    "require_commit": "false",
+    "test_globs": "subset_of_base",
+    "generated_globs": "subset_of_base",
+    "fixture_globs": "subset_of_base"
+  },
   "env_allowlist": [],
   "env_prefixes": [],
   "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
@@ -54,41 +61,55 @@
           "default": false,
           "description": "Require a [test-writer] commit when running the read-only verify action."
         },
-        "docs_only": {
-          "type": "boolean",
-          "default": false,
-          "description": "Bypass [test-writer] enforcement for documentation-only changes."
+        "test_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra glob patterns classified as test files."
+        },
+        "generated_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra glob patterns classified as zero-bucket generated files."
+        },
+        "fixture_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra glob patterns classified as zero-bucket fixture files."
         }
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "gates": {
-        "reviewers": [
-          {
-            "kind": "test-writer"
-          }
-        ]
-      },
-      "hooks": [
-        {
-          "id": "test-writer-run",
-          "stage": "implement",
-          "when": "before",
-          "mode": "sync",
-          "app": "test-writer",
-          "action": "run"
-        },
-        {
-          "id": "test-writer-verify",
-          "stage": "implement",
-          "when": "after",
-          "mode": "sync",
-          "app": "test-writer",
-          "action": "verify"
+      "version": 3,
+      "apps": {
+        "test-writer": {
+          "hooks": [
+            {
+              "id": "test-writer-run",
+              "stage": "implement",
+              "when": "before",
+              "mode": "sync",
+              "action": "run"
+            },
+            {
+              "id": "test-writer-verify",
+              "stage": "implement",
+              "when": "after",
+              "mode": "sync",
+              "action": "verify"
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }

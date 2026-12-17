@@ -64,22 +64,25 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "hooks": [
-        {
-          "id": "pr-auto-assign",
-          "stage": "open_pr",
-          "when": "after",
-          "mode": "sync",
-          "app": "pr-auto-assign",
-          "action": "assign",
-          "options": {
-            "assignees": [
-              "octocat"
-            ]
-          }
+      "version": 3,
+      "apps": {
+        "pr-auto-assign": {
+          "hooks": [
+            {
+              "id": "pr-auto-assign",
+              "stage": "open_pr",
+              "when": "after",
+              "mode": "sync",
+              "action": "assign",
+              "options": {
+                "assignees": [
+                  "octocat"
+                ]
+              }
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }

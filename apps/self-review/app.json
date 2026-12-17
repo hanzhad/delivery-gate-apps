@@ -61,21 +61,24 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "hooks": [
-        {
-          "id": "self-review",
-          "stage": "gate_evaluate",
-          "when": "before",
-          "mode": "sync",
-          "app": "self-review",
-          "action": "run",
-          "options": {
-            "require_clean": true,
-            "max_files": 25
-          }
+      "version": 3,
+      "apps": {
+        "self-review": {
+          "hooks": [
+            {
+              "id": "self-review",
+              "stage": "gate_evaluate",
+              "when": "before",
+              "mode": "sync",
+              "action": "run",
+              "options": {
+                "require_clean": true,
+                "max_files": 25
+              }
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }

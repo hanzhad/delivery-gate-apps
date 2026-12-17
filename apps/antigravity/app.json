@@ -21,7 +21,9 @@
   "env_prefixes": [],
   "guard": {
     "protected_paths": [
-      ".gemini/config/plugins/delivery-gate/**"
+      ".gemini/config/plugins/delivery-gate/**",
+      ".agents/rules/dg-*.md",
+      ".agents/skills/dg-*/**"
     ],
     "mutating_tools": [
       "write_file",
@@ -120,7 +122,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2
+      "version": 3
     }
   }
 }

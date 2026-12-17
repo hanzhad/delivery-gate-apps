@@ -6,18 +6,14 @@
   "kind": "forge",
   "provides": [
     "forge",
-    "tracker",
     "guard"
   ],
-  "aliases": [
-    "github-issues"
-  ],
-  "summary": "Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and gh CLI guard rules.",
+  "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
   "tags": [
     "github",
     "pr",
     "forge",
-    "issues",
+    "guard",
     "merge"
   ],
   "license": "MIT",
@@ -28,6 +24,11 @@
   "env_prefixes": [
     "GH_"
   ],
+  "option_weakening": {
+    "approve_on_merge": "true",
+    "protect_workflows": "false",
+    "gh_guard": "any_change"
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/github-0.2.2-windows-amd64.zip",
@@ -46,7 +47,7 @@
     }
   },
   "agent": {
-    "when_to_use": "Use github for GitHub pull request gates, GitHub Issues task tracking, and gh CLI guard rules.",
+    "when_to_use": "Use github for GitHub pull request gates, workflow path protection, and gh CLI guard rules.",
     "prerequisites": [
       "gh CLI installed and authenticated"
     ],
@@ -116,34 +117,21 @@
             }
           },
           "additionalProperties": false
-        },
-        "repos": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Allowed owner/repo slugs for github-issues tracker references."
         }
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "forge": {
-        "kind": "github",
-        "repo": "acme/demo",
-        "default_branch": "main",
-        "approve_on_merge": true,
-        "protect_workflows": true
-      },
-      "trackers": [
-        {
-          "kind": "github-issues",
-          "repos": [
-            "acme/demo"
-          ]
+      "version": 3,
+      "kind": "repo",
+      "repo": "acme/demo",
+      "default_branch": "main",
+      "apps": {
+        "github": {
+          "approve_on_merge": true,
+          "protect_workflows": true
         }
-      ]
+      }
     }
   }
 }

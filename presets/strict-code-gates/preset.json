@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "tags": [
     "strict",
     "ci",
@@ -8,34 +8,37 @@
     "gates",
     "test-writer"
   ],
-  "gates": {
-    "ci_required": true,
-    "linter_required": true,
-    "task_required": true,
-    "max_review_rejections": 3,
-    "merge_policy": "auto",
-    "reviewers": [
-      {
-        "kind": "test-writer"
-      }
-    ]
-  },
-  "hooks": [
-    {
-      "id": "test-writer-run",
-      "stage": "implement",
-      "when": "before",
-      "mode": "sync",
-      "app": "test-writer",
-      "action": "run"
+  "apps": {
+    "ci": {
+      "app": "check-run",
+      "require_ci": true
     },
-    {
-      "id": "test-writer-verify",
-      "stage": "implement",
-      "when": "after",
-      "mode": "sync",
-      "app": "test-writer",
-      "action": "verify"
+    "lint": {
+      "app": "check-run",
+      "require_lint": true
+    },
+    "diff-budget": {},
+    "pr-policy": {
+      "merge_policy": "auto",
+      "max_review_rejections": 3
+    },
+    "test-writer": {
+      "hooks": [
+        {
+          "id": "test-writer-run",
+          "stage": "implement",
+          "when": "before",
+          "mode": "sync",
+          "action": "run"
+        },
+        {
+          "id": "test-writer-verify",
+          "stage": "implement",
+          "when": "after",
+          "mode": "sync",
+          "action": "verify"
+        }
+      ]
     }
-  ]
+  }
 }

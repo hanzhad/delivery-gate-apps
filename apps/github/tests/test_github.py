@@ -40,7 +40,7 @@ class GitHubAppTests(unittest.TestCase):
             },
         })
         self.assertTrue(resp["ok"])
-        self.assertEqual(resp["result"]["provides"], ["forge", "tracker", "guard"])
+        self.assertEqual(resp["result"]["provides"], ["forge", "guard"])
         self.assertEqual(resp["result"]["protected_path_globs"], [".github/workflows/**"])
 
         # Block gh pr merge without --match-head-commit
@@ -73,6 +73,29 @@ class GitHubAppTests(unittest.TestCase):
             "params": {"tool_name": "slot_exec", "tokens": ["gh", "pr", "create"]},
         })
         self.assertIsNone(d3["result"]["decision"])
+
+    def test_protect_workflows_false_and_tracker_removed(self) -> None:
+        app = GitHubApp()
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "app": "github",
+                "config": {"repo": "acme/demo", "options": {"protect_workflows": False}},
+            },
+        })
+        self.assertTrue(resp["ok"])
+        self.assertEqual(resp["result"]["protected_path_globs"], [])
+
+        missing, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 2,
+            "method": "tracker.extract_refs",
+            "params": {"text": "Fixes #12"},
+        })
+        self.assertFalse(missing["ok"])
+        self.assertEqual(missing["error"]["code"], "METHOD_NOT_FOUND")
 
     def test_forge_fetch_snapshot_and_squash_merge(self) -> None:
         pr_json = {
@@ -119,9 +142,9 @@ class GitHubAppTests(unittest.TestCase):
         self.assertTrue(merge_resp["result"]["merged"])
         self.assertEqual(merge_resp["result"]["merge_commit_oid"], "d" * 40)
 
-    def test_tracker_extract_and_validate_and_stdio(self) -> None:
+    def test_stdio_lifecycle_and_guard(self) -> None:
         runner, _ = self._fake_runner([
-            ExecResult(0, json.dumps({"state": "open"}), ""),
+            ExecResult(0, "octocat\n", ""),
         ])
         app = GitHubApp(runner=runner)
         frames = [
@@ -129,19 +152,19 @@ class GitHubAppTests(unittest.TestCase):
                 "api_version": 1,
                 "id": 1,
                 "method": "initialize",
-                "params": {"app": "github-issues", "config": {"repo": "acme/demo"}},
+                "params": {"app": "github", "config": {"repo": "acme/demo"}},
             },
             {
                 "api_version": 1,
                 "id": 2,
-                "method": "tracker.extract_refs",
-                "params": {"text": "Fixes #12 and other/repo#9"},
+                "method": "forge.current_actor",
+                "params": {},
             },
             {
                 "api_version": 1,
                 "id": 3,
-                "method": "tracker.validate_open",
-                "params": {"ref": {"tracker_kind": "github-issues", "key": "acme/demo#12", "raw": "#12"}},
+                "method": "guard.eval",
+                "params": {"tool_name": "run_command", "tokens": ["gh", "repo", "delete", "acme/demo"]},
             },
             {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
         ]
@@ -149,9 +172,11 @@ class GitHubAppTests(unittest.TestCase):
         stdout = io.StringIO()
         self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
         resps = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(resps), 4)
         self.assertTrue(all(r["ok"] for r in resps))
-        self.assertEqual(resps[1]["result"]["refs"], [{"tracker_kind": "github-issues", "key": "acme/demo#12", "raw": "#12"}])
-        self.assertTrue(resps[2]["result"]["valid"])
+        self.assertEqual(resps[1]["result"]["actor"], "octocat")
+        self.assertEqual(resps[2]["result"]["decision"]["action"], "deny")
+        self.assertTrue(resps[3]["result"]["stopped"])
 
 
 if __name__ == "__main__":

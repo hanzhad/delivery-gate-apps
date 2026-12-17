@@ -74,7 +74,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         self.assertNotIn("guard", gh)
 
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(lw["guard"], {"protected_paths": [".delivery-gate/**"]})
+        self.assertNotIn("guard", lw)
 
         ds = json.loads((REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json").read_text(encoding="utf-8"))
         self.assertIn("slot_exec", ds["guard"]["exec_tools"])
@@ -84,7 +84,10 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         self.assertIn("slot_acquire", ds["guard"]["mcp_tool_suffixes"])
 
         ag = json.loads((REPO_ROOT / "apps" / "antigravity" / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(ag["guard"]["protected_paths"], [".gemini/config/plugins/delivery-gate/**"])
+        self.assertEqual(
+            ag["guard"]["protected_paths"],
+            [".gemini/config/plugins/delivery-gate/**", ".agents/rules/dg-*.md", ".agents/skills/dg-*/**"],
+        )
         self.assertIn("write_file", ag["guard"]["mutating_tools"])
         self.assertIn("multi_replace_file_content", ag["guard"]["coordinator_blocked_tools"])
         self.assertEqual(ag["guard"]["payload_mapping"]["tool_call"], {"keys": ["toolCall"], "name_keys": ["name"], "args_keys": ["args"]})

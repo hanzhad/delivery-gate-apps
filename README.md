@@ -1,6 +1,6 @@
 # delivery-gate-apps
 
-Official app catalog and preset store for `hanzhad/delivery-gate` v2.
+Official app catalog and preset store for `hanzhad/delivery-gate` v3.
 
 ## Store Architecture
 
@@ -19,6 +19,16 @@ Do not edit `index.json` manually; regenerate it with `python3 scripts/build_ind
 Every app ships both a structured `README.md` and declarative `app.json` metadata (`schema: 1`, `api_version: 1`).
 The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and a portable `config_example` with zero URLs or home paths.
 
+## Agent Rules and Skills (`AGENTS.md` & `SKILL.md`)
+
+Every agent-facing app ships `apps/<name>/AGENTS.md` (and `apps/<name>/SKILL.md` when multi-step) projected to active IDEs via `harness.sync_rules`.
+Use `apps/starter/AGENTS.md` as the reference template and follow these authoring rules:
+
+- **IDE-agnostic:** Omit IDE-specific frontmatter (`trigger`, `alwaysApply`) and editor-specific paths. Harnesses add IDE wrappers during projection.
+- **ASD-STE100 prose:** Use active voice, state one idea per sentence, and keep procedural steps `<= 20` words.
+- **Strict isolation:** Document only that app's behavior and options. Never duplicate `delivery-gate` core rules or other apps.
+- **SHA-256 verification:** Use LF line endings. `scripts/build_nuitka.py` bundles `AGENTS.md` and `SKILL.md` into archives, and `scripts/build_index.py` verifies their `sha256` hashes in `files`.
+
 ## App Isolation and Preset Composition
 
 - **App isolation:** Each app owns only its own domain and contains zero references to other apps or foreign domains.
@@ -30,19 +40,28 @@ The `agent` block provides `when_to_use`, `prerequisites`, `options_schema`, and
 
 | App | Aliases | Provides | Summary |
 | :--- | :--- | :--- | :--- |
-| `antigravity` | — | `harness`, `guard` | Install the Antigravity plugin bundle, MCP server definitions, standalone `guard` binary, and thin `deliver.py` bridge. |
-| `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts and daemon health via the `auto-review` CLI. |
 | `agent-devcontainers-orchestrator` | — | `workspace`, `guard` | Manage isolated `devcontainer-orchestrator` slots, lease tokens, filesystem operations, and slot command guards. |
-| `github` | `github-issues` | `forge`, `tracker`, `guard` | Integrate GitHub pull requests, GitHub Issues tracking, workflow path protection, and `gh` CLI guard rules. |
+| `antigravity` | — | `harness`, `guard` | Install the Antigravity plugin bundle, MCP server definitions, standalone `guard` binary, and per-project rule projections. |
+| `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts and daemon health via the `auto-review` CLI. |
+| `check-run` | — | `reviewer` | Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters. |
+| `claude-code` | — | `harness` | Install Claude Code plugin hooks, MCP servers, and per-project rule projections for `delivery-gate`. |
+| `cursor` | — | `harness` | Install Cursor hooks, MCP server definitions, and per-project `.mdc` rule projections for `delivery-gate`. |
+| `diff-budget` | — | `reviewer`, `hooks` | Enforce line and byte budgets across zero, test, and production diff buckets. |
+| `executors` | — | `reviewer`, `hooks` | Require a non-empty `EXECUTORS` block in pull request bodies. |
+| `github` | — | `forge`, `guard` | Integrate GitHub pull requests, workflow path protection, and `gh` CLI guard rules. |
+| `github-issues` | — | `tracker` | Validate GitHub Issues references and synchronize staging plan tickets via the `gh` CLI. |
+| `human-approval` | — | `reviewer` | Require non-bot human pull request approvals on the current head commit. |
 | `linear` | — | `tracker` | Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL. |
 | `local-worktree` | — | `workspace`, `guard` | Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards. |
 | `pr-auto-assign` | — | `hooks` | Assign configured pull request assignees after pull request creation. |
+| `pr-policy` | — | `reviewer`, `hooks` | Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers. |
 | `self-review` | — | `hooks` | Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits. |
 | `starter` | — | `hooks` | Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings. |
+| `test-writer` | — | `reviewer`, `hooks` | Enforce `[test-writer] ` commit separation, non-commented assertions, and post-test-writer integrity. |
 
 ## Official Presets
 
-Each preset lives in its own directory (`presets/<name>/preset.json` and `presets/<name>/README.md`).
+Each preset lives in its own directory (`presets/<name>/preset.json` and `presets/<name>/README.md`) using `version: 3`.
 
 | Preset | Requires Apps | Summary |
 | :--- | :--- | :--- |
@@ -50,7 +69,8 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 | `agent-devcontainers-github` | `agent-devcontainers-orchestrator`, `github` | Configure `agent-devcontainers-orchestrator` workspaces with GitHub forge and docs-only path relaxation. |
 | `github-autoreview` | `auto-review`, `human-approval` | Require `auto-review` and `human-approval` while excluding automated review body markers. |
 | `github-reviewers` | `check-run`, `human-approval` | Require passing check runs and human approval on GitHub pull requests. |
-| `strict-code-gates` | `test-writer` | Require CI checks, linter checks, open task references, test-writer validation, and automatic merge policy. |
+| `strict-code-gates` | `check-run`, `diff-budget`, `pr-policy`, `test-writer` | Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation. |
+| `tdd-executors` | `test-writer`, `executors` | Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks. |
 
 ## Cross-Platform Nuitka Builds
 

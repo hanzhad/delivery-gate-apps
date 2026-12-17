@@ -273,11 +273,10 @@ def _globs(raw: Any) -> tuple[str, ...]:
 
 
 def _size_policy_from_ctx(ctx: Mapping[str, Any]) -> SizePolicy:
-    gates = ctx.get("gates") if isinstance(ctx.get("gates"), Mapping) else {}
-    size = gates.get("size") if isinstance(gates.get("size"), Mapping) else None
-    if size is None and isinstance(ctx.get("options"), Mapping):
-        opt = ctx["options"]
-        size = opt.get("size") if isinstance(opt.get("size"), Mapping) else opt
+    raw_opt = ctx.get("options") if isinstance(ctx.get("options"), Mapping) else {}
+    nested = raw_opt.get("options") if isinstance(raw_opt.get("options"), Mapping) else {}
+    opt = {**nested, **{k: v for k, v in raw_opt.items() if k != "options"}}
+    size = opt.get("size") if isinstance(opt.get("size"), Mapping) else opt
     if not isinstance(size, Mapping):
         return SizePolicy()
     return SizePolicy(
@@ -407,8 +406,6 @@ class TestWriterApp(StdioApp):
         ctx = params.get("context")
         ctx_map = ctx if isinstance(ctx, Mapping) else {}
         h = self.health({})
-        if ctx_map.get("docs_only"):
-            return {"status": "CLEAN", "reason": "docs_only", "finding_commits": [], "health": h}
         if ctx_map.get("is_rollup"):
             return {"status": "CLEAN", "reason": "rollup", "finding_commits": [], "health": h}
 
@@ -443,7 +440,9 @@ class TestWriterApp(StdioApp):
                     {"repo": repo, "base_oid": tw.sha, "head_oid": head_sha},
                 )
             )
-        res = validate_test_writer(commits, b2t, t2h, _size_policy_from_ctx(ctx_map))
+        ctx_opts = ctx_map.get("options") if isinstance(ctx_map.get("options"), Mapping) else {}
+        pol = _size_policy_from_ctx({"options": {**self._default_opts, **ctx_opts}})
+        res = validate_test_writer(commits, b2t, t2h, pol)
         if not res.valid:
             return {
                 "status": "FINDINGS",
@@ -465,8 +464,6 @@ class TestWriterApp(StdioApp):
         opts = dict(self._default_opts)
         if isinstance(ev.get("options"), Mapping):
             opts.update(ev["options"])
-        if opts.get("docs_only"):
-            return {"decision": "continue", "reason": "docs_only", "verdict": None}
 
         project_root = str(ev.get("project_root") or self._default_project_root or ".")
         workspace_id = str(ev.get("workspace_id") or "")

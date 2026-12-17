@@ -49,10 +49,8 @@ class ExecutorsApp(StdioApp):
         pr = params.get("pr")
         if not isinstance(pr, Mapping):
             raise ValueError("missing pr")
-        ctx = params.get("context") if isinstance(params.get("context"), Mapping) else {}
-        opts = {**self._default_opts, **(ctx.get("options") if isinstance(ctx.get("options"), Mapping) else {})}
-        h = self.health(ctx)
-        if ctx.get("docs_only") or opts.get("docs_only") or _has_executors(str(pr.get("body") or "")):
+        h = self.health({})
+        if _has_executors(str(pr.get("body") or "")):
             return {"status": "CLEAN", "reason": "ok", "finding_commits": [], "health": h}
         return {"status": "FINDINGS", "reason": "no EXECUTORS", "finding_commits": [], "health": h}
 
@@ -67,9 +65,8 @@ class ExecutorsApp(StdioApp):
         if action not in ACTIONS:
             raise ProtoError("UNKNOWN_ACTION", f"unknown action: {action!r}")
         event = dict(params["event"]) if isinstance(params.get("event"), Mapping) else {}
-        opts = {**self._default_opts, **(event.get("options") if isinstance(event.get("options"), Mapping) else {})}
         pr = event.get("pr")
-        if isinstance(pr, Mapping) and not opts.get("docs_only") and not _has_executors(str(pr.get("body") or "")):
+        if isinstance(pr, Mapping) and not _has_executors(str(pr.get("body") or "")):
             return {
                 "decision": "tighten",
                 "reason": "no EXECUTORS",

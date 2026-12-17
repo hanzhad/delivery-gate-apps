@@ -223,14 +223,22 @@ class TestWriterReviewerTests(unittest.TestCase):
         self.assertEqual(resp["result"]["status"], "CLEAN")
         self.assertEqual(len(cbs), 2)
 
-        for flag in ("docs_only", "is_rollup"):
-            bypass_resp, bypass_cbs = _run_interactive(
-                "reviewer.evaluate",
-                {"pr": self._pr([]), "context": {"repo": "acme/demo", "head_sha": "b" * 40, flag: True}},
-                lambda *_a: {"ok": False, "error": {"code": "UNEXPECTED", "message": "should not call"}},
-            )
-            self.assertEqual(bypass_resp["result"]["status"], "CLEAN")
-            self.assertEqual(bypass_cbs, [])
+        rollup_resp, rollup_cbs = _run_interactive(
+            "reviewer.evaluate",
+            {"pr": self._pr([]), "context": {"repo": "acme/demo", "head_sha": "b" * 40, "is_rollup": True}},
+            lambda *_a: {"ok": False, "error": {"code": "UNEXPECTED", "message": "should not call"}},
+        )
+        self.assertEqual(rollup_resp["result"]["status"], "CLEAN")
+        self.assertEqual(rollup_cbs, [])
+
+        # docs_only in context no longer bypasses inside test-writer (handled by path_rules in v3).
+        docs_resp, docs_cbs = _run_interactive(
+            "reviewer.evaluate",
+            {"pr": self._pr([]), "context": {"repo": "acme/demo", "head_sha": "b" * 40, "docs_only": True}},
+            lambda *_a: {"ok": False, "error": {"code": "UNEXPECTED", "message": "should not call"}},
+        )
+        self.assertEqual(docs_resp["result"]["status"], "FINDINGS")
+        self.assertEqual(docs_cbs, [])
 
     def test_reviewer_evaluate_findings_cases(self) -> None:
         head = "b" * 40
@@ -316,7 +324,7 @@ class TestWriterReviewerTests(unittest.TestCase):
                 "pr": self._pr(commits, head_sha=tw_sha),
                 "context": {
                     "head_sha": tw_sha,
-                    "gates": {"size": {"test_globs": ["qa/**"], "generated_globs": ["src/gen/**"]}},
+                    "options": {"test_globs": ["qa/**"], "generated_globs": ["src/gen/**"]},
                 },
             },
             lambda *_a: {

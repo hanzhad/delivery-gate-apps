@@ -13,8 +13,8 @@ Use this preset when pull requests require GitHub check runs and at least one hu
 
 ## What It Configures
 
-- Adds `check-run` to `gates.reviewers`.
-- Adds `human-approval` to `gates.reviewers`.
+- Enables `apps.check-run`.
+- Enables `apps.human-approval`.
 
 ## Example Configuration
 
@@ -22,14 +22,13 @@ Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 2,
+  "version": 3,
   "kind": "repo",
+  "repo": "acme/demo",
+  "default_branch": "main",
   "presets": [
     { "app": "official", "name": "agent-devcontainers-github" },
     { "app": "official", "name": "github-reviewers" }
-  ],
-  "forge": {
-    "repo": "acme/demo"
-  }
+  ]
 }
 ```

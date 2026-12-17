@@ -439,6 +439,60 @@ class LocalWorktreeAppTests(unittest.TestCase):
         manifest = (_APP_DIR / "app.json").read_text(encoding="utf-8")
         self.assertNotIn("dev-" + "slots", manifest)
 
+    def test_writable_roots_default_and_custom_worktrees_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+
+            app_default = LocalWorktreeApp()
+            self._call(
+                app_default,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {"repo": "acme/demo", "project_root": str(repo), "options": {}},
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            self.assertEqual(
+                self._call(app_default, "workspace.writable_roots", {"project_root": str(repo)}),
+                {"writable_roots": [str((state_dir / "worktrees").resolve(False))]},
+            )
+
+            app_rel = LocalWorktreeApp()
+            self._call(
+                app_rel,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {"repo": "acme/demo", "options": {"worktrees_dir": ".wt"}},
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            self.assertEqual(
+                self._call(app_rel, "workspace.writable_roots", {"project_root": str(repo)}),
+                {"writable_roots": [str((repo / ".wt").resolve(False))]},
+            )
+
+            abs_wt = tmp_path / "custom-wt"
+            app_abs = LocalWorktreeApp()
+            self._call(
+                app_abs,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {"repo": "acme/demo", "options": {"worktrees_dir": str(abs_wt)}},
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            self.assertEqual(
+                self._call(app_abs, "workspace.writable_roots", {"project_root": str(repo)}),
+                {"writable_roots": [str(abs_wt.resolve(False))]},
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

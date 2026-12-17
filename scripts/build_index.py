@@ -32,12 +32,62 @@ DEFAULT_APPS = (
     "antigravity",
 )
 DEFAULT_HARNESS = "antigravity"
+MAX_PRESET_DEPTH = 3
+DOC_FILES = ("AGENTS.md", "SKILL.md")
 FORBIDDEN_APP_INHERITANCE_KEYS = ("extends", "dependencies", "requires_apps")
+LEGACY_V2_PRESET_KEYS = frozenset({"workspace", "forge", "trackers", "gates", "hooks"})
+ALLOWED_V3_PRESET_KEYS = frozenset(
+    {"version", "tags", "presets", "pr_gate_required", "roles", "apps", "path_rules"}
+)
 TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _validate_doc_file(path: Path) -> str:
+    """Validate an optional app doc file (AGENTS.md / SKILL.md) and return its sha256."""
+    if path.is_symlink():
+        raise ValueError(f"Symlink is forbidden for {path}")
+    raw = path.read_bytes()
+    if b"\r\n" in raw:
+        raise ValueError(f"CRLF line endings are forbidden in {path}")
+    if not raw.decode("utf-8").strip():
+        raise ValueError(f"Empty app doc file: {path}")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _validate_manifest_files(app_dir: Path, manifest: Mapping[str, Any], source: Path) -> dict[str, str]:
+    """Verify optional manifest['files'] entries and return normalized {rel: sha256}."""
+    raw_files = manifest.get("files")
+    if raw_files is None:
+        return {}
+    if not isinstance(raw_files, Mapping):
+        raise ValueError(f"Invalid files mapping in {source}")
+    verified: dict[str, str] = {}
+    base = app_dir.resolve()
+    for rel, exp in raw_files.items():
+        if (
+            not isinstance(rel, str)
+            or not rel
+            or rel.startswith("/")
+            or "\\" in rel
+            or any(part in ("", ".", "..") for part in rel.split("/"))
+        ):
+            raise ValueError(f"Invalid file path {rel!r} in {source}")
+        if not isinstance(exp, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", exp):
+            raise ValueError(f"Invalid sha256 for {rel!r} in {source}")
+        target = app_dir / rel
+        if target.is_symlink() or not target.is_file():
+            raise ValueError(f"Missing or symlinked file {rel!r} in {source}")
+        if base not in target.resolve().parents:
+            raise ValueError(f"Path traversal {rel!r} in {source}")
+        actual = _sha256(target)
+        if actual != exp.lower():
+            raise ValueError(f"sha256 mismatch for {rel!r} in {source}")
+        verified[rel] = actual
+    return verified
 
 
 def _validate_tags(raw_tags: Any, source: Path) -> list[str]:
@@ -56,7 +106,7 @@ def _validate_tags(raw_tags: Any, source: Path) -> list[str]:
 
 def extract_readme_summary(readme_path: Path) -> str:
     """Return the first non-heading paragraph from a preset README.md file."""
-    if not readme_path.is_file():
+    if readme_path.is_file() is False:
         raise ValueError(f"Missing preset README.md: {readme_path}")
     lines = readme_path.read_text(encoding="utf-8").splitlines()
     paragraph: list[str] = []
@@ -81,23 +131,38 @@ def derive_requires_apps(
     preset: dict[str, Any],
     *,
     presets_by_name: Mapping[str, dict[str, Any]] | None = None,
+    apps_by_name: Mapping[str, Mapping[str, Any]] | None = None,
     catalog_name: str = CATALOG_NAME,
     preset_name: str | None = None,
 ) -> list[str]:
-    """Derive required app identifiers in deterministic order from a v2 preset."""
-    ordered: list[str] = []
+    """Derive required app identifiers in deterministic order from a v3 (or v2) preset."""
+    instances: dict[str, tuple[str, bool, list[str]]] = {}
+    extra_apps: list[str] = []
     seen_presets: set[str] = set()
     if preset_name:
         seen_presets.add(preset_name)
 
-    def _add(name: Any) -> None:
-        if isinstance(name, str) and name and name not in ordered:
-            ordered.append(name)
+    def _add_extra(name: Any) -> None:
+        if isinstance(name, str):
+            cleaned = name.strip()
+            if cleaned and cleaned not in extra_apps:
+                extra_apps.append(cleaned)
+
+    def _collect_hooks(raw_hooks: Any, default_app: str) -> list[str]:
+        out: list[str] = []
+        if not isinstance(raw_hooks, Sequence) or isinstance(raw_hooks, (str, bytes)):
+            return out
+        for hook in raw_hooks:
+            if isinstance(hook, Mapping) and bool(hook.get("enabled", True)):
+                hk_app = str(hook.get("app") or default_app).strip()
+                if hk_app and hk_app not in out:
+                    out.append(hk_app)
+        return out
 
     def _visit(node: dict[str, Any], active: tuple[str, ...]) -> None:
         if presets_by_name is not None:
             for ref in node.get("presets", ()):
-                if not isinstance(ref, dict):
+                if not isinstance(ref, Mapping):
                     continue
                 ref_app = ref.get("app")
                 ref_name = ref.get("name")
@@ -108,6 +173,8 @@ def derive_requires_apps(
                 if ref_name in active:
                     cycle = " -> ".join([*active, ref_name])
                     raise ValueError(f"Preset inheritance cycle detected: {cycle}")
+                if len(active) > MAX_PRESET_DEPTH:
+                    raise ValueError(f"Preset inheritance depth > {MAX_PRESET_DEPTH}: {ref_name!r}")
                 if ref_name not in presets_by_name:
                     if ref_app == catalog_name:
                         raise ValueError(f"Unknown same-catalog preset {ref_name!r}")
@@ -116,29 +183,97 @@ def derive_requires_apps(
                     seen_presets.add(ref_name)
                     _visit(presets_by_name[ref_name], (*active, ref_name))
 
-        workspace = node.get("workspace")
-        if isinstance(workspace, dict):
-            _add(workspace.get("kind"))
+        roles = node.get("roles")
+        if isinstance(roles, Mapping) and apps_by_name is not None:
+            disabled_roles = {
+                str(rname)
+                for rname, rcfg in roles.items()
+                if isinstance(rcfg, Mapping) and rcfg.get("enabled") is False
+            }
+            if disabled_roles:
+                for inst_id, (app_name, enabled, hook_apps) in list(instances.items()):
+                    if not enabled:
+                        continue
+                    provides = set((apps_by_name.get(app_name) or {}).get("provides") or ())
+                    if provides & disabled_roles:
+                        instances[inst_id] = (app_name, False, [])
 
-        forge = node.get("forge")
-        if isinstance(forge, dict):
-            _add(forge.get("kind"))
+        raw_apps = node.get("apps")
+        if isinstance(raw_apps, Mapping):
+            for inst_id, entry in raw_apps.items():
+                if not isinstance(entry, Mapping):
+                    continue
+                prev = instances.get(inst_id)
+                app_name = str(entry.get("app") or (prev[0] if prev else inst_id)).strip()
+                if not app_name:
+                    continue
+                enabled = entry.get("enabled", prev[1] if prev else True)
+                if enabled is False or not bool(enabled):
+                    instances[inst_id] = (app_name, False, [])
+                    continue
+                hook_apps = list(prev[2]) if prev else []
+                for hk_app in _collect_hooks(entry.get("hooks"), app_name):
+                    if hk_app not in hook_apps:
+                        hook_apps.append(hk_app)
+                instances[inst_id] = (app_name, True, hook_apps)
 
-        for tracker in node.get("trackers", ()):
-            if isinstance(tracker, dict):
-                _add(tracker.get("kind"))
-
-        gates = node.get("gates")
-        if isinstance(gates, dict):
-            for reviewer in gates.get("reviewers", ()):
-                if isinstance(reviewer, dict):
-                    _add(reviewer.get("kind"))
+        raw_path_rules = node.get("path_rules")
+        if isinstance(raw_path_rules, Sequence) and not isinstance(raw_path_rules, (str, bytes)):
+            for rule in raw_path_rules:
+                if not isinstance(rule, Mapping) or rule.get("enabled") is False:
+                    continue
+                rule_apps = rule.get("apps")
+                if not isinstance(rule_apps, Mapping):
+                    continue
+                for inst_id, entry in rule_apps.items():
+                    if not isinstance(entry, Mapping):
+                        continue
+                    if entry.get("enabled", True) is False or not bool(entry.get("enabled", True)):
+                        continue
+                    prev = instances.get(inst_id)
+                    app_name = str(entry.get("app") or (prev[0] if prev else inst_id)).strip()
+                    _add_extra(app_name)
+                    for hk_app in _collect_hooks(entry.get("hooks"), app_name):
+                        _add_extra(hk_app)
 
         for hook in node.get("hooks", ()):
-            if isinstance(hook, dict) and bool(hook.get("enabled", True)):
-                _add(hook.get("app"))
+            if isinstance(hook, Mapping) and bool(hook.get("enabled", True)):
+                _add_extra(hook.get("app"))
+
+        if node.get("version") != 3:
+            workspace = node.get("workspace")
+            if isinstance(workspace, Mapping):
+                _add_extra(workspace.get("kind"))
+
+            forge = node.get("forge")
+            if isinstance(forge, Mapping):
+                _add_extra(forge.get("kind"))
+
+            for tracker in node.get("trackers", ()):
+                if isinstance(tracker, Mapping):
+                    _add_extra(tracker.get("kind"))
+
+            gates = node.get("gates")
+            if isinstance(gates, Mapping):
+                for reviewer in gates.get("reviewers", ()):
+                    if isinstance(reviewer, Mapping):
+                        _add_extra(reviewer.get("kind"))
 
     _visit(preset, (preset_name,) if preset_name else ())
+    ordered: list[str] = []
+
+    def _emit(name: str) -> None:
+        if name and name not in ordered:
+            ordered.append(name)
+
+    for app_name, enabled, hook_apps in instances.values():
+        if not enabled:
+            continue
+        _emit(app_name)
+        for hk_app in hook_apps:
+            _emit(hk_app)
+    for app_name in extra_apps:
+        _emit(app_name)
     return ordered
 
 
@@ -158,8 +293,9 @@ def compile_index(
 
     apps: dict[str, Any] = {}
     for app_json_path in sorted(apps_dir.glob("*/app.json")):
-        app_name = app_json_path.parent.name
-        app_readme_path = app_json_path.parent / "README.md"
+        app_dir = app_json_path.parent
+        app_name = app_dir.name
+        app_readme_path = app_dir / "README.md"
         if not app_readme_path.is_file() or not app_readme_path.read_text(encoding="utf-8").strip():
             raise ValueError(f"Missing or empty app README.md: {app_readme_path}")
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
@@ -184,6 +320,11 @@ def compile_index(
         if not isinstance(summary, str) or not summary.strip():
             raise ValueError(f"Missing or empty summary in {app_json_path}")
         tags = _validate_tags(manifest.get("tags"), app_json_path)
+        app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
+        for doc_name in DOC_FILES:
+            doc_path = app_dir / doc_name
+            if doc_path.exists() or doc_path.is_symlink():
+                app_files[doc_name] = _validate_doc_file(doc_path)
         agent = manifest.get("agent")
         prerequisites = list(agent.get("prerequisites", [])) if isinstance(agent, dict) else []
         apps[app_name] = {
@@ -198,6 +339,7 @@ def compile_index(
             "prerequisites": prerequisites,
             "manifest_url": f"https://raw.githubusercontent.com/{repo}/{branch}/apps/{app_name}/app.json",
             "manifest_sha256": _sha256(app_json_path),
+            "files": dict(sorted(app_files.items())),
             "artifacts": manifest["artifacts"],
         }
 
@@ -216,6 +358,17 @@ def compile_index(
         if not readme_path.is_file():
             raise ValueError(f"Missing README.md in {preset_dir}")
         preset_data = json.loads(preset_json_path.read_text(encoding="utf-8"))
+        if preset_data.get("version") == 3:
+            bad_legacy = sorted(LEGACY_V2_PRESET_KEYS & set(preset_data))
+            if bad_legacy:
+                raise ValueError(
+                    f"Legacy v1/v2 keys are forbidden in v3 preset {preset_json_path}: {', '.join(bad_legacy)}"
+                )
+            unknown_keys = sorted(set(preset_data) - ALLOWED_V3_PRESET_KEYS)
+            if unknown_keys:
+                raise ValueError(
+                    f"Unsupported keys in v3 preset {preset_json_path}: {', '.join(unknown_keys)}"
+                )
         raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
 
     presets_by_name = {name: item[2] for name, item in raw_presets.items()}
@@ -230,6 +383,7 @@ def compile_index(
             "requires_apps": derive_requires_apps(
                 preset_data,
                 presets_by_name=presets_by_name,
+                apps_by_name=apps,
                 catalog_name=CATALOG_NAME,
                 preset_name=preset_name,
             ),

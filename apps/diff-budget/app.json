@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "name": "diff-budget",
+  "version": "0.3.0",
+  "api_version": 1,
+  "kind": "reviewer",
+  "provides": [
+    "reviewer",
+    "hooks"
+  ],
+  "priority": 10,
+  "option_weakening": {
+    "max_prod_lines": "increase",
+    "max_prod_bytes": "increase",
+    "max_test_lines": "increase",
+    "max_test_bytes": "increase",
+    "max_zero_bucket_bytes": "increase",
+    "test_globs": "subset_of_base",
+    "generated_globs": "subset_of_base",
+    "fixture_globs": "subset_of_base",
+    "skip_on_rollup": "true"
+  },
+  "summary": "Enforce line and byte budgets across zero, test, and production diff buckets.",
+  "tags": [
+    "diff-budget",
+    "reviewer",
+    "hooks",
+    "size",
+    "diff"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/diff-budget-0.3.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "diff-budget.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/diff-budget-0.3.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "diff-budget"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/diff-budget-0.3.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "diff-budget"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use diff-budget to enforce vertical-slice line and byte budgets on pull requests and local diffs.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "max_prod_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 600,
+          "description": "Maximum added lines in production files."
+        },
+        "max_prod_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 24576,
+          "description": "Maximum added UTF-8 bytes in production files."
+        },
+        "max_test_lines": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1500,
+          "description": "Maximum added lines in test files."
+        },
+        "max_test_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 61440,
+          "description": "Maximum added UTF-8 bytes in test files."
+        },
+        "max_zero_bucket_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 2097152,
+          "description": "Maximum added UTF-8 bytes in zero-budget files."
+        },
+        "test_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra glob patterns classified into the test bucket."
+        },
+        "generated_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra glob patterns classified into the zero bucket."
+        },
+        "fixture_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra fixture glob patterns classified into the zero bucket."
+        },
+        "skip_on_rollup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip diff-budget checks on verified staging rollup pull requests."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "diff-budget": {
+          "max_prod_lines": 600,
+          "max_prod_bytes": 24576
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "name": "claude-code",
+  "version": "0.2.2",
+  "api_version": 1,
+  "kind": "harness",
+  "provides": [
+    "harness"
+  ],
+  "summary": "Install Claude Code plugin hooks, MCP servers, and per-project rule projections for delivery-gate.",
+  "tags": [
+    "claude-code",
+    "harness",
+    "hooks",
+    "mcp",
+    "rules"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "protected_paths": [
+      ".claude/rules/dg-*.md",
+      ".claude/skills/dg-*/**"
+    ]
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/claude-code-0.2.2-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "claude-code.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/claude-code-0.2.2-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "claude-code"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.2.2/claude-code-0.2.2-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "claude-code"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use claude-code when integrating delivery-gate hooks, MCP tools, and per-project rules into Claude Code.",
+    "prerequisites": [
+      "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "target_dir": {
+          "type": "string",
+          "description": "Optional Claude Code configuration directory override."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3
+    }
+  }
+}
