@@ -4,7 +4,7 @@
 
 ## Provides
 
-- `forge`: `forge.fetch_pr_snapshot`, `forge.find_open_prs_by_head`, `forge.compare_commits`, `forge.ensure_remote_branch`, `forge.create_pr`, `forge.post_comment`, `forge.current_actor`, `forge.approve_pr`, `forge.squash_merge`.
+- `forge`: `forge.fetch_pr_snapshot`, `forge.find_open_prs_by_head`, `forge.compare_commits`, `forge.ensure_remote_branch`, `forge.create_pr`, `forge.assign_pr`, `forge.post_comment`, `forge.current_actor`, `forge.approve_pr`, `forge.squash_merge`.
 - `guard`: `guard.eval` (`gh` CLI guard policy and `.github/workflows/**` protection).
 
 ## Prerequisites

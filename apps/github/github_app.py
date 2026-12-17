@@ -10,14 +10,14 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, NoReturn, Sequence
 from urllib.parse import quote as _url_quote
 
 _ROOT = Path(__file__).resolve().parents[2]
 if (_ROOT / "shared").is_dir() and str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from shared.dg_proto import StdioApp, run_cli  # noqa: E402
+from shared.dg_proto import ProtoError, StdioApp, blocked_infra_error, run_cli  # noqa: E402
 
 API_MUT_RE = re.compile(r"/(?:reviews|statuses|check-runs)(?:$|[/?])")
 GH_GUARD_DEFAULTS: dict[str, str] = {
@@ -29,6 +29,28 @@ GH_GUARD_DEFAULTS: dict[str, str] = {
     "pr_merge_admin": "deny",
 }
 _GH_GUARD_VERDICTS = frozenset(("allow", "ask", "deny"))
+_GH_GLOBAL_VALUE_FLAGS = frozenset(("-R", "--repo", "--hostname"))
+_GH_GLOBAL_VALUE_PREFIXES = ("-R", "--repo=", "--hostname=")
+_INFRA_ERR_RE = re.compile(
+    r"(?:"
+    r"\bhttp\s+(?:401|403|500|502|503|504)\b"
+    r"|\b(?:401|403|500|502|503|504)\s+(?:unauthorized|forbidden|bad credentials|internal server error|bad gateway|service unavailable|gateway timeout)"
+    r"|bad credentials|requires authentication|not logged into|gh auth login|to get started with github cli"
+    r"|authentication failed|invalid token|token expired|bad token|unauthorized|forbidden"
+    r"|resource not accessible|rate limit|secondary rate limit|saml"
+    r"|internal server error|bad gateway|service unavailable|gateway timeout"
+    r"|error connecting to|connection refused|connection reset|connection timed out"
+    r"|timed out|\btimeout\b|context deadline exceeded|dial tcp|no such host|could not resolve host"
+    r"|temporary failure in name resolution|network is unreachable|unexpected eof|\btls\b|\bssl\b"
+    r"|command not found|not recognized as an internal or external command"
+    r"|no such file or directory"
+    r")",
+    re.I,
+)
+_INVALID_PARAMS_RE = re.compile(
+    r"(?:\bhttp\s+422\b|unprocessable entity|validation failed)",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -41,8 +63,9 @@ class ExecResult:
 Runner = Callable[..., ExecResult]
 
 
-class ForgeError(RuntimeError):
-    pass
+class ForgeError(ProtoError):
+    def __init__(self, message: str, *, code: str = "FORGE_ERROR") -> None:
+        super().__init__(code, message)
 
 
 def run_cmd(cmd: Sequence[str], input_text: str | None = None) -> ExecResult:
@@ -58,17 +81,37 @@ def run_cmd(cmd: Sequence[str], input_text: str | None = None) -> ExecResult:
     return ExecResult(proc.returncode, proc.stdout, proc.stderr)
 
 
+def _is_infra_error(msg: str, exit_code: int = 1) -> bool:
+    if exit_code == 127:
+        return True
+    return bool(_INFRA_ERR_RE.search(msg))
+
+
+def _raise_gh_error(res: ExecResult, default_msg: str = "gh command failed") -> NoReturn:
+    msg = (res.stderr or res.stdout).strip() or f"{default_msg} (exit {res.exit_code})"
+    if _is_infra_error(msg, res.exit_code):
+        raise blocked_infra_error(msg)
+    if _is_404(msg):
+        raise ProtoError("NOT_FOUND", msg)
+    if _INVALID_PARAMS_RE.search(msg):
+        raise ProtoError("INVALID_PARAMS", msg)
+    raise ForgeError(msg)
+
+
 def _invoke_runner(
     runner: Runner, cmd: Sequence[str], inp: str | None = None
 ) -> ExecResult:
-    if inp is None:
-        return runner(cmd)
-    params = inspect.signature(runner).parameters
-    if "input_text" in params or any(
-        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-    ):
-        return runner(cmd, input_text=inp)
-    return runner(cmd, inp)
+    try:
+        if inp is None:
+            return runner(cmd)
+        params = inspect.signature(runner).parameters
+        if "input_text" in params or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+        ):
+            return runner(cmd, input_text=inp)
+        return runner(cmd, inp)
+    except OSError as exc:
+        raise blocked_infra_error(f"gh CLI unavailable: {exc}") from exc
 
 
 def gh_api(
@@ -89,7 +132,7 @@ def gh_api(
     )
     res = _invoke_runner(runner, cmd, json.dumps(payload) if has_payload else None)
     if res.exit_code:
-        raise ForgeError((res.stderr or res.stdout).strip() or str(res.exit_code))
+        _raise_gh_error(res)
     return json.loads(res.stdout) if res.stdout.strip() else None
 
 
@@ -216,6 +259,56 @@ def _guard_decision(action: str, reason: str) -> dict[str, Any] | None:
     }
 
 
+def _strip_gh_flags(args: Sequence[str]) -> tuple[str, str, list[str]]:
+    n = len(args)
+    i = 0
+    while i < n:
+        tok = str(args[i])
+        if tok == "--":
+            i += 1
+            break
+        if tok in _GH_GLOBAL_VALUE_FLAGS:
+            i += 2
+            continue
+        if any(
+            tok.startswith(p) and len(tok) > len(p)
+            for p in _GH_GLOBAL_VALUE_PREFIXES
+        ):
+            i += 1
+            continue
+        if tok.startswith("-") and tok != "-":
+            i += 1
+            continue
+        break
+    if i >= n:
+        return "", "", []
+    sub = str(args[i]).lower()
+    rest = [str(a) for a in args[i + 1 :]]
+    act = ""
+    j = 0
+    while j < len(rest):
+        tok = rest[j]
+        if tok == "--":
+            if j + 1 < len(rest):
+                act = rest[j + 1].lower()
+            break
+        if tok in _GH_GLOBAL_VALUE_FLAGS:
+            j += 2
+            continue
+        if any(
+            tok.startswith(p) and len(tok) > len(p)
+            for p in _GH_GLOBAL_VALUE_PREFIXES
+        ):
+            j += 1
+            continue
+        if tok.startswith("-") and tok != "-":
+            j += 1
+            continue
+        act = tok.lower()
+        break
+    return sub, act, rest
+
+
 def _eval_gh_guard(
     policy: Mapping[str, str], tool_name: str, tokens: Sequence[str]
 ) -> dict[str, Any] | None:
@@ -226,17 +319,16 @@ def _eval_gh_guard(
         exe = exe[:-4]
     if exe != "gh":
         return None
-    args = list(tokens[1:])
-    sub = args[0].lower() if args else ""
-    act = args[1].lower() if len(args) > 1 else ""
-    rest = args[1:]
+    sub, act, rest = _strip_gh_flags(tokens[1:])
+    if not sub:
+        return None
     joined = " ".join(rest)
     deny = lambda reason="blocked": _guard_decision("deny", reason)
 
     if (sub, act) == ("repo", "delete"):
-        return deny()
+        return deny("gh repo delete is blocked")
     if sub == "pr" and re.search(r"--add-label(?:=|\s+)\S*no-review", joined, re.I):
-        return deny()
+        return deny("no-review label is blocked")
     if sub == "pr" and act == "create":
         tn = str(tool_name or "").strip()
         key = (
@@ -248,15 +340,7 @@ def _eval_gh_guard(
     if sub == "pr" and act in ("close", "reopen", "review"):
         return _guard_decision(policy[f"pr_{act}"], f"gh pr {act}")
     if (sub, act) == ("pr", "merge"):
-        if re.search(r"(?:^|\s)--auto(?:=|\s|$)", joined, re.I):
-            return deny()
-        if re.search(r"(?:^|\s)--admin(?:=|\s|$)", joined, re.I):
-            return _guard_decision(policy["pr_merge_admin"], "gh pr merge --admin")
-        if re.search(
-            r"(?:^|\s)--match-head-commit(?:=|\s+)[0-9a-fA-F]{40}(?:\s|$)", joined
-        ):
-            return _guard_decision("ask", "merge")
-        return deny("missing --match-head-commit")
+        return deny("gh pr merge is blocked; use gate_merge or delivery-gate <PR> --merge")
     if sub != "api":
         return None
     if re.search(
@@ -264,7 +348,7 @@ def _eval_gh_guard(
         joined,
         re.I,
     ) or any(re.search(r"/merge(?:$|\?)", a) for a in rest):
-        return deny()
+        return deny("gh api merge/auto-merge mutation is blocked")
     has_input = bool(
         re.search(r"(?:^|\s)(?:-[fF]|--(?:raw-)?field|--input)(?:=|\s|$)", joined)
     )
@@ -279,13 +363,13 @@ def _eval_gh_guard(
         )
     )
     if method in methods and any(API_MUT_RE.search(a) for a in rest):
-        return deny()
+        return deny("gh api review/status/check-run mutation is blocked")
     return None
 
 
 class GitHubApp(StdioApp):
     name = "github"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("forge", "guard")
     protected_path_globs = (".github/workflows/**",)
 
@@ -307,6 +391,7 @@ class GitHubApp(StdioApp):
         self.register("forge.compare_commits", self.compare_commits)
         self.register("forge.ensure_remote_branch", self.ensure_remote_branch)
         self.register("forge.create_pr", self.create_pr)
+        self.register("forge.assign_pr", self.assign_pr)
         self.register("forge.post_comment", self.post_comment)
         self.register("forge.current_actor", self.current_actor)
         self.register("forge.approve_pr", self.approve_pr)
@@ -322,6 +407,22 @@ class GitHubApp(StdioApp):
         protect_wf = bool(opts_map.get("protect_workflows", True))
         self.protected_path_globs = (".github/workflows/**",) if protect_wf else ()
         self._gh_guard = _resolve_gh_guard(opts_map.get("gh_guard"))
+
+    def _require_repo(self, params: Mapping[str, Any]) -> str:
+        repo = str(params.get("repo") or self._default_repo).strip()
+        if not repo:
+            raise ValueError("missing repo")
+        return repo
+
+    @staticmethod
+    def _require_pr_number(params: Mapping[str, Any]) -> int:
+        raw_pr = params["pr_number"]
+        if isinstance(raw_pr, bool):
+            raise ValueError("pr_number must be an integer")
+        pr_number = int(raw_pr)
+        if pr_number <= 0:
+            raise ValueError("pr_number must be positive")
+        return pr_number
 
     def _review_decision(self, repo: str, pr_number: int, pr: Mapping[str, Any]) -> str:
         for key in ("reviewDecision", "review_decision"):
@@ -341,12 +442,21 @@ class GitHubApp(StdioApp):
                     "reviewDecision",
                 ],
             )
-            if res.exit_code != 0 or not res.stdout.strip():
+            if res.exit_code != 0:
+                msg = (res.stderr or res.stdout).strip()
+                if _is_infra_error(msg, res.exit_code):
+                    raise blocked_infra_error(msg or "gh pr view failed")
+                return "ERROR"
+            if not res.stdout.strip():
                 return "ERROR"
             data = json.loads(res.stdout)
             if not isinstance(data, Mapping) or "reviewDecision" not in data:
                 return "ERROR"
             return _s(data, "reviewDecision").strip().upper()
+        except ProtoError as exc:
+            if exc.code == "BLOCKED_INFRA":
+                raise
+            return "ERROR"
         except Exception:  # noqa: BLE001
             return "ERROR"
 
@@ -422,8 +532,8 @@ class GitHubApp(StdioApp):
         return out
 
     def fetch_pr_snapshot(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        pr_number = int(params["pr_number"])
+        repo = self._require_repo(params)
+        pr_number = self._require_pr_number(params)
         base = f"pulls/{pr_number}"
         list_fn = lambda sub, key=None: gh_list(self._runner, f"repos/{repo}/{sub}", key)
         pr = gh_api(self._runner, f"repos/{repo}/{base}")
@@ -431,6 +541,10 @@ class GitHubApp(StdioApp):
         try:
             files = [_changed_file(f) for f in list_fn(f"{base}/files")]
             files_status = "ok"
+        except ProtoError as exc:
+            if exc.code == "BLOCKED_INFRA":
+                raise
+            files, files_status = [], "error"
         except Exception:  # noqa: BLE001
             files, files_status = [], "error"
         commits = [
@@ -476,24 +590,30 @@ class GitHubApp(StdioApp):
         )
 
     def find_open_prs_by_head(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        head_ref = str(params["head_ref"])
+        repo = self._require_repo(params)
+        head_ref = str(params["head_ref"]).strip()
+        if not head_ref:
+            raise ValueError("missing head_ref")
         qh = head_ref if ":" in head_ref else f"{repo.split('/', 1)[0]}:{head_ref}"
         prs = gh_list(self._runner, f"repos/{repo}/pulls?state=open&head={_url_quote(qh)}")
         return {"prs": [_pr_snapshot(repo, p) for p in prs]}
 
     def compare_commits(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        base_oid = str(params["base_oid"])
-        head_oid = str(params["head_oid"])
+        repo = self._require_repo(params)
+        base_oid = str(params["base_oid"]).strip()
+        head_oid = str(params["head_oid"]).strip()
+        if not base_oid or not head_oid:
+            raise ValueError("missing base_oid or head_oid")
         data = gh_api(self._runner, f"repos/{repo}/compare/{base_oid}...{head_oid}") or {}
         files = [_changed_file(f) for f in (data.get("files") or ())]
         return {"files": files, "changed_files": files}
 
     def ensure_remote_branch(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        branch = str(params["branch"])
-        from_ref = str(params["from_ref"])
+        repo = self._require_repo(params)
+        branch = str(params["branch"]).strip()
+        from_ref = str(params["from_ref"]).strip()
+        if not branch or not from_ref:
+            raise ValueError("missing branch or from_ref")
         rp = f"repos/{repo}"
         head_fn = lambda ref: _invoke_runner(
             self._runner, ["gh", "api", f"{rp}/git/ref/heads/{_url_quote(ref)}"]
@@ -502,12 +622,15 @@ class GitHubApp(StdioApp):
         if res.exit_code == 0:
             return {"sha": str(json.loads(res.stdout)["object"]["sha"])}
         err_msg = (res.stderr or res.stdout).strip()
-        if not _is_404(err_msg):
-            raise ForgeError(err_msg or "branch lookup failed")
+        if _is_infra_error(err_msg, res.exit_code) or not _is_404(err_msg):
+            _raise_gh_error(res, "branch lookup failed")
         from_res = head_fn(from_ref)
         if from_res.exit_code == 0:
             oid = str(json.loads(from_res.stdout)["object"]["sha"])
         else:
+            from_err = (from_res.stderr or from_res.stdout).strip()
+            if _is_infra_error(from_err, from_res.exit_code) or not _is_404(from_err):
+                _raise_gh_error(from_res, "base branch lookup failed")
             oid = str(gh_api(self._runner, f"{rp}/commits/{_url_quote(from_ref)}")["sha"])
         gh_api(
             self._runner,
@@ -518,15 +641,20 @@ class GitHubApp(StdioApp):
         return {"sha": oid}
 
     def create_pr(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
+        repo = self._require_repo(params)
+        title = str(params["title"]).strip()
+        head = str(params["head"]).strip()
+        base = str(params["base"]).strip()
+        if not title or not head or not base:
+            raise ValueError("missing title, head, or base")
         data = gh_api(
             self._runner,
             f"repos/{repo}/pulls",
             method="POST",
             payload={
-                "title": str(params["title"]),
-                "head": str(params["head"]),
-                "base": str(params["base"]),
+                "title": title,
+                "head": head,
+                "base": base,
                 "body": str(params.get("body") or ""),
             },
         )
@@ -534,9 +662,47 @@ class GitHubApp(StdioApp):
             raise ForgeError("missing pull request number")
         return {"number": int(data["number"])}
 
+    def assign_pr(self, params: dict[str, Any]) -> dict[str, Any]:
+        repo = self._require_repo(params)
+        pr_number = self._require_pr_number(params)
+        raw_assignees = params.get("assignees")
+        if raw_assignees is None:
+            raise ValueError("missing assignees")
+        if isinstance(raw_assignees, (str, bytes)) or not isinstance(
+            raw_assignees, Sequence
+        ):
+            raise ValueError("assignees must be a sequence of logins")
+        assignees: list[str] = []
+        seen: set[str] = set()
+        for item in raw_assignees:
+            if item is None or isinstance(item, bool):
+                continue
+            login = str(item).strip()
+            if login and login not in seen:
+                seen.add(login)
+                assignees.append(login)
+        if not assignees:
+            return {"ok": True, "assignees": []}
+        res = _invoke_runner(
+            self._runner,
+            [
+                "gh",
+                "pr",
+                "edit",
+                str(pr_number),
+                "--repo",
+                repo,
+                "--add-assignee",
+                ",".join(assignees),
+            ],
+        )
+        if res.exit_code:
+            _raise_gh_error(res, "assign_pr failed")
+        return {"ok": True, "assignees": assignees}
+
     def post_comment(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        pr_number = int(params["pr_number"])
+        repo = self._require_repo(params)
+        pr_number = self._require_pr_number(params)
         gh_api(
             self._runner,
             f"repos/{repo}/issues/{pr_number}/comments",
@@ -558,9 +724,11 @@ class GitHubApp(StdioApp):
         return {"actor": ""}
 
     def approve_pr(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        pr_number = int(params["pr_number"])
-        head_sha = str(params["head_sha"])
+        repo = self._require_repo(params)
+        pr_number = self._require_pr_number(params)
+        head_sha = str(params["head_sha"]).strip()
+        if not head_sha:
+            raise ValueError("missing head_sha")
         body = str(params.get("body") or "")
         msg = body or f"delivery-gate: approved verified head {head_sha[:12]}"
         res = _invoke_runner(
@@ -580,13 +748,15 @@ class GitHubApp(StdioApp):
             ],
         )
         if res.exit_code:
-            raise ForgeError((res.stderr or res.stdout).strip() or str(res.exit_code))
+            _raise_gh_error(res, "approve_pr failed")
         return {"ok": True}
 
     def squash_merge(self, params: dict[str, Any]) -> dict[str, Any]:
-        repo = str(params.get("repo") or self._default_repo)
-        pr_number = int(params["pr_number"])
-        expected_head_sha = str(params["expected_head_sha"])
+        repo = self._require_repo(params)
+        pr_number = self._require_pr_number(params)
+        expected_head_sha = str(params["expected_head_sha"]).strip()
+        if not expected_head_sha:
+            raise ValueError("missing expected_head_sha")
         res = _invoke_runner(
             self._runner,
             [
