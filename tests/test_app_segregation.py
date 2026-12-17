@@ -236,7 +236,7 @@ class TestAppStandaloneIsolation(unittest.TestCase):
                     "pr-policy": ("reviewer.evaluate", {"pr": {"body": "ok", "base_ref": "main", "head_ref": "feat/x", "labels": [], "changed_files": []}, "context": {"finding_commits": []}}),
                     "self-review": ("action.run", {"action": "run", "event": {"options": {"require_clean": True}}, "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n"}),
                     "starter": ("action.describe", {}),
-                    "test-writer": ("reviewer.format_rollup_bypass_marker", {"head_sha": _SHA, "slice_count": 2}),
+                    "test-writer": ("guard.eval", {"tool_name": "slot_edit", "args": {"path": "tests/test_a.py"}, "context": {}}),
                 }
                 method, params = role_calls[name]
                 resps = _rpc_stdio(
@@ -251,6 +251,7 @@ class TestAppStandaloneIsolation(unittest.TestCase):
                 self.assertEqual(len(resps), 3, name)
                 self.assertTrue(all(r.get("ok") for r in resps), (name, resps))
                 self.assertEqual(resps[0]["result"]["name"], name)
+                self.assertEqual(resps[0]["result"]["provides"], _manifest(name)["provides"])
                 self.assertEqual(resps[2]["result"]["stopped"], True)
 
 
@@ -263,6 +264,7 @@ class TestCrossAppAndForeignDomainSegregation(unittest.TestCase):
 
     def test_zero_cross_app_or_foreign_domain_references(self) -> None:
         gql_cursor_re = re.compile(r"(?:\bendCursor\b|\"after\":\s*cursor|\bcursor\s*=\s*page_info\b|\bnot\s+cursor\b)")
+        tw_non_prod_re = re.compile(r"\.github/\*\*")
         findings: list[str] = []
         for name in EXPECTED_APPS:
             app_dir = APPS_DIR / name
@@ -280,6 +282,8 @@ class TestCrossAppAndForeignDomainSegregation(unittest.TestCase):
                     cleaned = URL_REPO_RE.sub("", line).replace(name, "<SELF>").replace(name.replace("-", "_"), "<SELF>")
                     if name == "linear":
                         cleaned = gql_cursor_re.sub("<GQL_CURSOR>", cleaned)
+                    elif name == "test-writer":
+                        cleaned = tw_non_prod_re.sub("<NON_PROD_GLOB>", cleaned)
                     for imp in ("from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"):
                         if re.search(rf"(?<![A-Za-z0-9_]){re.escape(imp)}(?![A-Za-z0-9_])", cleaned):
                             findings.append(f"{rel}:{line_no} contains {imp!r}: {line.strip()}")
@@ -733,6 +737,25 @@ def _b_tw(commits: list[tuple[str, str]], b2t: list[tuple[str, str]], t2h: list[
     return _check
 
 
+def _b_tw_guard(tc: unittest.TestCase) -> None:
+    with tempfile.TemporaryDirectory() as tmp_sd:
+        tc.assertIn("guard", _manifest("test-writer")["provides"])
+        _, tw = _init_app("test-writer", env={"state_dir": tmp_sd})
+        tc.assertEqual(
+            _call(tw, "guard.eval", {"tool_name": "slot_edit", "args": {"path": ".github/workflows/ci.yml"}, "context": {}})["decision"]["action"],
+            "allow",
+        )
+        tc.assertEqual(
+            _serve_with_host(
+                tw,
+                "guard.eval",
+                {"tool_name": "slot_edit", "args": {"path": "src/prod.py"}, "context": {"workspace_id": "w1", "branch": "feat/1"}},
+                lambda _m, _p: {"commits": []},
+            )["result"]["decision"]["action"],
+            "deny",
+        )
+
+
 def _b_ag_guard(tc: unittest.TestCase) -> None:
     guard = _load_module("antigravity", "guard.py")
     for ws in ("branch", "share"):
@@ -860,6 +883,7 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "executable_test_and_assertion_no_skip": _b_tw([(_SHA, "[test-writer] t")], [("tests/test_a.py", "@@ -0,0 +1 @@\n+x = 1\n")]),
         "post_commit_tamper_rejected": _b_tw([(_SHA, "[test-writer] t"), ("b" * 40, "feat: w")], [("tests/test_a.py", "@@ -0,0 +1 @@\n+assert x == 1\n")], [("tests/test_a.py", "")]),
         "skip_and_path_rules_migration": lambda tc: tc.assertIn("docs_only", _manifest("test-writer")["migration"]["flag_disables"]),
+        "guard_provides_and_pre_edit": _b_tw_guard,
     },
     "antigravity": {
         "invoke_subagent_and_secrets_guard": _b_ag_guard,

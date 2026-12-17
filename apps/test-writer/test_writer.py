@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import re
+import secrets
+import stat
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, Mapping, Sequence
@@ -63,6 +69,39 @@ MIXED_TOK_RE = re.compile(
     r'(//.*$|/\*.*?\*/|/\*.*$|#(?!\[).*$)'
 )
 TEST_WRITER_PREFIX = "[test-writer] "
+DEFAULT_NON_PROD_GLOBS = (".github/**",)
+MUTATING_FILE_TOOLS = frozenset(
+    "slot_edit slot_write slot_put write_file edit_file write_to_file "
+    "replace_file_content multi_replace_file_content delete_file move_file "
+    "create_file notebook_edit".split()
+)
+_PATH_ARG_KEYS = (
+    "TargetFile",
+    "target_file",
+    "AbsolutePath",
+    "Path",
+    "path",
+    "file_path",
+    "target_path",
+    "destination",
+    "dest",
+    "source",
+    "src",
+    "notebook_path",
+    "remote_path",
+)
+_CMD_ARG_KEYS = ("CommandLine", "commandLine", "command", "cmd", "argv")
+_SHELL_OPS = frozenset(("&&", "||", ";", "|", "&", "\n"))
+_SHELL_BINS = frozenset(("sh", "bash", "dash", "zsh"))
+_PWSH_BINS = frozenset(("pwsh", "powershell"))
+_GIT_OPT_WITH_VAL = frozenset(
+    ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--exec-path")
+)
+_GIT_COMMIT_VAL_FLAGS = frozenset(
+    "-F --file -C --reuse-message -c --reedit-message --fixup --squash "
+    "--author --date -t --template -u --untracked-files --cleanup "
+    "--trailer --pathspec-from-file".split()
+)
 
 ACTIONS: dict[str, dict[str, Any]] = {
     "verify": {
@@ -78,6 +117,7 @@ class SizePolicy:
     test_globs: tuple[str, ...] = ()
     generated_globs: tuple[str, ...] = ()
     fixture_globs: tuple[str, ...] = ()
+    non_prod_globs: tuple[str, ...] = DEFAULT_NON_PROD_GLOBS
 
 
 @dataclass(frozen=True)
@@ -138,7 +178,12 @@ def classify_path(path: str, policy: SizePolicy | None = None) -> Bucket:
     cfg, norm = policy or SizePolicy(), _norm_path(path)
     if norm.rsplit("/", 1)[-1] in ZERO_LOCKFILES or any(
         match_glob(norm, p)
-        for p in (*DEFAULT_ZERO_GLOBS, *cfg.fixture_globs, *cfg.generated_globs)
+        for p in (
+            *DEFAULT_ZERO_GLOBS,
+            *cfg.fixture_globs,
+            *cfg.generated_globs,
+            *cfg.non_prod_globs,
+        )
     ):
         return "zero"
     return (
@@ -274,10 +319,12 @@ def _size_policy_from_ctx(ctx: Mapping[str, Any]) -> SizePolicy:
     size = opt.get("size") if isinstance(opt.get("size"), Mapping) else opt
     if not isinstance(size, Mapping):
         return SizePolicy()
+    raw_np = size.get("non_prod_globs")
     return SizePolicy(
         test_globs=_globs(size.get("test_globs")),
         generated_globs=_globs(size.get("generated_globs")),
         fixture_globs=_globs(size.get("fixture_globs")),
+        non_prod_globs=_globs(raw_np) if raw_np is not None else DEFAULT_NON_PROD_GLOBS,
     )
 
 
@@ -334,10 +381,461 @@ def _tighten_contract(reason: str, details: Mapping[str, Any]) -> dict[str, Any]
     }
 
 
+def _guard_allow(reason: str = "") -> dict[str, Any]:
+    dec: dict[str, Any] = {"action": "allow"}
+    if reason:
+        dec["reason"] = reason
+    return {"decision": dec}
+
+
+def _guard_deny(reason: str) -> dict[str, Any]:
+    return {"decision": {"action": "deny", "reason": reason}}
+
+
+def _is_path_link(path: Path) -> bool:
+    return path.is_symlink() or bool(getattr(path, "is_junction", lambda: False)())
+
+
+def _resolve_state_dir(env: Mapping[str, str], ctx: Mapping[str, Any]) -> Path:
+    raw_ctx = ctx.get("state_dir")
+    if isinstance(raw_ctx, str) and raw_ctx.strip():
+        return Path(raw_ctx.strip()).expanduser()
+    if env.get("state_dir"):
+        return Path(env["state_dir"]).expanduser()
+    if os.environ.get("PR_GATE_STATE_DIR"):
+        return Path(os.environ["PR_GATE_STATE_DIR"]).expanduser()
+    home = env.get("home_dir") or os.environ.get("DELIVERY_GATE_HOME")
+    if home:
+        return Path(home).expanduser() / "state"
+    return Path.home() / ".delivery-gate" / "state"
+
+
+def _state_file_path(state_dir: Path, workspace_id: str, branch: str) -> Path:
+    key = hashlib.sha256(f"{workspace_id}\n{branch}".encode("utf-8")).hexdigest()
+    return state_dir / "test_writer_guard" / f"{key}.json"
+
+
+def _default_guard_state(workspace_id: str, branch: str) -> dict[str, Any]:
+    return {
+        "workspace_id": workspace_id,
+        "branch": branch,
+        "has_test_writer_commit": False,
+        "confirmed_commit_sha": "",
+        "test_writer_session_id": "",
+        "updated_at": "",
+    }
+
+
+def _read_guard_state(
+    state_dir: Path, path: Path, workspace_id: str, branch: str
+) -> dict[str, Any]:
+    for p in (state_dir, path.parent, path):
+        if _is_path_link(p):
+            raise PermissionError(f"symlink disallowed: {p}")
+    if not path.is_file():
+        return _default_guard_state(workspace_id, branch)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _default_guard_state(workspace_id, branch)
+    if (
+        not isinstance(data, Mapping)
+        or data.get("workspace_id") != workspace_id
+        or data.get("branch") != branch
+    ):
+        return _default_guard_state(workspace_id, branch)
+    out = _default_guard_state(workspace_id, branch)
+    out["has_test_writer_commit"] = bool(data.get("has_test_writer_commit"))
+    out["confirmed_commit_sha"] = str(data.get("confirmed_commit_sha") or "")
+    out["test_writer_session_id"] = str(data.get("test_writer_session_id") or "")
+    out["updated_at"] = str(data.get("updated_at") or "")
+    return out
+
+
+def _write_guard_state(
+    state_dir: Path, path: Path, payload: Mapping[str, Any]
+) -> None:
+    parent = path.parent
+    for p in (state_dir, parent, path):
+        if _is_path_link(p):
+            raise PermissionError(f"symlink disallowed: {p}")
+    parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(parent, 0o700)
+    except OSError:
+        pass
+    for p in (parent, path):
+        if _is_path_link(p):
+            raise PermissionError(f"symlink disallowed: {p}")
+    tmp = parent / f".twg-{os.getpid()}-{secrets.token_hex(6)}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            if (fchmod := getattr(os, "fchmod", None)) is not None:
+                fchmod(fh.fileno(), 0o600)
+            json.dump(dict(payload), fh, sort_keys=True)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        raise
+
+
+def _unwrap_tool_call(tool_name: str, args: Any) -> tuple[str, Any]:
+    tn = tool_name.strip().rsplit(":", 1)[-1].rsplit("__", 1)[-1]
+    cur_args = args
+    if tn == "call_mcp_tool" and isinstance(cur_args, Mapping):
+        inner = str(
+            cur_args.get("ToolName")
+            or cur_args.get("tool_name")
+            or cur_args.get("name")
+            or ""
+        ).strip()
+        if inner:
+            tn = inner.rsplit(":", 1)[-1].rsplit("__", 1)[-1]
+        ra = (
+            cur_args.get("Arguments")
+            if "Arguments" in cur_args
+            else cur_args.get("arguments")
+        )
+        if isinstance(ra, str):
+            try:
+                ra = json.loads(ra)
+            except ValueError:
+                ra = {}
+        cur_args = ra
+    if tn.startswith("mcp_"):
+        for known in sorted((*MUTATING_FILE_TOOLS, "slot_exec"), key=len, reverse=True):
+            if tn.endswith("_" + known):
+                tn = known
+                break
+        else:
+            parts = tn.split("_", 2)
+            if len(parts) == 3 and parts[2]:
+                tn = parts[2]
+    return tn, cur_args
+
+
+def _tokenize_shell(text: str) -> list[tuple[str, bool]]:
+    out: list[tuple[str, bool]] = []
+    buf: list[str] = []
+    q, wp, i, n = False, False, 0, len(text)
+
+    def flush() -> None:
+        nonlocal q, wp
+        if buf or q:
+            out.append(("".join(buf), q))
+            buf.clear()
+            q = wp = False
+
+    while i < n:
+        ch = text[i]
+        if ch in " \t\r":
+            flush()
+            i += 1
+        elif ch in "'\"":
+            q, qc, i = True, ch, i + 1
+            while i < n and text[i] != qc:
+                if qc == '"' and text[i] == "\\" and i + 1 < n and text[i + 1] in '"\\$`\n':
+                    buf.append(text[i + 1])
+                    i += 2
+                else:
+                    buf.append(text[i])
+                    i += 1
+            if i < n:
+                i += 1
+        elif ch == "\\" and i + 1 < n:
+            if wp or (not q and len(buf) == 2 and buf[0].isalpha() and buf[1] == ":"):
+                wp = True
+                buf.append(ch)
+                i += 1
+            else:
+                q = True
+                buf.append(text[i + 1])
+                i += 2
+        elif ch in "\n;":
+            flush()
+            out.append((ch, False))
+            i += 1
+        elif ch in "&|":
+            flush()
+            op = (
+                "&>"
+                if ch == "&" and text[i + 1 : i + 2] == ">"
+                else (ch * 2 if text[i + 1 : i + 2] == ch else ch)
+            )
+            out.append((op, False))
+            i += len(op)
+        else:
+            buf.append(ch)
+            i += 1
+    flush()
+    return out
+
+
+def _split_shell_pairs(pairs: Sequence[tuple[str, bool]]) -> list[list[tuple[str, bool]]]:
+    segs: list[list[tuple[str, bool]]] = []
+    cur: list[tuple[str, bool]] = []
+    for tok, q in pairs:
+        if not q and tok in _SHELL_OPS:
+            if cur:
+                segs.append(cur)
+                cur = []
+        else:
+            cur.append((tok, q))
+    if cur:
+        segs.append(cur)
+    return segs
+
+
+def _unwrap_seg_pairs(
+    pairs: Sequence[tuple[str, bool]],
+) -> tuple[list[tuple[str, bool]], list[list[tuple[str, bool]]] | None]:
+    cur = list(pairs)
+    for _ in range(8):
+        if not cur:
+            return [], None
+        exe = cur[0][0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if exe == "env":
+            i = 1
+            while i < len(cur) and (
+                cur[i][0].startswith("-")
+                or ("=" in cur[i][0] and not cur[i][0].startswith("="))
+            ):
+                if cur[i][0] in ("-u", "--unset", "-C", "--chdir"):
+                    i += 2
+                elif cur[i][0] in ("-S", "--split-string") and i + 1 < len(cur):
+                    cur = _tokenize_shell(cur[i + 1][0]) + cur[i + 2 :]
+                    break
+                else:
+                    i += 1
+            else:
+                cur = cur[i:]
+            continue
+        if exe.removesuffix(".exe") in _SHELL_BINS:
+            i = 1
+            while i < len(cur) and cur[i][0] != "--":
+                tok = cur[i][0]
+                if tok in ("-o", "+o"):
+                    i += 2
+                elif (
+                    tok.startswith("-")
+                    and not tok.startswith("--")
+                    and "c" in tok[1:]
+                    and i + 1 < len(cur)
+                ):
+                    return [], _split_shell_pairs(_tokenize_shell(cur[i + 1][0]))
+                elif len(tok) > 1 and tok[0] in "-+":
+                    i += 1
+                else:
+                    break
+            if i < len(cur) and cur[i][0] == "--":
+                i += 1
+            cur = cur[i:]
+            continue
+        if exe.removesuffix(".exe") in _PWSH_BINS:
+            i = 1
+            while i < len(cur):
+                lo = cur[i][0].lower()
+                if lo in ("-command", "-c") and i + 1 < len(cur):
+                    inner_text = (
+                        cur[i + 1][0]
+                        if i + 2 == len(cur)
+                        else " ".join(t for t, _ in cur[i + 1 :])
+                    )
+                    return [], _split_shell_pairs(_tokenize_shell(inner_text))
+                if lo in ("-file", "-f"):
+                    i += 1
+                    break
+                i += (
+                    2
+                    if lo in ("-executionpolicy", "-ep")
+                    else (1 if lo.startswith("-") else 0)
+                )
+                if not lo.startswith("-"):
+                    break
+            cur = cur[i:]
+            continue
+        if exe.removesuffix(".exe") == "cmd":
+            i = 1
+            while i < len(cur) and cur[i][0].startswith("/"):
+                if cur[i][0].lower() in ("/c", "/k") and i + 1 < len(cur):
+                    inner_text = (
+                        cur[i + 1][0]
+                        if i + 2 == len(cur)
+                        else " ".join(t for t, _ in cur[i + 1 :])
+                    )
+                    return [], _split_shell_pairs(_tokenize_shell(inner_text))
+                i += 1
+            cur = cur[i:]
+            continue
+        break
+    return cur, None
+
+
+def _expand_segs(
+    segs: Sequence[Sequence[tuple[str, bool]]], depth: int = 0
+) -> list[list[str]]:
+    if depth >= 8:
+        return [[t for t, _ in s] for s in segs if s]
+    out: list[list[str]] = []
+    for seg in segs:
+        if not seg:
+            continue
+        cur, inner = _unwrap_seg_pairs(seg)
+        if inner is not None:
+            out.extend(_expand_segs(inner, depth + 1))
+        elif cur:
+            out.append([t for t, _ in cur])
+    return out
+
+
+def _collect_cmd_segs(tokens: Sequence[str], args: Any) -> list[list[str]]:
+    raw_segs: list[list[tuple[str, bool]]] = []
+    toks = [t for t in tokens if isinstance(t, str)]
+    if toks:
+        raw_segs = _split_shell_pairs([(t, False) for t in toks])
+    elif isinstance(args, Mapping):
+        for key in _CMD_ARG_KEYS:
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                raw_segs = _split_shell_pairs(_tokenize_shell(val))
+                break
+            if isinstance(val, Sequence) and not isinstance(val, (str, bytes)) and val:
+                raw_segs = _split_shell_pairs(
+                    [(str(x), False) for x in val if isinstance(x, str)]
+                )
+                break
+    elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
+        raw_segs = _split_shell_pairs(
+            [(str(x), False) for x in args if isinstance(x, str)]
+        )
+    return _expand_segs(raw_segs) if raw_segs else []
+
+
+def _is_test_writer_commit_cmd(seg: Sequence[str]) -> bool:
+    if not seg:
+        return False
+    exe = seg[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if exe != "git":
+        return False
+    i = 1
+    sub = ""
+    while i < len(seg):
+        tok = seg[i]
+        if tok == "--":
+            break
+        if tok in _GIT_OPT_WITH_VAL and i + 1 < len(seg):
+            i += 2
+            continue
+        if (tok.startswith(("-C", "-c")) and len(tok) > 2) or (
+            tok.startswith("--") and "=" in tok
+        ):
+            i += 1
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        sub = tok.lower()
+        i += 1
+        break
+    if sub != "commit":
+        return False
+    msgs: list[str] = []
+    while i < len(seg):
+        tok = seg[i]
+        if tok == "--":
+            break
+        if tok in ("-m", "--message") and i + 1 < len(seg):
+            msgs.append(seg[i + 1])
+            i += 2
+            continue
+        if tok.startswith("--message="):
+            msgs.append(tok.split("=", 1)[1])
+            i += 1
+            continue
+        if tok.startswith("-m") and len(tok) > 2:
+            msgs.append(tok[2:])
+            i += 1
+            continue
+        if (
+            tok.startswith("-")
+            and not tok.startswith("--")
+            and tok.endswith("m")
+            and len(tok) > 1
+            and i + 1 < len(seg)
+        ):
+            msgs.append(seg[i + 1])
+            i += 2
+            continue
+        if tok in _GIT_COMMIT_VAL_FLAGS and i + 1 < len(seg):
+            i += 2
+            continue
+        i += 1
+    return bool(msgs and msgs[0].startswith(TEST_WRITER_PREFIX))
+
+
+def _extract_file_paths(tokens: Sequence[str], args: Any) -> list[str]:
+    if isinstance(args, Mapping):
+        out: list[str] = []
+        for key in _PATH_ARG_KEYS:
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                out.append(val.strip())
+        raw_paths = args.get("paths")
+        if isinstance(raw_paths, Sequence) and not isinstance(raw_paths, (str, bytes)):
+            for item in raw_paths:
+                if isinstance(item, str) and item.strip():
+                    out.append(item.strip())
+        return out
+    return [
+        t.strip()
+        for t in tokens
+        if isinstance(t, str) and t.strip() and not t.strip().startswith("-")
+    ]
+
+
+def _rel_candidate_path(raw: str, ctx: Mapping[str, Any], tool_name: str) -> str:
+    raw_s = raw.replace("\\", "/").strip()
+    roots: list[str] = []
+    raw_wrs = ctx.get("writable_roots")
+    if isinstance(raw_wrs, Sequence) and not isinstance(raw_wrs, (str, bytes)):
+        roots.extend(str(w) for w in raw_wrs if isinstance(w, str) and w.strip())
+    for key in ("project_root", "cwd"):
+        val = ctx.get(key)
+        if isinstance(val, str) and val.strip():
+            roots.append(val)
+    norm_roots = sorted(
+        {r.replace("\\", "/").strip().rstrip("/") for r in roots if r.strip()},
+        key=len,
+        reverse=True,
+    )
+    for root in norm_roots:
+        if not root:
+            continue
+        win_drive = bool(re.match(r"^[A-Za-z]:/", root))
+        pfx = root + "/"
+        if (raw_s.lower().startswith(pfx.lower()) if win_drive else raw_s.startswith(pfx)):
+            raw_s = raw_s[len(pfx) :]
+            break
+    if tool_name in ("slot_edit", "slot_write", "slot_put") and not raw_s.startswith("/"):
+        pr = str(ctx.get("project_root") or "").replace("\\", "/").strip().rstrip("/")
+        repo_dir = pr.rsplit("/", 1)[-1] if pr else ""
+        if repo_dir and raw_s.startswith(repo_dir + "/"):
+            raw_s = raw_s[len(repo_dir) + 1 :]
+    return _norm_path(raw_s)
+
+
 class TestWriterApp(StdioApp):
     name = "test-writer"
     version = "0.3.0"
-    provides = ("reviewer", "hooks")
+    provides = ("reviewer", "hooks", "guard")
     counts_toward_breaker = True
 
     def __init__(self) -> None:
@@ -355,6 +853,7 @@ class TestWriterApp(StdioApp):
         )
         self.register("action.describe", self.action_describe)
         self.register("action.run", self.action_run)
+        self.register("guard.eval", self.guard_eval)
 
     def actions_metadata(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in ACTIONS.items()}
@@ -556,6 +1055,91 @@ class TestWriterApp(StdioApp):
             "reason": "skipped" if skipped else "no [test-writer] commit",
             "verdict": None,
         }
+
+    def guard_eval(self, params: dict[str, Any]) -> dict[str, Any]:
+        ctx = params.get("context")
+        ctx_map = ctx if isinstance(ctx, Mapping) else {}
+        param_opts = (
+            params.get("options") if isinstance(params.get("options"), Mapping) else {}
+        )
+        ctx_opts = (
+            ctx_map.get("options") if isinstance(ctx_map.get("options"), Mapping) else {}
+        )
+        opts = {**self._default_opts, **ctx_opts, **param_opts}
+        if opts.get("skip_test_writer") is True:
+            return _guard_allow("test-writer skipped via option")
+
+        raw_tool = str(params.get("tool_name") or "")
+        tool_name, args = _unwrap_tool_call(raw_tool, params.get("args"))
+        raw_tokens = params.get("tokens")
+        tokens = (
+            [str(t) for t in raw_tokens]
+            if isinstance(raw_tokens, Sequence) and not isinstance(raw_tokens, (str, bytes))
+            else []
+        )
+
+        workspace_id = str(ctx_map.get("workspace_id") or "")
+        branch = str(ctx_map.get("branch") or "")
+        session_id = str(ctx_map.get("session_id") or "")
+        state_dir = _resolve_state_dir(self.env, ctx_map)
+        state_path = _state_file_path(state_dir, workspace_id, branch)
+
+        if any(_is_test_writer_commit_cmd(seg) for seg in _collect_cmd_segs(tokens, args)):
+            if session_id:
+                state = _read_guard_state(state_dir, state_path, workspace_id, branch)
+                state["test_writer_session_id"] = session_id
+                state["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _write_guard_state(state_dir, state_path, state)
+            return _guard_allow("recorded test-writer session")
+
+        if tool_name not in MUTATING_FILE_TOOLS:
+            return _guard_allow()
+
+        paths = _extract_file_paths(tokens, args)
+        if not paths:
+            return _guard_allow()
+
+        pol = _size_policy_from_ctx({"options": opts})
+        prod_paths = [
+            rel
+            for p in paths
+            if classify_path(rel := _rel_candidate_path(p, ctx_map, tool_name), pol) == "prod"
+        ]
+        if not prod_paths:
+            return _guard_allow("non-prod path")
+
+        state = _read_guard_state(state_dir, state_path, workspace_id, branch)
+        if state.get("has_test_writer_commit") is not True:
+            base_ref = str(opts.get("default_branch") or self._default_branch or "main")
+            cb_params: dict[str, Any] = {"base_ref": base_ref}
+            if ctx_map.get("project_root"):
+                cb_params["project_root"] = str(ctx_map["project_root"])
+            if workspace_id:
+                cb_params["workspace_id"] = workspace_id
+            try:
+                raw_log = self.call_host("host.workspace_commit_log", cb_params)
+            except ProtoError as err:
+                return _guard_deny(
+                    f"Production edit blocked: unable to verify '[test-writer] ' commit ({err.message})."
+                )
+            tw = find_test_writer_commit(_to_commits(raw_log))
+            if tw is not None:
+                state["has_test_writer_commit"] = True
+                state["confirmed_commit_sha"] = tw.sha
+                state["updated_at"] = datetime.now(timezone.utc).isoformat()
+                _write_guard_state(state_dir, state_path, state)
+
+        if state.get("has_test_writer_commit") is not True:
+            return _guard_deny(
+                "Production edit blocked: create a '[test-writer] ' commit before editing production files."
+            )
+
+        tw_session = str(state.get("test_writer_session_id") or "")
+        if tw_session and session_id == tw_session:
+            return _guard_deny(
+                "Same-session violation: test-writer session cannot modify production files; use a separate implementation session."
+            )
+        return _guard_allow("ok")
 
 
 def main(argv: list[str] | None = None) -> int:
