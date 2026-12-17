@@ -282,7 +282,10 @@ def _is_gh_issue_create(tokens: Sequence[str], args: Any) -> bool:
         segs.append(cur)
     for seg in segs:
         if seg and seg[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") in ("sh", "bash", "dash", "zsh") and "-c" in seg[1:4]:
-            seg = _sh_split(seg[seg.index("-c", 1, 4) + 1])
+            idx = seg.index("-c", 1, 4)
+            if idx + 1 >= len(seg):
+                continue
+            seg = _sh_split(seg[idx + 1])
         if not seg or seg[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") != "gh":
             continue
         words, i = [], 1

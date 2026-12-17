@@ -919,6 +919,20 @@ class GitHubIssuesGuardAndEpicTests(unittest.TestCase):
             self._assert_deny(self._guard(infra_app, "slot_edit", args={"path": "src/x.py"}, context=infra_ctx))
             self.assertEqual(len(infra_calls), 2)
 
+    def test_guard_handles_truncated_shell_wrapper_without_error(self) -> None:
+        app, _ = self._init_app()
+        ctx = {"workspace_id": "ws-1", "branch": "feat/no-ticket-yet", "task_id": ""}
+        for toks, args in (
+            (["bash", "-c"], None),
+            (["sh", "-c"], None),
+            ([], {"CommandLine": "bash -c"}),
+            (["gh", "-R"], None),
+            (["bash", "-c", "gh issue create --title New"], None),
+        ):
+            with self.subTest(toks=toks, args=args):
+                res = self._guard(app, "run_command", tokens=toks, args=args, context=ctx)
+                self._assert_allow(res)
+
 
 if __name__ == "__main__":
     unittest.main()
