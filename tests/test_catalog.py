@@ -43,6 +43,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "pr_policy_app.py",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
     "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
+    "task-spec": REPO_ROOT / "apps" / "task-spec" / "task_spec_app.py",
     "test-writer": REPO_ROOT / "apps" / "test-writer" / "test_writer.py",
     "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "pr_auto_assign.py",
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
@@ -319,6 +320,15 @@ class CatalogValidationTests(unittest.TestCase):
                 "executors": (
                     "action.describe",
                     {},
+                ),
+                "task-spec": (
+                    "reviewer.evaluate",
+                    {
+                        "pr": {
+                            "body": "## Problem\nFix bug.\n\n## Boundaries\nOnly parser.\n\n## Acceptance Criteria\n- [ ] ok\n"
+                        },
+                        "context": {},
+                    },
                 ),
                 "test-writer": (
                     "reviewer.format_rollup_bypass_marker",
