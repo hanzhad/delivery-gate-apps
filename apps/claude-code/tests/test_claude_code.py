@@ -120,6 +120,68 @@ class ClaudeCodeTests(unittest.TestCase):
                 with self.assertRaises(PermissionError):
                     app.harness_sync_rules({"project_root": str(repo), "apps": [{"app": "link", "agents_md": "# Link"}]})
 
+    def test_manifest_guard_mappings_and_version(self) -> None:
+        self.assertEqual(claude_code_app.ClaudeCodeApp.version, "0.3.0")
+        mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(mf["version"], "0.3.0")
+
+        gd = mf["guard"]
+        pm = gd.get("payload_mapping")
+        self.assertIsInstance(pm, dict)
+        self.assertTrue(pm)
+
+        def _keys(mapping: dict, base: str) -> list[str]:
+            val = mapping.get(f"{base}_keys") or mapping.get(f"{base}_key") or mapping.get(base)
+            if isinstance(val, str):
+                return [val]
+            return list(val) if isinstance(val, list) else []
+
+        self.assertIn("session_id", _keys(pm, "session_id"))
+        self.assertIn("tool_name", _keys(pm, "tool_name"))
+        self.assertIn("tool_input", _keys(pm, "tool_args") or _keys(pm, "args"))
+        self.assertIn("command", _keys(pm, "command"))
+        self.assertIn("file_path", _keys(pm, "path"))
+
+        rm = gd.get("response_mapping")
+        self.assertIsInstance(rm, dict)
+        self.assertTrue(isinstance(rm.get("check") or rm.get("pre_tool"), dict) and (rm.get("check") or rm.get("pre_tool")))
+        self.assertTrue(isinstance(rm.get("stop"), dict) and rm.get("stop"))
+
+        self.assertTrue(
+            {"Bash", "Write", "Edit", "MultiEdit", "NotebookEdit"}.issubset(
+                set(gd.get("mutating_tools") or [])
+            )
+        )
+        self.assertTrue(
+            {"Write", "Edit", "MultiEdit", "NotebookEdit"}.issubset(
+                set(gd.get("coordinator_blocked_tools") or [])
+            )
+        )
+        self.assertEqual(gd.get("exec_tools"), ["Bash"])
+
+    def test_harness_install_hooks_canonical_settings_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "claude-home"
+            app = claude_code_app.ClaudeCodeApp()
+            frames = [
+                {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "claude-code"}},
+                {"api_version": 1, "id": 2, "method": "harness.install", "params": {"target_dir": str(target), "delivery_gate_bin": "/opt/dg/bin/delivery-gate", "os_name": "linux"}},
+                {"api_version": 1, "id": 3, "method": "harness.check", "params": {"target_dir": str(target), "delivery_gate_bin": "/opt/dg/bin/delivery-gate", "os_name": "linux"}},
+            ]
+            stdin = io.StringIO("\n".join(json.dumps(f) for f in frames) + "\n")
+            stdout = io.StringIO()
+            self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
+            resps = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
+            self.assertTrue(all(r["ok"] for r in resps), resps)
+            self.assertEqual(resps[0]["result"]["version"], "0.3.0")
+            self.assertNotIn("plugins/delivery-gate/hooks/hooks.json", resps[1]["result"]["files"])
+            self.assertFalse((target / "plugins" / "delivery-gate" / "hooks" / "hooks.json").exists())
+            self.assertTrue(resps[2]["result"]["ok"])
+
+            st = json.loads((target / "settings.json").read_text(encoding="utf-8"))
+            self.assertTrue(st["hooks"]["PreToolUse"])
+            self.assertTrue(st["hooks"]["Stop"])
+
 
 if __name__ == "__main__":
     unittest.main()

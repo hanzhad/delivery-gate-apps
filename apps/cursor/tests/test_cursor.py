@@ -26,7 +26,10 @@ class CursorTests(unittest.TestCase):
         self.assertEqual(mf["provides"], ["harness"])
         for forbidden in ("extends", "dependencies", "requires_apps"):
             self.assertNotIn(forbidden, mf)
-        self.assertEqual(mf["guard"]["protected_paths"], [".cursor/rules/dg-*.mdc"])
+        self.assertEqual(
+            set(mf["guard"]["protected_paths"]),
+            {".cursor/rules/dg-*.mdc", ".cursor/skills/dg-*/**"},
+        )
 
     def test_harness_install_check_uninstall_preserves_user_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -114,6 +117,109 @@ class CursorTests(unittest.TestCase):
             else:
                 with self.assertRaises(PermissionError):
                     app.harness_sync_rules({"project_root": str(repo), "apps": [{"app": "link", "agents_md": "# Link"}]})
+
+    def test_manifest_guard_mappings_and_version(self) -> None:
+        self.assertEqual(cursor_app.CursorApp.version, "0.3.0")
+        mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(mf["version"], "0.3.0")
+
+        gd = mf["guard"]
+        self.assertIn(".cursor/skills/dg-*/**", gd["protected_paths"])
+        pm = gd.get("payload_mapping")
+        self.assertIsInstance(pm, dict)
+        self.assertTrue(pm)
+
+        def _keys(mapping: dict, base: str) -> list[str]:
+            val = mapping.get(f"{base}_keys") or mapping.get(f"{base}_key") or mapping.get(base)
+            if isinstance(val, str):
+                return [val]
+            return list(val) if isinstance(val, list) else []
+
+        sess_keys = _keys(pm, "session_id")
+        self.assertTrue(any(k in sess_keys for k in ("conversation_id", "session_id")))
+        self.assertIn("tool_name", _keys(pm, "tool_name"))
+        self.assertTrue(_keys(pm, "tool_args") or _keys(pm, "args"))
+        self.assertIn("command", _keys(pm, "command"))
+        self.assertIn("file_path", _keys(pm, "path"))
+
+        rm = gd.get("response_mapping")
+        self.assertIsInstance(rm, dict)
+        self.assertTrue(isinstance(rm.get("check") or rm.get("pre_tool"), dict) and (rm.get("check") or rm.get("pre_tool")))
+        self.assertTrue(isinstance(rm.get("stop"), dict) and rm.get("stop"))
+
+        self.assertTrue(
+            {"Shell", "Write", "Edit", "Delete"}.issubset(
+                set(gd.get("mutating_tools") or [])
+            )
+        )
+        self.assertTrue(
+            {"Write", "Edit", "Delete"}.issubset(
+                set(gd.get("coordinator_blocked_tools") or [])
+            )
+        )
+        self.assertEqual(gd.get("exec_tools"), ["Shell"])
+
+    def test_harness_sync_rules_projects_and_prunes_skill_md(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            skills_dir = repo / ".cursor" / "skills"
+            unmanaged_dir = skills_dir / "dg-unmanaged"
+            unmanaged_dir.mkdir(parents=True)
+            (unmanaged_dir / "SKILL.md").write_text("# Unmanaged skill\n", encoding="utf-8")
+
+            app = cursor_app.CursorApp()
+            frames = [{"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "cursor"}}]
+            stdin = io.StringIO("\n".join(json.dumps(f) for f in frames) + "\n")
+            stdout = io.StringIO()
+            self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
+            init_resp = json.loads(stdout.getvalue().splitlines()[0])
+            self.assertEqual(init_resp["result"]["version"], "0.3.0")
+
+            res = app.harness_sync_rules({
+                "project_root": str(repo),
+                "apps": [
+                    {"app": "one", "agents_md": "# One\n\nRule one.", "skill_md": "---\nname: one\n---\n\nDo one."},
+                    {"app": "two", "agents_md": "# Two\n\nRule two."},
+                ],
+            })
+            self.assertTrue(res["ok"])
+            self.assertIn(".cursor/skills/dg-one/SKILL.md", res["written"])
+            one_skill = (skills_dir / "dg-one" / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(one_skill.startswith("---\nname: one\n---"))
+            self.assertIn("<!-- delivery-gate:managed app=one -->", one_skill)
+            self.assertIn("Do one.", one_skill)
+
+            # Unmanaged dg-*/SKILL.md cannot be overwritten
+            with self.assertRaises(PermissionError):
+                app.harness_sync_rules({
+                    "project_root": str(repo),
+                    "apps": [{"app": "unmanaged", "skill_md": "# Overwrite"}],
+                })
+
+            # Pruning removes stale managed skill while preserving unmanaged skill
+            res2 = app.harness_sync_rules({
+                "project_root": str(repo),
+                "apps": [{"app": "two", "agents_md": "# Two\n\nRule two."}],
+            })
+            self.assertFalse((skills_dir / "dg-one").exists())
+            self.assertTrue((unmanaged_dir / "SKILL.md").is_file())
+            self.assertIn(".cursor/skills/dg-one/SKILL.md", res2["removed"])
+            self.assertIn(".cursor/skills/dg-one/SKILL.md", res2["pruned"])
+
+            # Symlink target for skill_md is refused
+            sym_dir = skills_dir / "dg-sym"
+            sym_dir.mkdir(parents=True)
+            sym = sym_dir / "SKILL.md"
+            try:
+                sym.symlink_to(unmanaged_dir / "SKILL.md")
+            except OSError:
+                pass
+            else:
+                with self.assertRaises(PermissionError):
+                    app.harness_sync_rules({
+                        "project_root": str(repo),
+                        "apps": [{"app": "sym", "skill_md": "# Sym skill"}],
+                    })
 
 
 if __name__ == "__main__":
