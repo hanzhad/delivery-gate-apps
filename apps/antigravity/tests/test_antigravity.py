@@ -305,11 +305,15 @@ class AntigravityTests(unittest.TestCase):
                 # Trust-mutating CLI commands -> force_ask
                 for cmd in (
                     "delivery-gate setup --source owner/private-presets",
+                    "delivery-gate setup --preset-file ./p.json --source owner/private-presets",
                     "delivery-gate app source add owner/repo",
                     "delivery-gate app install starter",
                     "delivery-gate app update",
                     "delivery-gate app remove starter",
+                    "delivery-gate app register ./my-app --confirm-owner",
                     "delivery-gate preset import ./p.json",
+                    "delivery-gate preset update official/strict-code-gates",
+                    "delivery-gate preset --preset-file ./p.json update",
                     "delivery-gate upgrade",
                 ):
                     res = guard.evaluate_hook({
@@ -618,6 +622,7 @@ class AntigravityTests(unittest.TestCase):
             self.assertTrue((rules_dir / "custom.md").is_file())
             self.assertTrue((rules_dir / "dg-manual.md").is_file())
             self.assertIn(".agents/rules/dg-alpha.md", res2["removed"])
+            self.assertIn(".agents/rules/dg-alpha.md", res2["pruned"])
 
             # Symlink target is refused
             sym_path = rules_dir / "dg-sym.md"

@@ -103,6 +103,7 @@ class CursorTests(unittest.TestCase):
             self.assertTrue((rules_dir / "user.mdc").is_file())
             self.assertTrue((rules_dir / "dg-custom.mdc").is_file())
             self.assertIn(".cursor/rules/dg-one.mdc", res2["removed"])
+            self.assertIn(".cursor/rules/dg-one.mdc", res2["pruned"])
 
             # Symlink target is refused
             sym = rules_dir / "dg-link.mdc"

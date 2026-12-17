@@ -122,7 +122,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2
+      "version": 3
     }
   }
 }

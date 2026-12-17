@@ -57,23 +57,26 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "hooks": [
-        {
-          "id": "starter-check",
-          "stage": "gate_evaluate",
-          "when": "before",
-          "mode": "sync",
-          "app": "starter",
-          "action": "check",
-          "options": {
-            "forbidden_substrings": [
-              "DO_NOT_COMMIT"
-            ],
-            "require_clean": true
-          }
+      "version": 3,
+      "apps": {
+        "starter": {
+          "hooks": [
+            {
+              "id": "starter-check",
+              "stage": "gate_evaluate",
+              "when": "before",
+              "mode": "sync",
+              "action": "check",
+              "options": {
+                "forbidden_substrings": [
+                  "DO_NOT_COMMIT"
+                ],
+                "require_clean": true
+              }
+            }
+          ]
         }
-      ]
+      }
     }
   }
 }

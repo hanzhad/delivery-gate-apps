@@ -108,6 +108,7 @@ class ClaudeCodeTests(unittest.TestCase):
             self.assertTrue((rules_dir / "user.md").is_file())
             self.assertTrue((rules_dir / "dg-custom.md").is_file())
             self.assertIn(".claude/rules/dg-one.md", res2["removed"])
+            self.assertIn(".claude/rules/dg-one.md", res2["pruned"])
 
             # Symlink target is refused
             sym = rules_dir / "dg-link.md"

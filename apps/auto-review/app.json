@@ -64,13 +64,9 @@
       "additionalProperties": true
     },
     "config_example": {
-      "version": 2,
-      "gates": {
-        "reviewers": [
-          {
-            "kind": "auto-review"
-          }
-        ]
+      "version": 3,
+      "apps": {
+        "auto-review": {}
       }
     }
   }

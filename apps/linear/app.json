@@ -65,16 +65,15 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "trackers": [
-        {
-          "kind": "linear",
+      "version": 3,
+      "apps": {
+        "linear": {
           "teams": [
             "ENG"
           ],
           "default_team": "ENG"
         }
-      ]
+      }
     }
   }
 }

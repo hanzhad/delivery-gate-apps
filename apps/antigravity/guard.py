@@ -733,6 +733,7 @@ def _is_trust_cli_command(tk: Sequence[str]) -> str | None:
         "--staging-base",
         "--harness",
         "--apps",
+        "--preset-file",
         "-o",
         "--output",
     }
@@ -758,10 +759,10 @@ def _is_trust_cli_command(tk: Sequence[str]) -> str | None:
         return "confirm trust-mutating delivery-gate setup --source"
     if sub == "app" and act == "source" and act2 in ("add", "remove"):
         return f"confirm trust-mutating delivery-gate app source {act2}"
-    if sub == "app" and act in ("install", "update", "remove"):
+    if sub == "app" and act in ("install", "update", "remove", "register"):
         return f"confirm trust-mutating delivery-gate app {act}"
-    if sub == "preset" and act == "import":
-        return "confirm trust-mutating delivery-gate preset import"
+    if sub == "preset" and act in ("import", "update"):
+        return f"confirm trust-mutating delivery-gate preset {act}"
     if sub == "upgrade":
         return "confirm trust-mutating delivery-gate upgrade"
     return None

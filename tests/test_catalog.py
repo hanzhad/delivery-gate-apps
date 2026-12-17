@@ -179,7 +179,16 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIsInstance(agent["options_schema"], dict)
             cfg = agent["config_example"]
             self.assertIsInstance(cfg, dict)
-            self.assertIn(cfg.get("version"), (2, 3))
+            self.assertEqual(cfg.get("version"), 3, f"{name}: config_example.version must be 3")
+
+            if name == "local-worktree":
+                protected = (manifest.get("guard") or {}).get("protected_paths") or []
+                self.assertNotIn(".delivery-gate/**", protected)
+            if name == "pr-policy":
+                self.assertEqual(
+                    manifest["option_weakening"]["honor_body_manual_directive"],
+                    "false",
+                )
 
             # Zero URLs and zero absolute/home paths in config_example
             for text in _walk_strings(cfg):

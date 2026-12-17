@@ -20,7 +20,7 @@
         "auto"
       ]
     },
-    "honor_body_manual_directive": "true",
+    "honor_body_manual_directive": "false",
     "require_owner_labels": "superset_of_base",
     "manual_merge_labels": "superset_of_base",
     "protected_path_globs": "superset_of_base",

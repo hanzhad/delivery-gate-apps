@@ -373,7 +373,7 @@ class ClaudeCodeApp(StdioApp):
                     else:
                         skipped.append(f".claude/skills/{cand_dir.name}/SKILL.md")
 
-        return {"ok": True, "project_root": str(project_root), "written": written, "removed": removed, "skipped": skipped}
+        return {"ok": True, "project_root": str(project_root), "written": written, "pruned": removed, "removed": removed, "skipped": skipped}
 
 
 def main(argv: list[str] | None = None) -> int:

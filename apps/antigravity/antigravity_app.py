@@ -464,6 +464,7 @@ class AntigravityApp(StdioApp):
             "ok": True,
             "project_root": str(project_root),
             "written": written,
+            "pruned": removed,
             "removed": removed,
             "skipped": skipped,
         }

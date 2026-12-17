@@ -117,11 +117,12 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 2,
-      "workspace": {
-        "kind": "agent-devcontainers-orchestrator",
-        "transport": "docker",
-        "engine_container": "devcontainer-orchestrator"
+      "version": 3,
+      "apps": {
+        "agent-devcontainers-orchestrator": {
+          "transport": "docker",
+          "engine_container": "devcontainer-orchestrator"
+        }
       }
     }
   }
