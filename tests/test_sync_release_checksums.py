@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -234,6 +235,37 @@ class SyncReleaseChecksumsTests(unittest.TestCase):
                 ]
             )
             self.assertNotEqual(rc_bad_tag, 0)
+
+    def test_release_workflow_stores_release_assets_in_runner_temp(self) -> None:
+        workflow_path = REPO_ROOT / ".github" / "workflows" / "release.yml"
+        workflow = workflow_path.read_text(encoding="utf-8")
+        self.assertIn("\n  publish:\n", workflow)
+        publish_section = workflow.split("\n  publish:\n", 1)[1]
+
+        runner_assets = "${{ runner.temp }}/release-assets"
+        self.assertIn(f"path: {runner_assets}", publish_section)
+        self.assertRegex(
+            publish_section,
+            r'cd\s+"?\$\{\{\s*runner\.temp\s*\}\}/release-assets"?',
+        )
+        self.assertIn(f"{runner_assets}/*.zip", publish_section)
+        self.assertIn(f"{runner_assets}/*.tar.gz", publish_section)
+        self.assertIn(f"{runner_assets}/SHA256SUMS.txt", publish_section)
+        self.assertRegex(
+            publish_section,
+            r'sync_release_checksums\.py\s+--tag\s+"\$\{TAG\}"\s+--checksums\s+"?\$\{\{\s*runner\.temp\s*\}\}/release-assets/SHA256SUMS\.txt"?',
+        )
+
+        matches = list(re.finditer(r"release-assets", publish_section))
+        self.assertGreaterEqual(len(matches), 6)
+        prefix = "${{ runner.temp }}/"
+        for match in matches:
+            start = match.start()
+            self.assertEqual(
+                publish_section[max(0, start - len(prefix)) : start],
+                prefix,
+                "Every release-assets path in publish must live under ${{ runner.temp }}/",
+            )
 
 
 if __name__ == "__main__":
