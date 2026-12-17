@@ -94,7 +94,8 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
             [".gemini/config/plugins/delivery-gate/**", ".agents/rules/dg-*.md", ".agents/skills/dg-*/**"],
         )
         self.assertIn("write_file", ag["guard"]["mutating_tools"])
-        self.assertIn("multi_replace_file_content", ag["guard"]["coordinator_blocked_tools"])
+        self.assertIn("multi_replace_file_content", ag["guard"]["mutating_tools"])
+        self.assertEqual(ag["guard"]["coordinator_blocked_tools"], [])
         self.assertEqual(ag["guard"]["payload_mapping"]["tool_call"], {"keys": ["toolCall"], "name_keys": ["name"], "args_keys": ["args"]})
         self.assertEqual(
             ag["guard"]["payload_mapping"]["mcp_wrapper"],
