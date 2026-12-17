@@ -7,6 +7,9 @@
   "provides": [
     "tracker"
   ],
+  "capabilities": [
+    "plan_sync"
+  ],
   "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
   "tags": [
     "linear",
@@ -22,6 +25,9 @@
   "env_prefixes": [
     "LINEAR_"
   ],
+  "option_weakening": {
+    "required": "false"
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/linear-0.3.0-windows-amd64.zip",
@@ -60,6 +66,11 @@
         "default_team": {
           "type": "string",
           "description": "Default team key used when creating staging plan issues."
+        },
+        "required": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require at least one valid open Linear issue reference."
         }
       },
       "additionalProperties": false

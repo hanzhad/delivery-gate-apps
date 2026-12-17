@@ -7,6 +7,9 @@
   "provides": [
     "tracker"
   ],
+  "capabilities": [
+    "plan_sync"
+  ],
   "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
   "tags": [
     "github",
@@ -24,7 +27,8 @@
     "GH_"
   ],
   "option_weakening": {
-    "repos": "subset_of_base"
+    "repos": "subset_of_base",
+    "required": "false"
   },
   "artifacts": {
     "windows-amd64": {
@@ -57,6 +61,11 @@
             "type": "string"
           },
           "description": "Allowed owner/repo slugs for GitHub issue references."
+        },
+        "required": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require at least one valid open GitHub issue reference."
         }
       },
       "additionalProperties": false
