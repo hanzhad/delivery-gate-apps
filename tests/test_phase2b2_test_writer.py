@@ -357,58 +357,47 @@ class TestWriterReviewerTests(unittest.TestCase):
 
 
 class TestWriterHookTests(unittest.TestCase):
-    def test_action_describe_metadata(self) -> None:
+    def test_action_describe_metadata_and_version(self) -> None:
         app = tw.TestWriterApp()
+        self.assertEqual(app.version, "0.3.0")
         desc = app.action_describe({})
-        self.assertEqual(
-            desc["actions"]["run"]["read_only"],
-            False,
-        )
-        self.assertEqual(desc["actions"]["run"]["mutating"], True)
         self.assertEqual(desc["actions"]["verify"]["read_only"], True)
         self.assertEqual(desc["actions"]["verify"]["mutating"], False)
+        self.assertNotIn("run", desc["actions"])
 
-    def test_action_run_invokes_subagent_then_validates(self) -> None:
-        state = {"subagent_called": False}
+    def test_action_verify_validates_workspace_commits_without_subagent(self) -> None:
+        tw_sha = "a" * 40
+        head_sha = "b" * 40
 
         def host_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
             if method == "host.workspace_commit_log":
-                if not state["subagent_called"]:
-                    return {"ok": True, "result": {"commits": []}}
                 return {
                     "ok": True,
                     "result": {
                         "commits": [
-                            {"sha": "a" * 40, "message": "[test-writer] add test", "parents": ["0" * 40]}
+                            {"sha": tw_sha, "message": "[test-writer] add test", "parents": ["0" * 40]},
+                            {"sha": head_sha, "message": "feat: impl", "parents": [tw_sha]},
                         ]
                     },
                 }
-            if method == "host.run_subagent":
-                self.assertEqual(params["role"], "Test Writer")
-                self.assertFalse(params["read_only"])
-                self.assertEqual(
-                    params["context"],
-                    {"task_id": "T-1", "workspace_id": "ws-1", "phase": "test-writer"},
-                )
-                state["subagent_called"] = True
-                return {"ok": True, "result": {"output": "committed"}}
             if method == "host.workspace_compare":
-                self.assertEqual(params["base_oid"], "0" * 40)
-                self.assertEqual(params["head_oid"], "a" * 40)
-                return {"ok": True, "result": {"files": [_patch("tests/test_x.py", ["assert 1 == 1"])]}}
+                if params["head_oid"] == tw_sha:
+                    self.assertEqual(params["base_oid"], "0" * 40)
+                    return {"ok": True, "result": {"files": [_patch("tests/test_x.py", ["assert 1 == 1"])]}}
+                self.assertEqual(params["base_oid"], tw_sha)
+                self.assertEqual(params["head_oid"], head_sha)
+                return {"ok": True, "result": {"files": [_patch("src/x.py", ["x = 1"])]}}
             raise AssertionError(f"unexpected callback {method}")
 
         resp, cbs = _run_interactive(
             "action.run",
             {
-                "action": "run",
+                "action": "verify",
                 "event": {
                     "project_root": "/repo",
                     "workspace_id": "ws-1",
                     "base_branch": "main",
                     "branch": "feat/t1",
-                    "task_id": "T-1",
-                    "task": {"title": "Demo", "problem": "Need tests"},
                     "options": {},
                 },
             },
@@ -416,36 +405,63 @@ class TestWriterHookTests(unittest.TestCase):
         )
         self.assertTrue(resp["ok"], resp)
         self.assertEqual(resp["result"]["decision"], "continue")
+        self.assertTrue(resp["result"]["test_writer"]["valid"])
         self.assertEqual(
             [m for m, _ in cbs],
             [
                 "host.workspace_commit_log",
-                "host.run_subagent",
-                "host.workspace_commit_log",
+                "host.workspace_compare",
                 "host.workspace_compare",
             ],
         )
 
-    def test_action_run_missing_commit_after_subagent_tightens(self) -> None:
-        def host_handler(method: str, _params: dict[str, Any]) -> dict[str, Any]:
-            if method == "host.workspace_commit_log":
-                return {"ok": True, "result": {"commits": []}}
-            if method == "host.run_subagent":
-                return {"ok": True, "result": {"output": "nothing committed"}}
-            raise AssertionError(f"unexpected callback {method}")
+    def test_action_verify_empty_workspace_uses_pr_commits_and_forge_compare(self) -> None:
+        tw_sha = "a" * 40
+        head_sha = "b" * 40
+        commits = [
+            {"sha": tw_sha, "message": "[test-writer] spec", "parents": ["0" * 40]},
+            {"sha": head_sha, "message": "feat: impl", "parents": [tw_sha]},
+        ]
 
-        resp, _ = _run_interactive(
+        def host_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            self.assertEqual(method, "host.forge_compare")
+            if params["head_oid"] == tw_sha:
+                return {"ok": True, "result": {"files": [_patch("tests/test_x.py", ["assert 1 == 1"])]}}
+            return {"ok": True, "result": {"files": [_patch("src/x.py", ["x = 1"])]}}
+
+        resp, cbs = _run_interactive(
             "action.run",
             {
-                "action": "run",
-                "event": {"project_root": "/repo", "workspace_id": "ws-1", "base_branch": "main"},
+                "action": "verify",
+                "event": {
+                    "repo": "acme/demo",
+                    "workspace_id": "",
+                    "pr": {"repo": "acme/demo", "number": 12, "base_sha": "0" * 40, "head_sha": head_sha, "commits": commits},
+                    "options": {"require_commit": True},
+                },
             },
             host_handler,
         )
-        self.assertEqual(resp["result"]["decision"], "tighten")
-        self.assertEqual(resp["result"]["verdict"]["exit_code"], 3)
-        self.assertEqual(resp["result"]["verdict"]["status"], "FIX_CONTRACT")
-        self.assertEqual(resp["result"]["reason"], "missing [test-writer] commit")
+        self.assertTrue(resp["ok"], resp)
+        self.assertEqual(resp["result"]["decision"], "continue")
+        self.assertEqual([m for m, _ in cbs], ["host.forge_compare", "host.forge_compare"])
+
+        miss_resp, miss_cbs = _run_interactive(
+            "action.run",
+            {
+                "action": "verify",
+                "event": {
+                    "repo": "acme/demo",
+                    "workspace_id": "",
+                    "pr": {"repo": "acme/demo", "number": 12, "base_sha": "0" * 40, "head_sha": head_sha, "commits": []},
+                    "options": {"require_commit": True},
+                },
+            },
+            lambda m, _p: {"ok": False, "error": {"code": "UNEXPECTED", "message": m}},
+        )
+        self.assertEqual(miss_resp["result"]["decision"], "tighten")
+        self.assertEqual(miss_resp["result"]["verdict"]["status"], "FIX_CONTRACT")
+        self.assertEqual(miss_cbs, [])
 
     def test_action_verify_catches_tampering_and_does_not_spawn_subagent(self) -> None:
         tw_sha = "a" * 40
@@ -484,7 +500,7 @@ class TestWriterHookTests(unittest.TestCase):
         self.assertEqual(resp["result"]["verdict"]["status"], "FIX_CONTRACT")
         self.assertNotIn("host.run_subagent", [m for m, _ in cbs])
 
-    def test_action_run_skip_and_verify_no_commit_and_health(self) -> None:
+    def test_action_verify_skip_and_no_commit_and_health(self) -> None:
         app = tw.TestWriterApp()
         self.assertEqual(app.health({}), {"test_writer": {"registered": True, "enabled": True}})
         self.assertEqual(app.format_rollup_bypass_marker({"head_sha": "a" * 40, "slice_count": 2}), {"marker": None})
@@ -492,13 +508,13 @@ class TestWriterHookTests(unittest.TestCase):
         skip_resp, skip_cbs = _run_interactive(
             "action.run",
             {
-                "action": "run",
+                "action": "verify",
                 "event": {"project_root": "/repo", "workspace_id": "ws-1", "base_branch": "main", "options": {"skip_test_writer": True}},
             },
             lambda m, _p: {"ok": True, "result": {"commits": []}} if m == "host.workspace_commit_log" else {"ok": False, "error": {"code": "UNEXPECTED", "message": m}},
         )
         self.assertEqual(skip_resp["result"]["decision"], "continue")
-        self.assertEqual([m for m, _ in skip_cbs], ["host.workspace_commit_log"])
+        self.assertNotIn("host.run_subagent", [m for m, _ in skip_cbs])
 
         verify_resp, _ = _run_interactive(
             "action.run",

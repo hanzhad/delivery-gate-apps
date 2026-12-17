@@ -78,6 +78,74 @@ class StarterAppTests(unittest.TestCase):
         self.assertEqual(resps[1]["result"]["verdict"]["status"], "FIX_FINDINGS")
         self.assertEqual(resps[1]["result"]["verdict"]["exit_code"], 3)
 
+    def test_version_and_merges_default_event_and_params_options(self) -> None:
+        self.assertEqual(StarterApp.version, "0.3.0")
+        resps = self._run_frames([
+            {
+                "api_version": 1,
+                "id": 1,
+                "method": "initialize",
+                "params": {"config": {"options": {"forbidden_substrings": ["SECRET_A"], "require_clean": True}}},
+            },
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "action.run",
+                "params": {
+                    "action": "echo",
+                    "event": {"stage": "gate_evaluate", "when": "before", "options": {"extra": "ev"}},
+                    "options": {"require_clean": False},
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "event": {"options": {"forbidden_substrings": ["SECRET_B"]}},
+                    "options": {"forbidden_substrings": ["SECRET_C"]},
+                    "diff_text": "+x = 'SECRET_C'\n",
+                },
+            },
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[0]["result"]["version"], "0.3.0")
+        self.assertEqual(
+            resps[1]["result"]["echo"]["options"],
+            {"forbidden_substrings": ["SECRET_A"], "extra": "ev", "require_clean": False},
+        )
+        self.assertEqual(resps[2]["result"]["decision"], "tighten")
+        self.assertEqual(resps[2]["result"]["verdict"]["status"], "FIX_FINDINGS")
+
+    def test_check_falls_back_to_pr_changed_files_when_diff_text_none(self) -> None:
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {}},
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "diff_text": None,
+                    "event": {
+                        "pr": {
+                            "changed_files": [
+                                {"path": "src/app.py", "patch": "@@ -1 +1,2 @@\n+x = 'DO_NOT_COMMIT'\n"}
+                            ]
+                        },
+                        "options": {"forbidden_substrings": ["DO_NOT_COMMIT"], "require_clean": True},
+                    },
+                },
+            },
+            {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[1]["result"]["decision"], "tighten")
+        self.assertEqual(resps[1]["result"]["verdict"]["status"], "FIX_FINDINGS")
+        self.assertEqual(resps[1]["result"]["verdict"]["exit_code"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
