@@ -435,7 +435,6 @@
       "aliases": [],
       "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
       "tags": [
-        "github",
         "github-issues",
         "tracker",
         "issues",
@@ -446,7 +445,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "deac078280f0be0d0204a99e8a11de0daaea87eb91be55a132887f5355945f12",
+      "manifest_sha256": "9ab70ee101a4373bc4a88f903effaf66cc5696027f4227772b06049cf3c2a3aa",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },

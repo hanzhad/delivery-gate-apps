@@ -363,7 +363,7 @@ def _eval_gh_guard(
         )
     )
     if method in methods and any(API_MUT_RE.search(a) for a in rest):
-        return deny("gh api review/status/check-run mutation is blocked")
+        return deny("gh api check/status/review mutation is blocked")
     return None
 
 
