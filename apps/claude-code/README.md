@@ -15,7 +15,7 @@
 
 - `plugins/delivery-gate/.claude-plugin/plugin.json`
 - `plugins/delivery-gate/.mcp.json` (`delivery-gate-ro`, `delivery-gate-rw`)
-- `plugins/delivery-gate/hooks/hooks.json` and merged `PreToolUse` / `Stop` hooks in `settings.json`
+- Merged `PreToolUse` and `Stop` hooks in `settings.json`
 - `harness.sync_rules` writes `<project>/.claude/rules/dg-<app>.md` and `<project>/.claude/skills/dg-<app>/SKILL.md` with `<!-- delivery-gate:managed app=<app> -->`, refusing symlinks and unmanaged files.
 
 ## Run Locally

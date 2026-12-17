@@ -41,6 +41,12 @@ class AntigravityTests(unittest.TestCase):
             tmp_path = Path(tmp)
             target = tmp_path / "plugin"
             home = tmp_path / "dg-home"
+            dg_exe = home / "bin" / "delivery-gate.exe"
+            dg_exe.parent.mkdir(parents=True, exist_ok=True)
+            dg_exe.write_bytes(b"bin")
+            guard_exe = home / "apps" / "antigravity" / "guard.exe"
+            guard_exe.parent.mkdir(parents=True, exist_ok=True)
+            guard_exe.write_bytes(b"bin")
             app = antigravity_app.AntigravityApp()
 
             frames = [
@@ -681,6 +687,160 @@ class AntigravityTests(unittest.TestCase):
             text = repo_url_re.sub("", file_path.read_text(encoding="utf-8")).lower()
             for tok in forbidden:
                 self.assertNotIn(tok, text, f"{tok!r} found in {file_path.relative_to(_APP_DIR)}")
+
+    def test_hooks_and_guard_invoke_subagent_and_coordinator_tools(self) -> None:
+        hooks_cfg = json.loads((_APP_DIR / "bundle" / "hooks.json").read_text(encoding="utf-8"))
+        matcher = hooks_cfg["pr-gate-guard"]["PreToolUse"][0]["matcher"]
+        self.assertIn("invoke_subagent", matcher.split("|"))
+
+        mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        cbt = mf["guard"]["coordinator_blocked_tools"]
+        for tool in ("delete_file", "move_file", "create_file", "notebook_edit"):
+            self.assertIn(tool, cbt)
+
+        for ws in ("branch", "share"):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": ws},
+                },
+            })
+            self.assertEqual(res["decision"], "deny", ws)
+
+        for args in (
+            {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": "inherit"},
+            {"TypeName": "self", "Role": "Worker", "Prompt": "work"},
+        ):
+            res = guard.evaluate_hook({
+                "conversationId": "conv-1",
+                "toolCall": {"name": "invoke_subagent", "args": args},
+            })
+            self.assertEqual(res["decision"], "allow", args)
+
+    def test_fail_closed_layer_b_and_stop_scoping(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+            unrelated = tmp_path / "unrelated"
+            unrelated.mkdir()
+
+            mutating_calls = [
+                {"name": "write_file", "args": {"TargetFile": str(repo / "a.py")}},
+                {"name": "edit_file", "args": {"Path": str(repo / "a.py")}},
+                {"name": "delete_file", "args": {"TargetFile": str(repo / "a.py")}},
+                {"name": "move_file", "args": {"source": str(repo / "a.py"), "dest": str(repo / "b.py")}},
+                {"name": "create_file", "args": {"TargetFile": str(repo / "c.py")}},
+                {"name": "notebook_edit", "args": {"Path": str(repo / "n.ipynb")}},
+                {"name": "run_command", "args": {"CommandLine": "rm a.py"}},
+            ]
+
+            def failing_dg(cmd, **kwargs):
+                return subprocess.CompletedProcess(cmd, 1, "", "boom")
+
+            # Missing dg_bin with has_cfg=True -> mutating tools deny, handle_stop returns "continue"
+            with mock.patch.object(guard, "resolve_delivery_gate_bin", return_value=None):
+                for tc in mutating_calls:
+                    res = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                        dg_bin=None,
+                    )
+                    self.assertEqual(res["decision"], "deny", tc)
+                stop_missing = guard.handle_stop(
+                    {"conversationId": "conv-1", "cwd": str(repo)},
+                    dg_bin=None,
+                )
+                self.assertEqual(stop_missing.get("decision"), "continue")
+
+                # Unrelated repo (has_cfg=False) does not loop infinitely
+                stop_unrelated_missing = guard.handle_stop(
+                    {"conversationId": "conv-1", "cwd": str(unrelated)},
+                    dg_bin=None,
+                )
+                self.assertNotEqual(stop_unrelated_missing.get("decision"), "continue")
+
+            # Layer B error with has_cfg=True -> mutating tools deny, handle_stop returns "continue"
+            for tc in mutating_calls:
+                res = guard.handle_pre_tool(
+                    {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                    dg_runner=failing_dg,
+                    dg_bin="delivery-gate",
+                )
+                self.assertEqual(res["decision"], "deny", tc)
+
+            stop_err = guard.handle_stop(
+                {"conversationId": "conv-1", "cwd": str(repo)},
+                dg_runner=failing_dg,
+                dg_bin="delivery-gate",
+            )
+            self.assertEqual(stop_err.get("decision"), "continue")
+
+            # Layer B error with has_cfg=False does not loop infinitely
+            stop_unrelated_err = guard.handle_stop(
+                {"conversationId": "conv-1", "cwd": str(unrelated)},
+                dg_runner=failing_dg,
+                dg_bin="delivery-gate",
+            )
+            self.assertNotEqual(stop_unrelated_err.get("decision"), "continue")
+
+    def test_harness_check_verifies_guard_and_delivery_gate_binaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            target = tmp_path / "plugin"
+            dg_bin = tmp_path / "bin" / "delivery-gate"
+            guard_bin = tmp_path / "apps" / "antigravity" / "guard"
+            dg_bin.parent.mkdir(parents=True)
+            guard_bin.parent.mkdir(parents=True)
+            dg_bin.write_bytes(b"bin")
+            guard_bin.write_bytes(b"bin")
+
+            app = antigravity_app.AntigravityApp()
+            params = {
+                "target_dir": str(target),
+                "delivery_gate_bin": str(dg_bin),
+                "guard_bin": str(guard_bin),
+                "os_name": "linux",
+            }
+            app.harness_install(params)
+            self.assertTrue(app.harness_check(params)["ok"])
+
+            guard_bin.unlink()
+            chk_no_guard = app.harness_check(params)
+            self.assertFalse(chk_no_guard["ok"])
+            self.assertTrue(chk_no_guard["missing"])
+
+            guard_bin.write_bytes(b"bin")
+            dg_bin.unlink()
+            chk_no_dg = app.harness_check(params)
+            self.assertFalse(chk_no_dg["ok"])
+            self.assertTrue(chk_no_dg["missing"])
+
+    def test_antigravity_v3_surface_cleanup_and_version(self) -> None:
+        self.assertEqual(antigravity_app.AntigravityApp.version, "0.3.0")
+        self.assertFalse(hasattr(antigravity_app.AntigravityApp, "guard_eval"))
+
+        app = antigravity_app.AntigravityApp()
+        frames = [
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "antigravity"}},
+            {"api_version": 1, "id": 2, "method": "guard.eval", "params": {"tool_name": "write_file", "args": {}}},
+        ]
+        stdin = io.StringIO("\n".join(json.dumps(f) for f in frames) + "\n")
+        stdout = io.StringIO()
+        self.assertEqual(serve_stdio(app, stdin=stdin, stdout=stdout), 0)
+        resps = [json.loads(ln) for ln in stdout.getvalue().splitlines() if ln.strip()]
+        self.assertTrue(resps[0]["ok"])
+        self.assertEqual(resps[0]["result"]["version"], "0.3.0")
+        self.assertFalse(resps[1]["ok"])
+        self.assertEqual(resps[1]["error"]["code"], "METHOD_NOT_FOUND")
+
+        guard_src = (_APP_DIR / "guard.py").read_text(encoding="utf-8")
+        self.assertNotIn("gate_app_list", guard_src)
+        self.assertNotIn("diff_check", guard_src)
+
+        skill_md = (_APP_DIR / "bundle" / "skills" / "slot-delivery" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("diff-budget", skill_md.lower())
 
 
 if __name__ == "__main__":

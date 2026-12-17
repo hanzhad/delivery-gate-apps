@@ -15,7 +15,7 @@
 
 - `mcp.json` (`delivery-gate-ro`, `delivery-gate-rw` merged into `mcpServers`)
 - `hooks.json` (`preToolUse` and `stop` hooks merged into `hooks`)
-- `harness.sync_rules` writes `<project>/.cursor/rules/dg-<app>.mdc` (`alwaysApply: true`) with `<!-- delivery-gate:managed app=<app> -->`, refusing symlinks and unmanaged files.
+- `harness.sync_rules` writes `<project>/.cursor/rules/dg-<app>.mdc` (`alwaysApply: true`) and `<project>/.cursor/skills/dg-<app>/SKILL.md` with `<!-- delivery-gate:managed app=<app> -->`, refusing symlinks and unmanaged files.
 
 ## Run Locally
 

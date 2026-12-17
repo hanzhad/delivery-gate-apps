@@ -22,7 +22,57 @@
     "protected_paths": [
       ".claude/rules/dg-*.md",
       ".claude/skills/dg-*/**"
-    ]
+    ],
+    "mutating_tools": [
+      "Bash",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit"
+    ],
+    "coordinator_blocked_tools": [
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit"
+    ],
+    "exec_tools": [
+      "Bash"
+    ],
+    "payload_mapping": {
+      "session_id_keys": [
+        "session_id"
+      ],
+      "root_session_id_keys": [
+        "root_session_id"
+      ],
+      "tool_name_keys": [
+        "tool_name"
+      ],
+      "tool_args_keys": [
+        "tool_input"
+      ],
+      "command_keys": [
+        "command"
+      ],
+      "path_keys": [
+        "file_path",
+        "notebook_path",
+        "path"
+      ]
+    },
+    "response_mapping": {
+      "check": {
+        "allow": "allow",
+        "ask": "ask",
+        "deny": "deny",
+        "rewrite": "allow"
+      },
+      "stop": {
+        "deny": "block",
+        "allow": "allow"
+      }
+    }
   },
   "artifacts": {
     "windows-amd64": {

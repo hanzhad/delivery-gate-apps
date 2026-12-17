@@ -46,13 +46,13 @@ _HMUT = frozenset(
 _MT = _HMUT | frozenset(("notebook_edit",))
 _RO = frozenset(
     "read_file view_file grep_search find_by_name list_dir "
-    "pr_gate_status gate_config_get diff_check gate_app_list".split()
+    "pr_gate_status gate_config_get".split()
 )
 _MCP_SFX = tuple(
     sorted(
         (
             "gate_override_set gate_config_set gate_config_get pr_gate_status "
-            "gate_app_list gate_merge diff_check"
+            "gate_merge"
         ).split(),
         key=len,
         reverse=True,
@@ -1004,6 +1004,17 @@ def _run_dg_guard(
     return data
 
 
+def _has_dg_cfg(rt: Path | None) -> bool:
+    return bool(
+        rt
+        and (
+            _is_path_link(rt / ".delivery-gate")
+            or (rt / ".delivery-gate" / "config.json").exists()
+            or _is_path_link(rt / ".delivery-gate" / "config.json")
+        )
+    )
+
+
 def handle_pre_tool(
     payload: dict[str, Any],
     *,
@@ -1028,6 +1039,11 @@ def handle_pre_tool(
         if act == "add" and ws in ("share", "branch"):
             return {"decision": "deny", "reason": "swarm workspace must be 'inherit'"}
         return {"decision": "allow"}
+    if tn == "invoke_subagent":
+        ws = str(args.get("Workspace") or args.get("workspace") or "inherit").strip().lower()
+        if ws in ("share", "branch"):
+            return {"decision": "deny", "reason": "invoke_subagent Workspace must be 'inherit'"}
+        return {"decision": "allow"}
 
     ts, uw, ak, err = unwrap_mcp_call(tn, args)
     if err is not None:
@@ -1042,14 +1058,7 @@ def handle_pre_tool(
     )
 
     rt = _target_root(ts, ea, cwd)
-    has_cfg = bool(
-        rt
-        and (
-            _is_path_link(rt / ".delivery-gate")
-            or (rt / ".delivery-gate" / "config.json").exists()
-            or _is_path_link(rt / ".delivery-gate" / "config.json")
-        )
-    )
+    has_cfg = _has_dg_cfg(rt)
 
     dec_a = _eval_layer_a(
         tn,
@@ -1116,8 +1125,16 @@ def handle_stop(
         or payload.get("transcriptFullPath")
     )
     eff = resolve_session_lineage(tp, sid, state_dir=state_dir)[0] or sid
+    cwd = payload["cwd"] if isinstance(payload.get("cwd"), str) and payload["cwd"].strip() else None
+    rt = _target_root("", payload, cwd)
+    has_cfg = _has_dg_cfg(rt)
     resolved_bin = dg_bin or resolve_delivery_gate_bin()
     if not resolved_bin:
+        if has_cfg:
+            return {
+                "decision": "continue",
+                "reason": _recovery_hint("BLOCKED_INFRA: delivery-gate binary missing for Layer B"),
+            }
         return {}
     try:
         return _run_dg_guard(
@@ -1132,7 +1149,12 @@ def handle_stop(
             },
             runner=dg_runner,
         )
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        if has_cfg:
+            return {
+                "decision": "continue",
+                "reason": _recovery_hint(f"Layer B guard error: {exc}"),
+            }
         return {}
 
 

@@ -20,8 +20,59 @@
   "env_prefixes": [],
   "guard": {
     "protected_paths": [
-      ".cursor/rules/dg-*.mdc"
-    ]
+      ".cursor/rules/dg-*.mdc",
+      ".cursor/skills/dg-*/**"
+    ],
+    "mutating_tools": [
+      "Shell",
+      "Write",
+      "Edit",
+      "Delete"
+    ],
+    "coordinator_blocked_tools": [
+      "Write",
+      "Edit",
+      "Delete"
+    ],
+    "exec_tools": [
+      "Shell"
+    ],
+    "payload_mapping": {
+      "session_id_keys": [
+        "conversation_id",
+        "session_id"
+      ],
+      "root_session_id_keys": [
+        "root_session_id"
+      ],
+      "tool_name_keys": [
+        "tool_name"
+      ],
+      "tool_args_keys": [
+        "tool_input",
+        "tool_args",
+        "args"
+      ],
+      "command_keys": [
+        "command"
+      ],
+      "path_keys": [
+        "file_path",
+        "path"
+      ]
+    },
+    "response_mapping": {
+      "check": {
+        "allow": "allow",
+        "ask": "ask",
+        "deny": "deny",
+        "rewrite": "allow"
+      },
+      "stop": {
+        "deny": "block",
+        "allow": "allow"
+      }
+    }
   },
   "artifacts": {
     "windows-amd64": {

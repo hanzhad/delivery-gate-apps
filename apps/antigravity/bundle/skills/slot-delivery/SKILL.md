@@ -26,7 +26,7 @@ Pass only a boundary contract (`problem`, `boundaries`, `acceptance_criteria`) w
 - **Workspace inheritance:** Dispatch workers on `swarm` with `workspace: "inherit"` only (`share` and `branch` are blocked).
 - **Staging flow:** For multi-slice features, initialize a staging ledger with `delivery-gate staging init feat/<slug> --repo <owner>/<repo>`.
 - **Child and rollup merges:** Merge child PRs via `gate_merge` or `delivery-gate <PR> --repo <owner>/<repo> --staging-base feat/<slug> --merge`. Merge the final rollup PR via `gate_merge` or `delivery-gate --merge`.
-- **Slice size:** Keep each slice small and verify against configured diff-budget apps with `delivery-gate diff-check`.
+- **Slice size:** Keep each slice small and verify against configured size limits with `delivery-gate diff-check`.
 
 ## 3. Configure `apps` and `hooks` (`version: 3`)
 
