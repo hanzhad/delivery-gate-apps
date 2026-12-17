@@ -14,8 +14,8 @@ for _p in (str(_REPO_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from github_app import ExecResult, GitHubApp  # noqa: E402
-from shared.dg_proto import serve_stdio  # noqa: E402
+from github_app import ExecResult, GitHubApp, _eval_gh_guard  # noqa: E402
+from shared.dg_proto import ProtoError, serve_stdio  # noqa: E402
 
 
 class GitHubAppTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class GitHubAppTests(unittest.TestCase):
         })
         self.assertEqual(d1["result"]["decision"]["action"], "deny")
 
-        # Ask on gh pr merge with --match-head-commit
+        # Deny gh pr merge even with --match-head-commit
         sha = "a" * 40
         d2, _ = app.handle_frame({
             "api_version": 1,
@@ -63,7 +63,7 @@ class GitHubAppTests(unittest.TestCase):
                 "tokens": ["gh", "pr", "merge", "12", "--match-head-commit", sha],
             },
         })
-        self.assertEqual(d2["result"]["decision"]["action"], "ask")
+        self.assertEqual(d2["result"]["decision"]["action"], "deny")
 
         # Allow gh pr create inside slot_exec
         d3, _ = app.handle_frame({
@@ -177,6 +177,237 @@ class GitHubAppTests(unittest.TestCase):
         self.assertEqual(resps[1]["result"]["actor"], "octocat")
         self.assertEqual(resps[2]["result"]["decision"]["action"], "deny")
         self.assertTrue(resps[3]["result"]["stopped"])
+
+    def test_version_and_manifest_configuration(self) -> None:
+        self.assertEqual(GitHubApp.version, "0.3.0")
+        app = GitHubApp()
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "github", "config": {"repo": "acme/demo"}},
+        })
+        self.assertTrue(resp["ok"])
+        self.assertEqual(resp["result"]["version"], "0.3.0")
+        self.assertEqual(resp["result"]["protected_path_globs"], [".github/workflows/**"])
+
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["schema"], 1)
+        self.assertEqual(manifest["api_version"], 1)
+        self.assertEqual(manifest["name"], "github")
+        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertEqual(manifest["kind"], "forge")
+        cfg_example = manifest["agent"]["config_example"]
+        self.assertEqual(cfg_example["version"], 3)
+        self.assertIn("github", cfg_example["apps"])
+
+    def test_guard_denies_all_pr_merge_and_agents_rules(self) -> None:
+        app = GitHubApp()
+        app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "github", "config": {"repo": "acme/demo"}},
+        })
+        sha = "a" * 40
+        denied_cases = [
+            ("merge_plain", ["gh", "pr", "merge", "12"]),
+            ("merge_admin", ["gh", "pr", "merge", "12", "--admin"]),
+            ("merge_auto", ["gh", "pr", "merge", "12", "--auto"]),
+            ("merge_match_head", ["gh", "pr", "merge", "12", "--match-head-commit", sha]),
+            ("merge_squash_eq", ["gh", "pr", "merge", "12", "--squash", f"--match-head-commit={sha}"]),
+            ("repo_delete", ["gh", "repo", "delete", "acme/demo"]),
+            ("add_label_no_review", ["gh", "pr", "edit", "12", "--add-label", "no-review"]),
+            ("add_label_no_review_eq", ["gh", "pr", "edit", "12", "--add-label=ready,no-review"]),
+            (
+                "api_enable_auto_merge",
+                [
+                    "gh",
+                    "api",
+                    "graphql",
+                    "-f",
+                    "query=mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }",
+                ],
+            ),
+            (
+                "api_merge_pull_request",
+                [
+                    "gh",
+                    "api",
+                    "graphql",
+                    "-f",
+                    "query=mutation { mergePullRequest(input: {}) { clientMutationId } }",
+                ],
+            ),
+            ("api_rest_merge", ["gh", "api", "-X", "PUT", "repos/acme/demo/pulls/12/merge"]),
+        ]
+        for idx, (label, tokens) in enumerate(denied_cases, start=10):
+            with self.subTest(label=label):
+                resp, _ = app.handle_frame({
+                    "api_version": 1,
+                    "id": idx,
+                    "method": "guard.eval",
+                    "params": {"tool_name": "run_command", "tokens": tokens},
+                })
+                self.assertTrue(resp["ok"])
+                self.assertEqual(resp["result"]["decision"]["action"], "deny")
+
+        auth_resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 99,
+            "method": "guard.eval",
+            "params": {"tool_name": "run_command", "tokens": ["gh", "auth", "status"]},
+        })
+        self.assertTrue(auth_resp["ok"])
+        self.assertIsNone(auth_resp["result"]["decision"])
+
+    def test_guard_skips_leading_global_gh_flags(self) -> None:
+        app = GitHubApp()
+        app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "github", "config": {"repo": "acme/demo"}},
+        })
+        sha = "b" * 40
+        cases = [
+            ("short_R_merge", "run_command", ["gh", "-R", "owner/repo", "pr", "merge", "12"], "deny"),
+            ("short_R_attached_merge", "run_command", ["gh", "-Rowner/repo", "pr", "merge", "12"], "deny"),
+            ("long_repo_merge", "run_command", ["gh", "--repo", "owner/repo", "pr", "merge", "12"], "deny"),
+            ("long_repo_eq_merge", "run_command", ["gh", "--repo=owner/repo", "pr", "merge", "12"], "deny"),
+            ("paginate_merge", "run_command", ["gh", "--paginate", "pr", "merge", "12"], "deny"),
+            (
+                "repo_paginate_match_head_merge",
+                "run_command",
+                ["gh", "--repo", "owner/repo", "--paginate", "pr", "merge", "12", "--match-head-commit", sha],
+                "deny",
+            ),
+            ("short_R_repo_delete", "run_command", ["gh", "-R", "owner/repo", "repo", "delete", "owner/repo"], "deny"),
+            ("long_repo_delete", "run_command", ["gh", "--repo", "owner/repo", "repo", "delete", "owner/repo"], "deny"),
+            (
+                "paginate_R_no_review",
+                "run_command",
+                ["gh", "--paginate", "-R", "owner/repo", "pr", "edit", "12", "--add-label", "no-review"],
+                "deny",
+            ),
+            (
+                "paginate_api_merge",
+                "run_command",
+                ["gh", "--paginate", "api", "repos/owner/repo/pulls/12/merge"],
+                "deny",
+            ),
+            ("short_R_pr_create_slot", "slot_exec", ["gh", "-R", "owner/repo", "pr", "create"], None),
+            ("long_repo_pr_create_host", "run_command", ["gh", "--repo", "owner/repo", "pr", "create"], "ask"),
+            ("short_R_auth_status", "run_command", ["gh", "-R", "owner/repo", "auth", "status"], None),
+        ]
+        for idx, (label, tool_name, tokens, expected_action) in enumerate(cases, start=10):
+            with self.subTest(label=label):
+                direct = _eval_gh_guard(app._gh_guard, tool_name, tokens)
+                resp, _ = app.handle_frame({
+                    "api_version": 1,
+                    "id": idx,
+                    "method": "guard.eval",
+                    "params": {"tool_name": tool_name, "tokens": tokens},
+                })
+                self.assertTrue(resp["ok"])
+                if expected_action is None:
+                    self.assertIsNone(direct)
+                    self.assertIsNone(resp["result"]["decision"])
+                else:
+                    self.assertIsNotNone(direct)
+                    self.assertEqual(direct["action"], expected_action)
+                    self.assertEqual(resp["result"]["decision"]["action"], expected_action)
+
+    def test_forge_assign_pr_success_and_blocked_infra(self) -> None:
+        runner, calls = self._fake_runner([ExecResult(0, "https://github.com/acme/demo/pull/7\n", "")])
+        app = GitHubApp(runner=runner)
+        init_resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 1,
+            "method": "initialize",
+            "params": {"app": "github", "config": {"repo": "acme/demo"}},
+        })
+        self.assertTrue(init_resp["ok"])
+
+        resp, _ = app.handle_frame({
+            "api_version": 1,
+            "id": 2,
+            "method": "forge.assign_pr",
+            "params": {"pr_number": 7, "assignees": ["alice", "bob"]},
+        })
+        self.assertTrue(resp["ok"])
+        self.assertEqual(resp["result"]["assignees"], ["alice", "bob"])
+        self.assertEqual(len(calls), 1)
+        cmd = calls[0][0]
+        self.assertEqual(cmd[:6], ["gh", "pr", "edit", "7", "--repo", "acme/demo"])
+        self.assertIn("--add-assignee", cmd)
+        joined_cmd = " ".join(cmd)
+        self.assertIn("alice", joined_cmd)
+        self.assertIn("bob", joined_cmd)
+
+        def _missing_runner(_cmd, _input=None):
+            raise FileNotFoundError("No such file or directory: 'gh'")
+
+        failures = [
+            ("auth_failure", lambda _cmd, _inp=None: ExecResult(1, "", "gh: To get started with GitHub CLI, please run: gh auth login")),
+            ("network_failure", lambda _cmd, _inp=None: ExecResult(1, "", "error connecting to api.github.com")),
+            ("missing_binary", _missing_runner),
+        ]
+        for label, fail_runner in failures:
+            with self.subTest(label=label):
+                fail_app = GitHubApp(runner=fail_runner)
+                with self.assertRaises(ProtoError) as ctx:
+                    fail_app._handlers["forge.assign_pr"]({
+                        "repo": "acme/demo",
+                        "pr_number": 7,
+                        "assignees": ["alice"],
+                    })
+                self.assertEqual(ctx.exception.code, "BLOCKED_INFRA")
+
+                err_resp, _ = fail_app.handle_frame({
+                    "api_version": 1,
+                    "id": 3,
+                    "method": "forge.assign_pr",
+                    "params": {"repo": "acme/demo", "pr_number": 7, "assignees": ["alice"]},
+                })
+                self.assertFalse(err_resp["ok"])
+                self.assertEqual(err_resp["error"]["code"], "BLOCKED_INFRA")
+
+    def test_forge_rpcs_raise_blocked_infra_on_cli_auth_network_errors(self) -> None:
+        rpc_cases = [
+            ("forge.fetch_pr_snapshot", {"repo": "acme/demo", "pr_number": 7}),
+            ("forge.find_open_prs_by_head", {"repo": "acme/demo", "head_ref": "feat/x"}),
+            ("forge.compare_commits", {"repo": "acme/demo", "base_oid": "a" * 40, "head_oid": "b" * 40}),
+            ("forge.ensure_remote_branch", {"repo": "acme/demo", "branch": "feat/x", "from_ref": "main"}),
+            ("forge.create_pr", {"repo": "acme/demo", "head": "feat/x", "base": "main", "title": "Demo"}),
+            ("forge.post_comment", {"repo": "acme/demo", "pr_number": 7, "body": "hello"}),
+            ("forge.approve_pr", {"repo": "acme/demo", "pr_number": 7, "head_sha": "b" * 40}),
+        ]
+
+        def _missing_runner(_cmd, _inp=None):
+            raise FileNotFoundError("No such file or directory: 'gh'")
+
+        infra_failures = [
+            ("auth_401", lambda _cmd, _inp=None: ExecResult(1, "", "HTTP 401: Bad credentials")),
+            ("network_502", lambda _cmd, _inp=None: ExecResult(1, "", "HTTP 502: Bad Gateway")),
+            ("missing_gh", _missing_runner),
+        ]
+        for fail_label, fail_runner in infra_failures:
+            app = GitHubApp(runner=fail_runner)
+            for method, params in rpc_cases:
+                with self.subTest(failure=fail_label, method=method):
+                    with self.assertRaises(ProtoError) as ctx:
+                        app._handlers[method](dict(params))
+                    self.assertEqual(ctx.exception.code, "BLOCKED_INFRA")
+
+                    resp, _ = app.handle_frame({
+                        "api_version": 1,
+                        "id": 1,
+                        "method": method,
+                        "params": params,
+                    })
+                    self.assertFalse(resp["ok"])
+                    self.assertEqual(resp["error"]["code"], "BLOCKED_INFRA")
 
 
 if __name__ == "__main__":
