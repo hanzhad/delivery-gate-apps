@@ -268,7 +268,7 @@ class ExecutorsTests(unittest.TestCase):
             self.app.action_run({"action": "unknown", "event": {}})
         self.assertEqual(ctx.exception.code, "UNKNOWN_ACTION")
 
-        self.assertEqual(self.app.action_run({"action": "validate", "event": {}})["decision"], "continue")
+        self.assertEqual(self.app.action_run({"action": "validate", "event": {}})["decision"], "tighten")
         self.assertEqual(
             self.app.action_run({"action": "validate", "event": {"pr": {"body": ""}, "options": {"docs_only": True}}})["decision"],
             "tighten",

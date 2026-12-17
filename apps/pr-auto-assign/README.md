@@ -1,6 +1,6 @@
 # pr-auto-assign
 
-`pr-auto-assign` assigns configured pull request assignees after `open_pr` via the `gh` CLI.
+`pr-auto-assign` assigns configured pull request assignees after `open_pr` through the host forge adapter (`host.forge_assign`).
 
 ## Provides
 
@@ -8,7 +8,7 @@
 
 ## Prerequisites
 
-- `gh` CLI installed and authenticated.
+- A `delivery-gate` host supporting `host.forge_assign`.
 - Python 3.10+ (when running from source) or the standalone binary.
 
 ## Actions
@@ -27,30 +27,33 @@
 
 - Skip assignment and return `continue` (`"skipped"`) when `read_only` is true.
 - Skip assignment and return `continue` (`"skipped"`) when `assignees`, `repo`, or `pr_number` is missing.
-- Run `gh pr edit <pr_number> --repo <repo> --add-assignee <assignees>`.
-- Return `continue` (`"assigned"`) when the command exits with status `0`.
-- Return `tighten` with `BLOCKED_INFRA` (`exit_code: 7`) when the command fails or raises `OSError`.
+- Call `host.forge_assign` with `repo`, `pr_number`, and `assignees`.
+- Return `continue` (`"assigned"`) when `host.forge_assign` succeeds.
+- Return `tighten` with `BLOCKED_INFRA` (`exit_code: 7`) when `host.forge_assign` fails.
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "hooks": [
-    {
-      "id": "pr-auto-assign",
-      "stage": "open_pr",
-      "when": "after",
-      "mode": "sync",
-      "app": "pr-auto-assign",
-      "action": "assign",
-      "options": {
-        "assignees": [
-          "octocat"
-        ]
-      }
+  "version": 3,
+  "apps": {
+    "pr-auto-assign": {
+      "hooks": [
+        {
+          "id": "pr-auto-assign",
+          "stage": "open_pr",
+          "when": "after",
+          "mode": "sync",
+          "action": "assign",
+          "options": {
+            "assignees": [
+              "octocat"
+            ]
+          }
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 

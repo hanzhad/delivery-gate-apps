@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
-from pathlib import Path
-from typing import Any, Mapping
+from pathlib import Path, PurePosixPath
+from typing import Any, Mapping, Sequence
 
 _ROOT = Path(__file__).resolve().parents[2]
 if (_ROOT / "shared").is_dir() and str(_ROOT) not in sys.path:
@@ -18,7 +18,17 @@ _DBG_RE = re.compile(
     r"(?:\bbreakpoint\s*\(|\bi?pdb\.set_trace\b|\bconsole\.(?:log|debug)\s*\(|\bdebugger\s*;)"
 )
 _EMPTY_ASSERT_RE = re.compile(
-    r"(?:^\s*assert\s+(?:True|1\s*==\s*1|0\s*==\s*0)\s*(?:#.*)?$|\bself\.assertTrue\(\s*True\s*\))"
+    r"(?:^\s*assert\s+(?:True|1\s*==\s*1|0\s*==\s*0)\s*$|\bself\.assertTrue\(\s*True\s*\))"
+)
+_SLASH_EXTS = frozenset(
+    ".js .jsx .ts .tsx .mjs .cjs .rs .go .java .kt .c .h .cc .cpp .cs .swift .dart .php .scala .groovy".split()
+)
+_SLASH_TOK_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\'(?:\\.|[^\'\\])*\'|(//.*$|/\*.*?\*/|/\*.*$)'
+)
+_MIXED_TOK_RE = re.compile(
+    r'(""".*?"""|\'\'\'.*?\'\'\'|""".*$|\'\'\'.*$|(?://|#)[^\n]*|/\*.*?\*/|/\*.*$)|'
+    r'"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\'(?:\\.|[^\'\\])*\''
 )
 _HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 _GIT_HDR_RE = re.compile(r'^diff --git (?:"([^"]+)"|(a/.+?)) (?:"([^"]+)"|(b/.+))$')
@@ -146,15 +156,44 @@ def _git_diff(project_root: str, explicit_ref: str | None, base_branch: str) -> 
     return proc.stdout
 
 
+def _strip_comments(line: str, ext: str, state: list[str | None]) -> str:
+    if state[0] is not None:
+        close = "*/" if state[0] == "/*" else state[0]
+        if (end := line.find(close)) < 0:
+            return ""
+        state[0], line = None, line[end + len(close) :]
+    if ext in _SLASH_EXTS and re.match(r"^\s*\*(?:\s|$)", line):
+        return ""
+    tok_re = _SLASH_TOK_RE if ext in _SLASH_EXTS else _MIXED_TOK_RE
+
+    def _repl(m: re.Match[str]) -> str:
+        c = m.group(1)
+        if c is None:
+            return m.group(0)
+        if c.startswith("/*") and not c.endswith("*/"):
+            state[0] = "/*"
+        elif c[:3] in ('"""', "'''") and (len(c) < 6 or not c.endswith(c[:3])):
+            state[0] = c[:3]
+        return ""
+
+    return tok_re.sub(_repl, line)
+
+
 class SelfReviewApp(StdioApp):
     name = "self-review"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("hooks",)
 
     def __init__(self) -> None:
         super().__init__()
+        self._default_opts: dict[str, Any] = {}
         self.register("action.describe", self.action_describe)
         self.register("action.run", self.action_run)
+
+    def on_initialize(self, params: dict[str, Any]) -> None:
+        super().on_initialize(params)
+        opts = self.config.get("options")
+        self._default_opts = dict(opts) if isinstance(opts, Mapping) else {}
 
     def actions_metadata(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in ACTIONS.items()}
@@ -168,31 +207,47 @@ class SelfReviewApp(StdioApp):
             raise ProtoError("UNKNOWN_ACTION", f"unknown action: {action!r}")
         raw_event = params.get("event")
         event = dict(raw_event) if isinstance(raw_event, Mapping) else {}
-        opts = event.get("options") if isinstance(event.get("options"), Mapping) else {}
+        ev_opts = event.get("options") if isinstance(event.get("options"), Mapping) else {}
+        param_opts = params.get("options") if isinstance(params.get("options"), Mapping) else {}
+        opts = {**self._default_opts, **ev_opts, **param_opts}
         base_branch = str(
             event.get("base_branch") or self.config.get("default_branch") or "main"
         )
         explicit_ref = str(opts["diff_ref"]) if opts.get("diff_ref") else None
-        req_clean = bool(opts.get("require_clean", False))
+        req_clean = bool(opts.get("require_clean", True))
         max_files = None if opts.get("max_files") is None else int(opts["max_files"])
 
         raw_diff = params.get("diff_text")
         if raw_diff is None:
-            proj_root = str(
-                event.get("project_root") or self.config.get("project_root") or "."
-            )
-            diff_text = _git_diff(proj_root, explicit_ref, base_branch)
+            pr = event.get("pr") if isinstance(event.get("pr"), Mapping) else None
+            changed = pr.get("changed_files") if pr is not None else None
+            if isinstance(changed, Sequence) and not isinstance(changed, (str, bytes)):
+                files = [
+                    (_norm_path(str(cf.get("path") or "")), str(cf.get("patch") or ""))
+                    for cf in changed
+                    if isinstance(cf, Mapping)
+                ]
+            else:
+                proj_root = str(
+                    event.get("project_root") or self.config.get("project_root") or "."
+                )
+                diff_text = _git_diff(proj_root, explicit_ref, base_branch)
+                files = parse_unified_diff(diff_text)
         else:
-            diff_text = str(raw_diff)
+            files = parse_unified_diff(str(raw_diff))
 
-        files = parse_unified_diff(diff_text)
         findings: list[str] = []
         if max_files is not None and len(files) > max_files:
             findings.append(f"changed files {len(files)} exceeds max_files={max_files}")
         for path, patch in files:
+            ext = PurePosixPath(path).suffix.lower()
+            comment_state: list[str | None] = [None]
             for line in patch.splitlines():
+                if line.startswith("@@ "):
+                    comment_state[0] = None
+                    continue
                 if line.startswith("+") and not line.startswith("+++"):
-                    added = line[1:]
+                    added = _strip_comments(line[1:], ext, comment_state)
                     if _DBG_RE.search(added):
                         findings.append(f"{path}: debug leftover")
                     elif _EMPTY_ASSERT_RE.search(added):

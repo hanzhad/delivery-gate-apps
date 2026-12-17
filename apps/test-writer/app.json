@@ -8,6 +8,18 @@
     "reviewer",
     "hooks"
   ],
+  "counts_toward_breaker": true,
+  "migration": {
+    "legacy_role": "reviewer",
+    "gate_keys": [
+      "test_writer"
+    ],
+    "flag_disables": {
+      "docs_only": [
+        "test-writer"
+      ]
+    }
+  },
   "option_weakening": {
     "skip_test_writer": "true",
     "require_commit": "false",
@@ -44,9 +56,9 @@
     }
   },
   "agent": {
-    "when_to_use": "Use test-writer to run Test Writer before implementation and verify [test-writer] commits before merge.",
+    "when_to_use": "Use test-writer to verify [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
     "prerequisites": [
-      "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare, host.run_subagent)"
+      "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
     ],
     "options_schema": {
       "type": "object",
@@ -54,7 +66,7 @@
         "skip_test_writer": {
           "type": "boolean",
           "default": false,
-          "description": "Skip Test Writer subagent invocation and commit checks for this task."
+          "description": "Skip [test-writer] commit checks for this task."
         },
         "require_commit": {
           "type": "boolean",
@@ -94,16 +106,16 @@
         "test-writer": {
           "hooks": [
             {
-              "id": "test-writer-run",
-              "stage": "implement",
+              "id": "test-writer-open-pr",
+              "stage": "open_pr",
               "when": "before",
               "mode": "sync",
-              "action": "run"
+              "action": "verify"
             },
             {
-              "id": "test-writer-verify",
-              "stage": "implement",
-              "when": "after",
+              "id": "test-writer-gate",
+              "stage": "gate_evaluate",
+              "when": "before",
               "mode": "sync",
               "action": "verify"
             }

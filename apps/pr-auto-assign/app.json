@@ -16,15 +16,10 @@
     "automation"
   ],
   "license": "MIT",
-  "env_allowlist": [
-    "GH_TOKEN",
-    "GITHUB_TOKEN"
-  ],
-  "env_prefixes": [
-    "GH_"
-  ],
+  "env_allowlist": [],
+  "env_prefixes": [],
   "files": {
-    "pr_auto_assign.py": "9ddfdcece146954d49fc62f9b4213ef634449a7d73b0238f130f07a462dc6a21"
+    "pr_auto_assign.py": "6d12582ea82867c0d0d964cd0812db93fa8bbb409bc76bbec7b7a01ce7e572f6"
   },
   "entrypoint": "pr_auto_assign.py",
   "artifacts": {
@@ -47,7 +42,7 @@
   "agent": {
     "when_to_use": "Use pr-auto-assign to assign configured users to pull requests after open_pr.",
     "prerequisites": [
-      "gh CLI installed and authenticated"
+      "delivery-gate host supporting host.forge_assign"
     ],
     "options_schema": {
       "type": "object",

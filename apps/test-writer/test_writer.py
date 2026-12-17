@@ -65,11 +65,6 @@ MIXED_TOK_RE = re.compile(
 TEST_WRITER_PREFIX = "[test-writer] "
 
 ACTIONS: dict[str, dict[str, Any]] = {
-    "run": {
-        "read_only": False,
-        "mutating": True,
-        "description": "Invoke Test Writer when absent and validate [test-writer] commit rules.",
-    },
     "verify": {
         "read_only": True,
         "mutating": False,
@@ -325,28 +320,6 @@ def _to_changed_files(raw: Any) -> tuple[ChangedFile, ...]:
     )
 
 
-def _build_prompt(ev: Mapping[str, Any], base_branch: str) -> str:
-    task = ev.get("task") if isinstance(ev.get("task"), Mapping) else {}
-    task_id = str(ev.get("task_id") or task.get("task_id") or "")
-    title = str(task.get("title") or "")
-    branch = str(ev.get("branch") or "")
-    lines = [
-        "Role: Test Writer",
-        f"Task: {task_id} {('- ' + title) if title else ''}".strip(),
-        f"Branch: {branch} -> {base_branch}",
-    ]
-    if task.get("problem"):
-        lines.append(f"Problem: {task['problem']}")
-    if task.get("boundaries"):
-        lines.append(f"Boundaries: {list(task['boundaries'])}")
-    if task.get("acceptance_criteria"):
-        lines.append(f"Acceptance: {list(task['acceptance_criteria'])}")
-    if task.get("test_command"):
-        lines.append(f"Test: {task['test_command']}")
-    lines.append("Commit failing tests prefixed with [test-writer] .")
-    return "\n".join(lines)
-
-
 def _tighten_contract(reason: str, details: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "decision": "tighten",
@@ -363,8 +336,9 @@ def _tighten_contract(reason: str, details: Mapping[str, Any]) -> dict[str, Any]
 
 class TestWriterApp(StdioApp):
     name = "test-writer"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("reviewer", "hooks")
+    counts_toward_breaker = True
 
     def __init__(self) -> None:
         super().__init__()
@@ -409,6 +383,11 @@ class TestWriterApp(StdioApp):
         if ctx_map.get("is_rollup"):
             return {"status": "CLEAN", "reason": "rollup", "finding_commits": [], "health": h}
 
+        ctx_opts = ctx_map.get("options") if isinstance(ctx_map.get("options"), Mapping) else {}
+        merged_opts = {**self._default_opts, **ctx_opts}
+        if bool(merged_opts.get("skip_test_writer")):
+            return {"status": "CLEAN", "reason": "skipped", "finding_commits": [], "health": h}
+
         commits = _to_commits(pr.get("commits") or ())
         head_sha = str(ctx_map.get("head_sha") or pr.get("head_sha") or "")
         tw = find_test_writer_commit(commits)
@@ -425,13 +404,17 @@ class TestWriterApp(StdioApp):
             pr.get("base_sha")
             or ctx_map.get("base_sha")
             or (commits[0].parents[0] if commits and commits[0].parents else "")
+            or (tw.parents[0] if tw.parents else "")
         )
-        b2t = _to_changed_files(
-            self.call_host(
-                "host.forge_compare",
-                {"repo": repo, "base_oid": base_sha, "head_oid": tw.sha},
+        if base_sha:
+            b2t = _to_changed_files(
+                self.call_host(
+                    "host.forge_compare",
+                    {"repo": repo, "base_oid": base_sha, "head_oid": tw.sha},
+                )
             )
-        )
+        else:
+            b2t = _to_changed_files(pr.get("changed_files"))
         t2h: tuple[ChangedFile, ...] = ()
         if head_sha and tw.sha != head_sha:
             t2h = _to_changed_files(
@@ -440,8 +423,7 @@ class TestWriterApp(StdioApp):
                     {"repo": repo, "base_oid": tw.sha, "head_oid": head_sha},
                 )
             )
-        ctx_opts = ctx_map.get("options") if isinstance(ctx_map.get("options"), Mapping) else {}
-        pol = _size_policy_from_ctx({"options": {**self._default_opts, **ctx_opts}})
+        pol = _size_policy_from_ctx({"options": merged_opts})
         res = validate_test_writer(commits, b2t, t2h, pol)
         if not res.valid:
             return {
@@ -456,22 +438,23 @@ class TestWriterApp(StdioApp):
         return {"actions": self.actions_metadata()}
 
     def action_run(self, params: dict[str, Any]) -> dict[str, Any]:
-        action = str(params.get("action") or "run").strip()
+        action = str(params.get("action") or "verify").strip()
         if action not in ACTIONS:
             raise ProtoError("UNKNOWN_ACTION", f"unknown action: {action!r}")
         raw_ev = params.get("event")
         ev = dict(raw_ev) if isinstance(raw_ev, Mapping) else {}
-        opts = dict(self._default_opts)
-        if isinstance(ev.get("options"), Mapping):
-            opts.update(ev["options"])
+        ev_opts = ev.get("options") if isinstance(ev.get("options"), Mapping) else {}
+        param_opts = params.get("options") if isinstance(params.get("options"), Mapping) else {}
+        opts = {**self._default_opts, **ev_opts, **param_opts}
 
         project_root = str(ev.get("project_root") or self._default_project_root or ".")
         workspace_id = str(ev.get("workspace_id") or "")
         base_branch = str(ev.get("base_branch") or self._default_branch or "main")
         skipped = bool(opts.get("skip_test_writer"))
 
-        def _commit_log() -> tuple[CommitInfo, ...]:
-            return _to_commits(
+        pr = ev.get("pr") if isinstance(ev.get("pr"), Mapping) else {}
+        if workspace_id:
+            commits = _to_commits(
                 self.call_host(
                     "host.workspace_commit_log",
                     {
@@ -481,55 +464,72 @@ class TestWriterApp(StdioApp):
                     },
                 )
             )
+        else:
+            commits = _to_commits(pr.get("commits") or ())
 
-        commits = _commit_log()
         tw = find_test_writer_commit(commits)
-        if action == "run" and tw is None and not skipped:
-            self.call_host(
-                "host.run_subagent",
-                {
-                    "role": "Test Writer",
-                    "prompt": _build_prompt(ev, base_branch),
-                    "read_only": False,
-                    "context": {
-                        "task_id": str(ev.get("task_id") or ""),
-                        "workspace_id": workspace_id,
-                        "phase": "test-writer",
-                    },
-                },
-            )
-            commits = _commit_log()
-            tw = find_test_writer_commit(commits)
-
-        if tw is not None:
-            base_oid = (
-                commits[0].parents[0] if commits and commits[0].parents else base_branch
-            )
-            b2t = _to_changed_files(
-                self.call_host(
-                    "host.workspace_compare",
-                    {
-                        "project_root": project_root,
-                        "workspace_id": workspace_id,
-                        "base_oid": base_oid,
-                        "head_oid": tw.sha,
-                    },
+        if tw is not None and not skipped:
+            if workspace_id:
+                base_oid = (
+                    (commits[0].parents[0] if commits and commits[0].parents else "")
+                    or (tw.parents[0] if tw.parents else "")
+                    or base_branch
                 )
-            )
-            head_oid = commits[-1].sha if commits else tw.sha
-            t2h: tuple[ChangedFile, ...] = ()
-            if tw.sha != head_oid:
-                t2h = _to_changed_files(
+                b2t = _to_changed_files(
                     self.call_host(
                         "host.workspace_compare",
                         {
                             "project_root": project_root,
                             "workspace_id": workspace_id,
-                            "base_oid": tw.sha,
-                            "head_oid": head_oid,
+                            "base_oid": base_oid,
+                            "head_oid": tw.sha,
                         },
                     )
                 )
+                head_oid = commits[-1].sha if commits else tw.sha
+                t2h: tuple[ChangedFile, ...] = ()
+                if tw.sha != head_oid:
+                    t2h = _to_changed_files(
+                        self.call_host(
+                            "host.workspace_compare",
+                            {
+                                "project_root": project_root,
+                                "workspace_id": workspace_id,
+                                "base_oid": tw.sha,
+                                "head_oid": head_oid,
+                            },
+                        )
+                    )
+            else:
+                repo = str(ev.get("repo") or pr.get("repo") or self._default_repo or "")
+                base_oid = str(
+                    pr.get("base_sha")
+                    or (commits[0].parents[0] if commits and commits[0].parents else "")
+                    or (tw.parents[0] if tw.parents else "")
+                )
+                if base_oid:
+                    b2t = _to_changed_files(
+                        self.call_host(
+                            "host.forge_compare",
+                            {"repo": repo, "base_oid": base_oid, "head_oid": tw.sha},
+                        )
+                    )
+                else:
+                    b2t = _to_changed_files(pr.get("changed_files"))
+                head_oid = str(
+                    pr.get("head_sha")
+                    or ev.get("head_sha")
+                    or (commits[-1].sha if commits else tw.sha)
+                )
+                t2h = ()
+                if head_oid and tw.sha != head_oid:
+                    t2h = _to_changed_files(
+                        self.call_host(
+                            "host.forge_compare",
+                            {"repo": repo, "base_oid": tw.sha, "head_oid": head_oid},
+                        )
+                    )
+
             pol = _size_policy_from_ctx({"gates": ev.get("gates"), "options": opts})
             res = validate_test_writer(commits, b2t, t2h, pol)
             details = {
@@ -548,9 +548,7 @@ class TestWriterApp(StdioApp):
                 "test_writer": details,
             }
 
-        if (action == "run" and not skipped) or (
-            action == "verify" and opts.get("require_commit") and not skipped
-        ):
+        if opts.get("require_commit") and not skipped:
             msg = "missing [test-writer] commit"
             return _tighten_contract(msg, {"valid": False, "reason": msg})
         return {
