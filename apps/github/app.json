@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "github",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "api_version": 1,
   "kind": "forge",
   "provides": [
@@ -31,18 +31,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/github-0.4.0-windows-amd64.zip",
-      "sha256": "0ca4140d6e30fe592394881c2aa4d0469f4b59f379fa99b8158c5ac40ad69357",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/github-0.4.1-windows-amd64.zip",
+      "sha256": "f5b3119475e0d8fc51c220699ca7b870b1a958d9fae1a33409bd61908041f5b8",
       "entrypoint": "github.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/github-0.4.0-linux-amd64.tar.gz",
-      "sha256": "1a4fe6bb38ad669e45b23ea49770b7d514365c343ffd52127b3e271ffc0fb226",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/github-0.4.1-linux-amd64.tar.gz",
+      "sha256": "397d3431b50c2d1ab50b6be2007ec6f3bd1f23b5e6669734bcd0f27e207635b4",
       "entrypoint": "github"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/github-0.4.0-darwin-arm64.tar.gz",
-      "sha256": "867d39388c60b2061336553e44669cabc200dc3c49d76aab7d036deff74d0b4c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/github-0.4.1-darwin-arm64.tar.gz",
+      "sha256": "7989e9e75495db7465dbf038a865a014b39677064fd94f71e93de08415cbd24f",
       "entrypoint": "github"
     }
   },
