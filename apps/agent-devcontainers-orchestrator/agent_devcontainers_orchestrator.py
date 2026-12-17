@@ -28,6 +28,7 @@ _WD = re.compile(r"^[a-zA-Z]:")
 _OR = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _CN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 _H64 = re.compile(r"\b[0-9a-fA-F]{64}\b")
+_SHA40_RE = re.compile(r"^[0-9a-fA-F]{40}$")
 _LT = re.compile(
     r'(["\']?lease_token["\']?\s*[:=]\s*["\']?)([0-9a-fA-F]{64}|[^\s"\',}]+)(["\']?)',
     re.I,
@@ -319,7 +320,7 @@ def _scan_local_devcontainer_dir(host_dir: Path) -> dict[str, str]:
                 raise PermissionError(f"symlink or non-file disallowed: {fp}")
             c = _sanitize_dc_rel_path(fp.relative_to(dc).as_posix())
             if _is_forbidden_dc_secret(c):
-                continue
+                raise ValueError(f"forbidden secret file: {c!r}")
             txt = fp.read_text(encoding="utf-8")
             total += len(c.encode("utf-8")) + len(txt.encode("utf-8"))
             if len(raw) + 1 > _MAX_DC_FILES or total > _MAX_DC_BYTES:
@@ -691,7 +692,7 @@ def _is_test_cmd(tokens: Sequence[str], args: Any) -> bool:
 
 class AgentDevcontainersOrchestratorApp(StdioApp):
     name = "agent-devcontainers-orchestrator"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("workspace", "guard")
 
     def __init__(self, *, runner: Callable[..., Any] | None = None) -> None:
@@ -1363,6 +1364,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                     "path": rel,
                     "old_text": ne["old_string"],
                     "new_text": ne["new_string"],
+                    "replace_all": ne["replace_all"],
                     **({"expected_sha256": sha} if sha else {}),
                 },
                 mut=True,
@@ -1508,8 +1510,56 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                 return dict(rec)
         return None
 
+    def _has_valid_receipt(
+        self,
+        *,
+        state_dir: Path,
+        repo: str,
+        branch: str | None,
+        head_sha: str,
+        holder_session_sha256: str | None = None,
+    ) -> bool:
+        if not repo or not _SHA40_RE.fullmatch(head_sha):
+            return False
+        receipts_dir = state_dir / "gate-receipts"
+        if _is_path_link(state_dir) or _is_path_link(receipts_dir):
+            raise PermissionError(f"symlink disallowed: {receipts_dir}")
+
+        def _read_rec(p: Path) -> dict[str, Any] | None:
+            if _is_path_link(p):
+                raise PermissionError(f"symlink disallowed: {p}")
+            if not p.is_file():
+                return None
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError(f"corrupt state JSON: {p}")
+            return data
+
+        sh = head_sha.lower()
+        if branch:
+            st_key = _sha256_str(f"{repo}\n{branch}")
+            st = _read_rec(receipts_dir / f"staging-{st_key}.json")
+            if st is not None:
+                return str(st.get("latest_verified_tip") or "").lower() == sh
+        rc_key = _sha256_str(f"{repo}\n{head_sha}")
+        rec = _read_rec(receipts_dir / f"{rc_key}.json")
+        if rec is None and head_sha != sh:
+            rec = _read_rec(receipts_dir / f"{_sha256_str(f'{repo}\n{sh}')}.json")
+        if not rec:
+            return False
+        if not rec.get("allow_release") or rec.get("repo") != repo:
+            return False
+        if str(rec.get("head_sha") or "").lower() != sh:
+            return False
+        if rec.get("status") not in ("MERGED", "READY_NO_MERGE", "NEEDS_OWNER"):
+            return False
+        ov_sha = rec.get("override_session_sha256")
+        if ov_sha and ov_sha != holder_session_sha256:
+            return False
+        return True
+
     def release(self, params: dict[str, Any]) -> dict[str, Any]:
-        self._resolve_root(str(params["project_root"]))
+        root = self._resolve_root(str(params["project_root"]))
         wid = str(params["workspace_id"])
         holder = str(params["holder"])
         discard = bool(params.get("discard", False))
@@ -1520,12 +1570,68 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                 if isinstance(params.get("context"), Mapping)
                 else None
             )
-            sd = Path(str(raw_sd)).expanduser() if raw_sd else None
+            sd = (
+                Path(str(raw_sd)).expanduser()
+                if raw_sd
+                else (self._state_dir or _default_state_dir({}))
+            )
             branch = str(params.get("branch") or "") or None
             if cb := self._find_circuit_breaker(
                 repo=repo, workspace_id=wid, state_dir=sd, branch=branch
             ):
                 raise RuntimeError(f"CIRCUIT_BREAKER: pr={cb.get('pr')}")
+            require_receipt = bool(params.get("pr_gate_required", True)) and not bool(
+                params.get("receipt_verified", False)
+            )
+            if require_receipt:
+                if sd is None or not repo:
+                    raise RuntimeError("RECEIPT_MISSING")
+                head_sha = str(params.get("head_sha") or "").strip()
+                holder_session_sha256 = (
+                    _sha256_str(str(params["session_id"]))
+                    if params.get("session_id")
+                    else None
+                )
+                slot_branch: str | None = None
+                if not _SHA40_RE.fullmatch(head_sha) or not branch:
+                    st_res = self._op(["status", "--project", root, "--json"])
+                    for slot in st_res.get("slots") or ():
+                        if not isinstance(slot, Mapping):
+                            continue
+                        sid = str(
+                            slot.get("slot_id") or slot.get("slot") or slot.get("id") or ""
+                        ).strip()
+                        if not sid or not _slot_match(sid, wid):
+                            continue
+                        slot_branch = _slot_branch(slot) or None
+                        if ss := str(slot.get("session_sha256") or "").strip():
+                            holder_session_sha256 = ss
+                        if not _SHA40_RE.fullmatch(head_sha):
+                            cand = str(slot.get("head_sha") or "").strip()
+                            if not cand:
+                                for repo_ent in slot.get("repos") or ():
+                                    if isinstance(repo_ent, Mapping) and str(
+                                        repo_ent.get("head_sha") or ""
+                                    ).strip():
+                                        cand = str(repo_ent["head_sha"]).strip()
+                                        break
+                            if cand:
+                                head_sha = cand
+                        break
+                if not _SHA40_RE.fullmatch(head_sha) and self._load_token(wid):
+                    rp = self._git_exec(params, ["rev-parse", "HEAD"], check=False)
+                    if int(rp.get("exit_code", 1)) == 0:
+                        cand = str(rp.get("stdout") or "").strip()
+                        if _SHA40_RE.fullmatch(cand):
+                            head_sha = cand
+                if not self._has_valid_receipt(
+                    state_dir=sd,
+                    repo=repo,
+                    branch=branch or slot_branch,
+                    head_sha=head_sha,
+                    holder_session_sha256=holder_session_sha256,
+                ):
+                    raise RuntimeError("RECEIPT_MISSING")
         self._op([
             "release",
             wid,
@@ -1605,7 +1711,16 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
 
         if sub == "acquire":
             eff = str(ctx_map.get("root_session_id") or ctx_map.get("session_id") or "").strip()
+            ctx_sid = str(ctx_map.get("session_id") or "").strip()
+            if not eff:
+                return {
+                    "decision": _guard_decision(
+                        "deny", "missing root_session_id for devcontainer-orchestrator acquire"
+                    )
+                }
             sv: list[str] = []
+            hv: list[str] = []
+            h_spans: list[tuple[int, int]] = []
             j = 0
             while j < len(rest):
                 tk = rest[j]
@@ -1615,13 +1730,15 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                     continue
                 if tk.startswith("--session="):
                     sv.append(tk[10:])
+                elif tk == "--holder":
+                    hv.append(rest[j + 1] if j + 1 < len(rest) else "")
+                    h_spans.append((j, j + (2 if j + 1 < len(rest) else 1)))
+                    j += 2
+                    continue
+                elif tk.startswith("--holder="):
+                    hv.append(tk[9:])
+                    h_spans.append((j, j + 1))
                 j += 1
-            if not eff:
-                return {
-                    "decision": _guard_decision(
-                        "deny", "missing root_session_id for devcontainer-orchestrator acquire"
-                    )
-                }
             if len(sv) > 1:
                 return {
                     "decision": _guard_decision(
@@ -1634,6 +1751,25 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                         "deny", f"spoofed --session (expected {eff!r})"
                     )
                 }
+            if len(hv) > 1:
+                return {
+                    "decision": _guard_decision(
+                        "deny", "duplicate --holder in devcontainer-orchestrator acquire"
+                    )
+                }
+            rewrite_holder = False
+            if len(hv) == 1:
+                h_val = hv[0].strip()
+                if h_val != eff:
+                    if not h_val or (ctx_sid and h_val == ctx_sid) or h_val.lower() in _GENERIC_HOLDERS:
+                        rewrite_holder = True
+                    else:
+                        return {
+                            "decision": _guard_decision(
+                                "deny",
+                                f"foreign holder {h_val!r} for devcontainer-orchestrator acquire (expected {eff!r}; omit --holder or pass your own session id)",
+                            )
+                        }
             if "--ephemeral" in rest and not sv:
                 return {
                     "decision": _guard_decision(
@@ -1641,14 +1777,30 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
                         f"devcontainer-orchestrator acquire --ephemeral requires --session {eff!r}",
                     )
                 }
-            if "--ephemeral" in rest:
+            if "--ephemeral" in rest and not rewrite_holder:
                 return {"decision": _guard_decision("ask", "ephemeral")}
-            if not sv:
+            if not sv or rewrite_holder:
+                offset = len(tokens) - len(rest)
+                rw_tokens = list(tokens[:offset])
+                if rewrite_holder and h_spans:
+                    start, end = h_spans[0]
+                    rw_tokens.extend(rest[:start])
+                    rw_tokens.extend(["--holder", eff])
+                    rw_tokens.extend(rest[end:])
+                else:
+                    rw_tokens.extend(rest)
+                if not sv:
+                    rw_tokens.extend(["--session", eff])
+                reason = (
+                    "bind --holder and inject --session"
+                    if (rewrite_holder and not sv)
+                    else ("bind --holder to session" if rewrite_holder else "inject --session")
+                )
                 return {
                     "decision": _guard_decision(
                         "rewrite",
-                        "inject --session",
-                        rewritten_command=shlex.join([*tokens, "--session", eff]),
+                        reason,
+                        rewritten_command=shlex.join(rw_tokens),
                     )
                 }
         if (
