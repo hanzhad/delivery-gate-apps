@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "pr-auto-assign",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -24,18 +24,18 @@
   "entrypoint": "pr_auto_assign.py",
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-auto-assign-0.3.0-windows-amd64.zip",
-      "sha256": "d719c603e0dadd9e5a8a60dc406c54862d3639a072b93bc60db8afed1b64a7c0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/pr-auto-assign-0.4.0-windows-amd64.zip",
+      "sha256": "66e4a216da23d2226418ec05350010d2b8b30238333f401d40f796a6d8157293",
       "entrypoint": "pr-auto-assign.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-auto-assign-0.3.0-linux-amd64.tar.gz",
-      "sha256": "7623c7bec54dc0b628954371c55a1a3f91cb18cb5b18af8d427d333be3d3a9ee",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/pr-auto-assign-0.4.0-linux-amd64.tar.gz",
+      "sha256": "77ebaa320bba1e2293e763f44798f32ba4078578780ce8950c8f4115505cf038",
       "entrypoint": "pr-auto-assign"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/pr-auto-assign-0.3.0-darwin-arm64.tar.gz",
-      "sha256": "ff4ca4f2ef76ea7b2e4ca53ae033aa0cbaa1f94dbee994a490070fb28e69f3b8",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.0/pr-auto-assign-0.4.0-darwin-arm64.tar.gz",
+      "sha256": "62bd9a3474f43048b0e91fb9acd199f7870987ed7c34c793c6ec91ef5aa16e99",
       "entrypoint": "pr-auto-assign"
     }
   },

@@ -85,13 +85,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: dist-*
-          path: release-assets
+          path: ${{ runner.temp }}/release-assets
           merge-multiple: true
 
       - name: Generate combined SHA256SUMS.txt
         shell: bash
         run: |
-          cd release-assets
+          cd "${{ runner.temp }}/release-assets"
           rm -f SHA256SUMS-*.txt SHA256SUMS.txt
           sha256sum *.zip *.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
@@ -101,9 +101,9 @@ jobs:
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: |
-            release-assets/*.zip
-            release-assets/*.tar.gz
-            release-assets/SHA256SUMS.txt
+            ${{ runner.temp }}/release-assets/*.zip
+            ${{ runner.temp }}/release-assets/*.tar.gz
+            ${{ runner.temp }}/release-assets/SHA256SUMS.txt
           generate_release_notes: true
 
       - name: Checkout main for catalog sync
@@ -123,7 +123,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          python scripts/sync_release_checksums.py --tag "${TAG}" --checksums release-assets/SHA256SUMS.txt
+          python scripts/sync_release_checksums.py --tag "${TAG}" --checksums "${{ runner.temp }}/release-assets/SHA256SUMS.txt"
           python scripts/build_index.py --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
