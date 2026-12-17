@@ -2,6 +2,8 @@
 
 Official app catalog and preset store for `hanzhad/delivery-gate` v3.
 
+Browse the interactive catalog on GitHub Pages: [https://hanzhad.github.io/delivery-gate-apps/](https://hanzhad.github.io/delivery-gate-apps/).
+
 ## Store Architecture
 
 `delivery-gate` runs external integrations as isolated subprocesses over UTF-8 NDJSON (`api_version: 1`) on `stdin` and `stdout`.
