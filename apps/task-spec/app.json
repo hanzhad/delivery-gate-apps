@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "name": "task-spec",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "reviewer",
+  "provides": [
+    "reviewer",
+    "guard"
+  ],
+  "counts_toward_breaker": false,
+  "summary": "Validate problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.",
+  "tags": [
+    "task-spec",
+    "reviewer",
+    "guard",
+    "spec",
+    "validation"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "task-spec.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "task-spec"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "task-spec"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use task-spec to require problem, boundaries, and acceptance criteria sections in tickets, boardless subagent prompts, and pull requests.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "required_sections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "problem",
+            "boundaries",
+            "acceptance_criteria"
+          ],
+          "description": "Required specification section identifiers or heading names."
+        },
+        "inherit_from_epic": {
+          "type": "boolean",
+          "default": true,
+          "description": "Inherit missing problem and boundaries sections from the parent epic body."
+        },
+        "enforce_boardless_subagents": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate subagent prompts and add-task briefs when no tracker is active."
+        },
+        "require_pr_spec_when_boardless": {
+          "type": "boolean",
+          "default": true,
+          "description": "Validate the pull request body when no tracker is active."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "task-spec": {
+          "required_sections": [
+            "problem",
+            "boundaries",
+            "acceptance_criteria"
+          ],
+          "inherit_from_epic": true,
+          "enforce_boardless_subagents": true,
+          "require_pr_spec_when_boardless": true
+        }
+      }
+    }
+  }
+}

@@ -37,6 +37,7 @@ EXPECTED_APPS: tuple[str, ...] = (
     "pr-policy",
     "self-review",
     "starter",
+    "task-spec",
     "test-writer",
 )
 APP_META: dict[str, tuple[str, str]] = {
@@ -57,6 +58,7 @@ APP_META: dict[str, tuple[str, str]] = {
     "pr-policy": ("pr_policy_app.py", "PrPolicyApp"),
     "self-review": ("self_review.py", "SelfReviewApp"),
     "starter": ("starter.py", "StarterApp"),
+    "task-spec": ("task_spec_app.py", "TaskSpecApp"),
     "test-writer": ("test_writer.py", "TestWriterApp"),
 }
 OS_BASE_ENV = frozenset({"PATH", "PATHEXT", "HOME", "DELIVERY_GATE_HOME", "PR_GATE_STATE_DIR"})
@@ -236,6 +238,7 @@ class TestAppStandaloneIsolation(unittest.TestCase):
                     "pr-policy": ("reviewer.evaluate", {"pr": {"body": "ok", "base_ref": "main", "head_ref": "feat/x", "labels": [], "changed_files": []}, "context": {"finding_commits": []}}),
                     "self-review": ("action.run", {"action": "run", "event": {"options": {"require_clean": True}}, "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n"}),
                     "starter": ("action.describe", {}),
+                    "task-spec": ("reviewer.evaluate", {"pr": {"body": "## Problem\nFix bug.\n\n## Boundaries\nOnly parser.\n\n## Acceptance Criteria\n- [ ] ok\n"}, "context": {}}),
                     "test-writer": ("guard.eval", {"tool_name": "slot_edit", "args": {"path": "tests/test_a.py"}, "context": {}}),
                 }
                 method, params = role_calls[name]
@@ -756,6 +759,30 @@ def _b_starter_run(require_clean: bool) -> Callable[[unittest.TestCase], None]:
     return _check
 
 
+def _b_ts_eval(body: str, expected: str, *, ctx: dict[str, Any] | None = None, opts: dict[str, Any] | None = None) -> Callable[[unittest.TestCase], None]:
+    def _check(tc: unittest.TestCase) -> None:
+        _, app = _init_app("task-spec", {"options": opts or {}})
+        tc.assertEqual(_call(app, "reviewer.evaluate", {"pr": {"body": body}, "context": ctx or {}})["status"], expected)
+
+    return _check
+
+
+def _b_ts_epic(tc: unittest.TestCase) -> None:
+    _, app = _init_app("task-spec")
+    tkt = {"key": "T-1", "body": "## Problem\nSub\n\n## Boundaries\nScope\n", "state": "open", "parent": {"key": "E-1", "body": "## Acceptance Criteria\n- [ ] Parent AC\n", "state": "open"}}
+    ctx = {"active_roles": {"tracker": {"enabled": True}}, "tickets": [tkt]}
+    tc.assertEqual(_call(app, "reviewer.evaluate", {"pr": {"body": ""}, "context": ctx})["status"], "FINDINGS")
+    tc.assertEqual(_call(app, "guard.eval", {"tool_name": "slot_edit", "args": {"path": "a.py"}, "context": ctx})["decision"]["action"], "deny")
+
+
+def _b_ts_boardless_guard(tc: unittest.TestCase) -> None:
+    _, app = _init_app("task-spec")
+    tc.assertEqual(_call(app, "guard.eval", {"tool_name": "invoke_subagent", "args": {"Prompt": "short"}, "context": {}})["decision"]["action"], "deny")
+    tc.assertEqual(_call(app, "guard.eval", {"tool_name": "swarm", "args": {"action": "add", "brief": "short"}, "context": {}})["decision"]["action"], "deny")
+    ok_spec = "## Problem\nFix.\n\n## Boundaries\nOnly a.py.\n\n## Acceptance Criteria\n- [ ] ok\n"
+    tc.assertEqual(_call(app, "guard.eval", {"tool_name": "invoke_subagent", "args": {"Prompt": ok_spec}, "context": {}})["decision"]["action"], "allow")
+
+
 def _b_tw(commits: list[tuple[str, str]], b2t: list[tuple[str, str]], t2h: list[tuple[str, str]] = ()) -> Callable[[unittest.TestCase], None]:  # type: ignore[assignment]
     def _check(tc: unittest.TestCase) -> None:
         mod = _load_module("test-writer", "test_writer.py")
@@ -910,6 +937,13 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "no_core_duplication": _b_starter_doc(lambda tc, txt: [tc.assertNotIn(tok, txt) for tok in ("core/", "runtime/", "adapters/")]),
         "action_check_flags_substrings": _b_starter_run(require_clean=False),
         "require_clean_tightens": _b_starter_run(require_clean=True),
+    },
+    "task-spec": {
+        "required_sections_enforced": _b_ts_eval("## Problem\nFix.\n", "FINDINGS"),
+        "acceptance_criteria_requires_list_item": _b_ts_eval("## Problem\nFix.\n\n## Boundaries\nScope.\n\n## Acceptance Criteria\nProse only.\n", "FINDINGS"),
+        "epic_never_inherits_acceptance_criteria": _b_ts_epic,
+        "boardless_subagent_and_swarm_guard": _b_ts_boardless_guard,
+        "boardless_pr_spec_required": _b_ts_eval("## Problem\nFix.\n\n## Boundaries\nScope.\n\n## Acceptance Criteria\n- [ ] ok\n", "CLEAN"),
     },
     "test-writer": {
         "requires_test_writer_commit": _b_tw([(_SHA, "feat: x")], [("tests/test_a.py", "@@ -0,0 +1 @@\n+assert True\n")]),

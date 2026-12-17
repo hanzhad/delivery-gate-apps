@@ -31,6 +31,7 @@ APP_SPECS: dict[str, dict[str, object]] = {
     "pr-policy": {"entry": "apps/pr-policy/pr_policy_app.py", "extra_bins": [], "copy_dirs": []},
     "human-approval": {"entry": "apps/human-approval/human_approval.py", "extra_bins": [], "copy_dirs": []},
     "executors": {"entry": "apps/executors/executors_app.py", "extra_bins": [], "copy_dirs": []},
+    "task-spec": {"entry": "apps/task-spec/task_spec_app.py", "extra_bins": [], "copy_dirs": []},
     "test-writer": {"entry": "apps/test-writer/test_writer.py", "extra_bins": [], "copy_dirs": []},
     "pr-auto-assign": {"entry": "apps/pr-auto-assign/pr_auto_assign.py", "extra_bins": [], "copy_dirs": []},
     "antigravity": {

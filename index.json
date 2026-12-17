@@ -783,6 +783,48 @@
         }
       }
     },
+    "task-spec": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "reviewer",
+      "provides": [
+        "reviewer",
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Validate problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.",
+      "tags": [
+        "task-spec",
+        "reviewer",
+        "guard",
+        "spec",
+        "validation"
+      ],
+      "readme": "apps/task-spec/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/task-spec/app.json",
+      "manifest_sha256": "5ec804d641e2a92cdba101fab7314c45033f8e5cb43805d3a8a7efcc0e2a4230",
+      "files": {
+        "AGENTS.md": "6ffc447ae4fcd20b41d8d5766621d7a72c25bc261cc53703bdf55ae7dd744453"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "task-spec.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "task-spec"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/task-spec-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "task-spec"
+        }
+      }
+    },
     "test-writer": {
       "version": "0.4.1",
       "api_version": 1,
