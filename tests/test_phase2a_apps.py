@@ -74,7 +74,12 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         self.assertNotIn("guard", gh)
 
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
-        self.assertNotIn("guard", lw)
+        self.assertIsInstance(lw["guard"], dict)
+        self.assertIn("write_file", lw["guard"]["mutating_tools"])
+        self.assertIn("write_file", lw["guard"]["coordinator_blocked_tools"])
+        self.assertIn("run_command", lw["guard"]["exec_tools"])
+        self.assertTrue(lw["guard"]["protected_paths"])
+        self.assertIsInstance(lw["guard"]["sensitive_keys"], list)
 
         ds = json.loads((REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json").read_text(encoding="utf-8"))
         self.assertIn("slot_exec", ds["guard"]["exec_tools"])

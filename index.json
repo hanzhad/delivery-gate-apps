@@ -547,7 +547,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "87f5b614c9f37717c94523ec6b7f7fe77bafc5be69e5e719bd21b45222f67ab1",
+      "manifest_sha256": "30fba450bf37b19c831ea9b7e11f545c5ee545f1bd0114775366b5d408b7e285",
       "files": {
         "AGENTS.md": "ad0de307d12f8f99e2f2e4e1f195466dae9933f2f759437f6ab81afafeb8f577",
         "SKILL.md": "54db3030afc64f51f9799e229a7070f96f398726e3393cc90507beb6182fd3d5"

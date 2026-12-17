@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import posixpath
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _APP_DIR = Path(__file__).resolve().parents[1]
 _REPO_ROOT = _APP_DIR.parents[1]
@@ -16,7 +19,11 @@ for _p in (str(_REPO_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from local_worktree import LocalWorktreeApp  # noqa: E402
+from local_worktree import (  # noqa: E402
+    LocalWorktreeApp,
+    _is_mutating_call,
+    _resolve_guard_path,
+)
 from shared.dg_proto import serve_stdio  # noqa: E402
 
 
@@ -492,6 +499,197 @@ class LocalWorktreeAppTests(unittest.TestCase):
                 self._call(app_abs, "workspace.writable_roots", {"project_root": str(repo)}),
                 {"writable_roots": [str(abs_wt.resolve(False))]},
             )
+
+    def test_manifest_guard_section_and_version_0_3_0(self) -> None:
+        self.assertEqual(LocalWorktreeApp.version, "0.3.0")
+        app = LocalWorktreeApp()
+        init_res = self._call(app, "initialize", {"app": "local-worktree", "config": {}, "env": {}})
+        self.assertEqual(init_res["version"], "0.3.0")
+
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        guard = manifest.get("guard")
+        self.assertIsInstance(guard, dict)
+        for key in (
+            "mutating_tools",
+            "coordinator_blocked_tools",
+            "exec_tools",
+            "protected_paths",
+            "sensitive_keys",
+        ):
+            self.assertIn(key, guard)
+            self.assertIsInstance(guard[key], list)
+        for key in (
+            "mutating_tools",
+            "coordinator_blocked_tools",
+            "exec_tools",
+            "protected_paths",
+        ):
+            self.assertTrue(guard[key], key)
+
+    def test_guard_unwraps_shell_wrappers_and_commandline(self) -> None:
+        mutating_cases = [
+            (["bash", "-c", "rm -f hello.txt"], None),
+            (["sh", "-c", "touch hello.txt"], None),
+            (["pwsh", "-Command", "rm hello.txt"], None),
+            (["pwsh", "-c", "Set-Content hello.txt hi"], None),
+            (["python", "-c", "open('hello.txt', 'w').write('x')"], None),
+            (["node", "-e", "require('fs').writeFileSync('hello.txt', 'x')"], None),
+            (["sed", "-i", "s/a/b/", "hello.txt"], None),
+            ([], {"CommandLine": "bash -c 'rm -f hello.txt'"}),
+            ([], {"CommandLine": "sh -c 'touch hello.txt'"}),
+            ([], {"CommandLine": 'pwsh -Command "rm hello.txt"'}),
+            ([], {"CommandLine": "sed -i s/a/b/ hello.txt"}),
+        ]
+        for tokens, args in mutating_cases:
+            self.assertTrue(
+                _is_mutating_call("run_command", tokens, args),
+                (tokens, args),
+            )
+
+        readonly_cases = [
+            (["bash", "-c", "cat hello.txt"], None),
+            (["sh", "-c", "git status"], None),
+            (["pwsh", "-Command", "Get-Content hello.txt"], None),
+            (["python", "-c", "print('ok')"], None),
+            (["sed", "s/a/b/", "hello.txt"], None),
+            ([], {"CommandLine": "bash -c 'cat hello.txt'"}),
+        ]
+        for tokens, args in readonly_cases:
+            self.assertFalse(
+                _is_mutating_call("run_command", tokens, args),
+                (tokens, args),
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            repo.mkdir()
+            self._init_repo(repo)
+            state_dir = tmp_path / "state"
+            app = LocalWorktreeApp()
+            self._call(
+                app,
+                "initialize",
+                {
+                    "app": "local-worktree",
+                    "config": {
+                        "repo": "acme/demo",
+                        "default_branch": "main",
+                        "project_root": str(repo),
+                        "options": {"worktrees_dir": ".wt"},
+                    },
+                    "env": {"state_dir": str(state_dir)},
+                },
+            )
+            target = str(repo / "hello.txt")
+            ctx = {
+                "project_root": str(repo),
+                "state_dir": str(state_dir),
+                "cwd": str(repo / ".wt" / "wt-1"),
+                "is_coordinator": False,
+            }
+            for tokens, args in (
+                (["bash", "-c", f"rm -f {target}"], None),
+                (["sh", "-c", f"touch {target}"], None),
+                (["pwsh", "-Command", f"rm {target}"], None),
+                (["sed", "-i", "s/hello/bye/", target], None),
+                (["python", "-c", "import sys; open(sys.argv[1], 'w').write('x')", target], None),
+                (["node", "-e", "require('fs').writeFileSync(process.argv[1], 'x')", target], None),
+                ([], {"CommandLine": f"bash -c 'rm -f {target}'"}),
+                ([], {"CommandLine": f"sh -c 'touch {target}'"}),
+                ([], {"CommandLine": f"sed -i s/hello/bye/ {target}"}),
+            ):
+                res = self._call(
+                    app,
+                    "guard.eval",
+                    {"tool_name": "run_command", "tokens": tokens, "args": args, "context": ctx},
+                )
+                self.assertEqual(res["decision"]["action"], "deny", (tokens, args))
+
+            for tokens, args in (
+                (["bash", "-c", f"cat {target}"], None),
+                ([], {"CommandLine": f"bash -c 'cat {target}'"}),
+            ):
+                res = self._call(
+                    app,
+                    "guard.eval",
+                    {"tool_name": "run_command", "tokens": tokens, "args": args, "context": ctx},
+                )
+                self.assertIsNone(res["decision"], (tokens, args))
+
+    def test_resolve_guard_path_expands_tilde(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_home = Path(tmp) / "home"
+            fake_home.mkdir()
+            with mock.patch.dict(os.environ, {"HOME": str(fake_home), "USERPROFILE": str(fake_home)}):
+                expected = posixpath.normpath(
+                    str(fake_home / "sub" / "file.txt").replace("\\", "/")
+                ).rstrip("/").lower()
+                self.assertEqual(_resolve_guard_path("~/sub/file.txt", ""), expected)
+
+                repo = fake_home / "repo"
+                state_dir = fake_home / ".delivery-gate" / "state"
+                app = LocalWorktreeApp()
+                self._call(
+                    app,
+                    "initialize",
+                    {
+                        "app": "local-worktree",
+                        "config": {"repo": "acme/demo", "project_root": str(repo), "options": {}},
+                        "env": {"state_dir": str(state_dir)},
+                    },
+                )
+                res_host = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "tokens": [],
+                        "args": {"TargetFile": "~/repo/hello.txt"},
+                        "context": {"project_root": str(repo), "state_dir": str(state_dir)},
+                    },
+                )
+                self.assertEqual(res_host["decision"]["action"], "deny")
+
+                res_lease = self._call(
+                    app,
+                    "guard.eval",
+                    {
+                        "tool_name": "read_file",
+                        "tokens": [],
+                        "args": {"TargetFile": "~/.delivery-gate/state/local-leases/wt-1.json"},
+                        "context": {"project_root": str(repo), "state_dir": str(state_dir)},
+                    },
+                )
+                self.assertEqual(res_lease["decision"]["action"], "deny")
+
+    def test_guard_eval_asks_on_workspace_release_discard(self) -> None:
+        app = LocalWorktreeApp()
+        self._call(app, "initialize", {"app": "local-worktree", "config": {}, "env": {}})
+
+        for tokens, args in (
+            (["delivery-gate", "workspace", "release", "wt-1", "--discard"], None),
+            ([], {"CommandLine": "delivery-gate workspace release --discard"}),
+        ):
+            res = self._call(
+                app,
+                "guard.eval",
+                {"tool_name": "run_command", "tokens": tokens, "args": args, "context": {}},
+            )
+            self.assertIsNotNone(res["decision"], (tokens, args))
+            self.assertEqual(res["decision"]["action"], "ask", (tokens, args))
+
+        keep_res = self._call(
+            app,
+            "guard.eval",
+            {
+                "tool_name": "run_command",
+                "tokens": ["delivery-gate", "workspace", "release", "wt-1"],
+                "args": None,
+                "context": {},
+            },
+        )
+        self.assertIsNone(keep_res["decision"])
 
 
 if __name__ == "__main__":

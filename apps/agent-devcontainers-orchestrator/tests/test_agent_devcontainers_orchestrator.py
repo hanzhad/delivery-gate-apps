@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import subprocess
@@ -16,7 +17,10 @@ for _p in (str(_REPO_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from agent_devcontainers_orchestrator import AgentDevcontainersOrchestratorApp  # noqa: E402
+from agent_devcontainers_orchestrator import (  # noqa: E402
+    AgentDevcontainersOrchestratorApp,
+    _scan_local_devcontainer_dir,
+)
 from shared.dg_proto import serve_stdio  # noqa: E402
 
 
@@ -250,14 +254,61 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             state_dir = Path(tmp) / "state"
             cb_dir = state_dir / "circuit-breakers"
             cb_dir.mkdir(parents=True)
-            (cb_dir / "acme__demo--pr-7.json").write_text(
+            cb_file = cb_dir / "acme__demo--pr-7.json"
+            cb_file.write_text(
                 json.dumps({"repo": "acme/demo", "pr": 7, "workspace_id": "slot-1234", "branch": "feat/x"}),
                 encoding="utf-8",
             )
             calls: list[list[str]] = []
+            head_sha = "a1b2c3d4" * 5
+            tok = "a" * 64
 
             def fake_runner(cmd, **kwargs):
                 calls.append(list(cmd))
+                if "acquire" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({
+                            "ok": True,
+                            "slot_id": "slot-1234",
+                            "holder": "sess-1",
+                            "branch": "feat/x",
+                            "state": "active",
+                            "lease_token": tok,
+                        }),
+                        "",
+                    )
+                if "status" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({
+                            "ok": True,
+                            "slots": [{
+                                "slot_id": "slot-1234",
+                                "holder": "sess-1",
+                                "branch": "feat/x",
+                                "head_sha": head_sha,
+                                "state": "active",
+                                "repos": [{"name": "demo", "branch": "feat/x", "head_sha": head_sha}],
+                            }],
+                        }),
+                        "",
+                    )
+                if "exec" in cmd:
+                    if "log" in cmd:
+                        out = f"{head_sha}\x1f\x1ffeat: change\x1e"
+                    elif "rev-parse" in cmd:
+                        out = f"{head_sha}\n"
+                    else:
+                        out = ""
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({"exit_code": 0, "stdout": out, "stderr": ""}),
+                        "",
+                    )
                 return subprocess.CompletedProcess(cmd, 0, json.dumps({"ok": True}), "")
 
             app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
@@ -285,6 +336,71 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             })
             self.assertEqual(res, {"ok": True, "workspace_id": "slot-1234", "released": True})
             self.assertEqual(len(calls), 1)
+
+            # Clear circuit breaker and verify GateReceipt enforcement on discard=False.
+            cb_file.unlink()
+            app.acquire({
+                "project_root": "/projects/demo",
+                "holder": "sess-1",
+                "session_id": "sess-1",
+            })
+            calls.clear()
+
+            with self.assertRaises(RuntimeError) as rc_ctx:
+                app.release({
+                    "project_root": "/projects/demo",
+                    "workspace_id": "slot-1234",
+                    "holder": "sess-1",
+                    "discard": False,
+                })
+            self.assertIn("RECEIPT", str(rc_ctx.exception).upper())
+            self.assertFalse(any("release" in c for c in calls), calls)
+
+            calls.clear()
+            verified_res = app.release({
+                "project_root": "/projects/demo",
+                "workspace_id": "slot-1234",
+                "holder": "sess-1",
+                "discard": False,
+                "receipt_verified": True,
+            })
+            self.assertEqual(verified_res, {"ok": True, "workspace_id": "slot-1234", "released": True})
+            self.assertTrue(any("release" in c for c in calls), calls)
+
+            app.acquire({
+                "project_root": "/projects/demo",
+                "holder": "sess-1",
+                "session_id": "sess-1",
+            })
+            calls.clear()
+            rc_dir = state_dir / "gate-receipts"
+            rc_dir.mkdir(parents=True, exist_ok=True)
+            rc_key = hashlib.sha256(f"acme/demo\n{head_sha}".encode("utf-8")).hexdigest()
+            (rc_dir / f"{rc_key}.json").write_text(
+                json.dumps({
+                    "schema": 1,
+                    "allow_release": True,
+                    "status": "MERGED",
+                    "repo": "acme/demo",
+                    "pr": 7,
+                    "head_sha": head_sha,
+                    "base_ref": "main",
+                    "merge_commit_oid": None,
+                    "override_id": None,
+                    "override_session_sha256": None,
+                    "recorded_at": "2026-01-01T00:00:00Z",
+                }),
+                encoding="utf-8",
+            )
+            receipt_res = app.release({
+                "project_root": "/projects/demo",
+                "workspace_id": "slot-1234",
+                "holder": "sess-1",
+                "branch": "feat/x",
+                "discard": False,
+            })
+            self.assertEqual(receipt_res, {"ok": True, "workspace_id": "slot-1234", "released": True})
+            self.assertTrue(any("release" in c for c in calls), calls)
 
     def test_remote_project_root_removed_and_slug_preferred(self) -> None:
         manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
@@ -461,11 +577,22 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             local_repo = tmp_path / "repo"
             (local_repo / ".devcontainer").mkdir(parents=True)
             (local_repo / ".devcontainer" / "devcontainer.json").write_text('{"image":"x"}', encoding="utf-8")
-            (local_repo / ".devcontainer" / ".env").write_text("SECRET=1", encoding="utf-8")
             local_res = app.acquire({"project_root": str(local_repo), "holder": "sess-1"})
             self.assertEqual(local_res["workspace_id"], "slot-ipc-1")
             sent_files = json.loads(seen_calls[-1][1] or "{}")["payload"]["devcontainer_files"]
             self.assertEqual(sent_files, {"devcontainer.json": '{"image":"x"}'})
+
+            # Fail closed when .devcontainer/ contains secret files (.env, *.pem, *.key).
+            for secret_name in (".env", ".env.local", "cert.pem", "priv.key"):
+                secret_path = local_repo / ".devcontainer" / secret_name
+                secret_path.write_text("SECRET=1", encoding="utf-8")
+                try:
+                    with self.assertRaises(ValueError, msg=secret_name):
+                        _scan_local_devcontainer_dir(local_repo)
+                    with self.assertRaises(ValueError, msg=secret_name):
+                        app.acquire({"project_root": str(local_repo), "holder": "sess-1"})
+                finally:
+                    secret_path.unlink()
 
             try:
                 (local_repo / ".devcontainer" / "link.json").symlink_to(local_repo / ".devcontainer" / "devcontainer.json")
@@ -610,6 +737,114 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
                 "context": {"session_id": "s1", "state_dir": str(state_dir)},
             })["decision"]
             self.assertEqual(bad_test["action"], "deny")
+
+    def test_version_is_0_3_0(self) -> None:
+        self.assertEqual(AgentDevcontainersOrchestratorApp.version, "0.3.0")
+        app = AgentDevcontainersOrchestratorApp()
+        init_res = app.handle_initialize({"app": "agent-devcontainers-orchestrator"})
+        self.assertEqual(init_res["version"], "0.3.0")
+
+    def test_fs_edit_forwards_replace_all(self) -> None:
+        seen_bodies: list[dict] = []
+
+        def fake_runner(cmd, **kwargs):
+            inp = kwargs.get("input")
+            if inp:
+                seen_bodies.append(json.loads(inp))
+            if "edit" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd, 0, json.dumps({"sha256": "newsha", "replacements": 3}), ""
+                )
+            return subprocess.CompletedProcess(
+                cmd, 0, json.dumps({"content": "a\na\n", "sha256": "oldsha"}), ""
+            )
+
+        app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+
+        res_all = app.fs_edit({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "path": "a.txt",
+            "edits": [{"old_string": "a", "new_string": "b", "replace_all": True}],
+            "expected_sha256": "oldsha",
+        })
+        self.assertEqual(res_all["replacements"], 3)
+        self.assertIs(seen_bodies[-1].get("replace_all"), True)
+
+        app.fs_edit({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "path": "a.txt",
+            "edits": [{"old_string": "a", "new_string": "b"}],
+            "expected_sha256": "oldsha",
+        })
+        self.assertFalse(seen_bodies[-1].get("replace_all", False))
+
+    def test_guard_cli_acquire_validates_and_rewrites_holder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = Path(tmp) / "state"
+            app = AgentDevcontainersOrchestratorApp()
+            app.on_initialize({
+                "app": "agent-devcontainers-orchestrator",
+                "config": {"options": {"transport": "docker"}},
+                "env": {"state_dir": str(state_dir)},
+            })
+            ctx = {"root_session_id": "root-1", "session_id": "sub-1", "state_dir": str(state_dir)}
+
+            for bad_tokens in (
+                ["devcontainer-orchestrator", "operator", "acquire", "--project", "/projects/demo", "--holder", "other-sess", "--session", "root-1"],
+                ["devcontainer-orchestrator", "operator", "acquire", "--project", "/projects/demo", "--holder=other-sess", "--session=root-1"],
+                ["devcontainer-orchestrator", "operator", "acquire", "--project", "/projects/demo", "--holder", "other-sess"],
+            ):
+                dec = app.guard_eval({
+                    "tool_name": "run_command",
+                    "tokens": bad_tokens,
+                    "context": ctx,
+                })["decision"]
+                self.assertIsNotNone(dec, bad_tokens)
+                self.assertEqual(dec["action"], "deny", bad_tokens)
+
+            for rw_holder in ("", "sub-1", "agent", "worker"):
+                dec = app.guard_eval({
+                    "tool_name": "run_command",
+                    "tokens": [
+                        "devcontainer-orchestrator",
+                        "operator",
+                        "acquire",
+                        "--project",
+                        "/projects/demo",
+                        "--holder",
+                        rw_holder,
+                        "--session",
+                        "root-1",
+                    ],
+                    "context": ctx,
+                })["decision"]
+                self.assertIsNotNone(dec, rw_holder)
+                self.assertEqual(dec["action"], "rewrite", rw_holder)
+                self.assertIn("--holder root-1", dec["rewritten_command"], rw_holder)
+
+            ok_dec = app.guard_eval({
+                "tool_name": "run_command",
+                "tokens": [
+                    "devcontainer-orchestrator",
+                    "operator",
+                    "acquire",
+                    "--project",
+                    "/projects/demo",
+                    "--holder",
+                    "root-1",
+                    "--session",
+                    "root-1",
+                ],
+                "context": ctx,
+            })["decision"]
+            self.assertIsNone(ok_dec)
 
 
 if __name__ == "__main__":

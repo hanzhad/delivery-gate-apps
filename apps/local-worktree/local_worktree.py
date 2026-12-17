@@ -35,12 +35,20 @@ _MUTATING_TOOLS = frozenset(
 _MUTATING_CMDS = frozenset(
     "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp".split()
 )
+_PWSH_MUTATING_CMDS = frozenset(
+    "set-content add-content out-file new-item remove-item copy-item move-item rename-item clear-content tee-object".split()
+)
 _MUTATING_GIT = frozenset(
     "add commit apply checkout switch restore reset clean rebase merge cherry-pick revert rm mv push".split()
 )
 _REDIR_OPS = frozenset((">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>"))
 _REDIR_PREFIX_RE = re.compile(r"^(?:[12]?(?:>>|>\|)|&>>?|[12]?>)(\S.*)$")
 _FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
+_CMD_ARG_KEYS = ("CommandLine", "commandLine", "command", "cmd", "argv")
+_SHELL_OPS = frozenset(("&&", "||", ";", "|", "&", "\n"))
+_SHELL_BINS = frozenset(("sh", "bash", "dash", "zsh"))
+_PWSH_BINS = frozenset(("pwsh", "powershell"))
+_PY_BIN_RE = re.compile(r"^python(?:3(?:\.\d+)?)?(?:\.exe)?$", re.I)
 _PATH_ARG_KEYS = (
     "TargetFile",
     "target_file",
@@ -490,11 +498,205 @@ def _extract_token_path(tok: str) -> str | None:
     return tok
 
 
+def _tokenize_shell(text: str) -> list[tuple[str, bool]]:
+    out, buf, q, wp, i, n = [], [], False, False, 0, len(text)
+
+    def flush() -> None:
+        nonlocal q, wp
+        if buf or q:
+            out.append(("".join(buf), q))
+            buf.clear()
+            q = wp = False
+
+    while i < n:
+        ch = text[i]
+        if ch in " \t\r":
+            flush()
+            i += 1
+        elif ch in "'\"":
+            q, qc, i = True, ch, i + 1
+            while i < n and text[i] != qc:
+                if qc == '"' and text[i] == "\\" and i + 1 < n and text[i + 1] in '"\\$`\n':
+                    buf.append(text[i + 1])
+                    i += 2
+                else:
+                    buf.append(text[i])
+                    i += 1
+            if i < n:
+                i += 1
+        elif ch == "\\" and i + 1 < n:
+            if wp or (not q and len(buf) == 2 and buf[0].isalpha() and buf[1] == ":"):
+                wp = True
+                buf.append(ch)
+                i += 1
+            else:
+                q = True
+                buf.append(text[i + 1])
+                i += 2
+        elif ch in "\n;":
+            flush()
+            out.append((ch, False))
+            i += 1
+        elif ch in "&|":
+            flush()
+            op = "&>" if ch == "&" and text[i + 1 : i + 2] == ">" else (ch * 2 if text[i + 1 : i + 2] == ch else ch)
+            out.append((op, False))
+            i += len(op)
+        elif ch == ">":
+            fd = "".join(buf) if (not q and "".join(buf) in ("1", "2")) else ""
+            if fd:
+                buf.clear()
+            else:
+                flush()
+            if text[i + 1 : i + 2] == "&":
+                j = i + 2
+                while j < n and text[j].isdigit():
+                    j += 1
+                out.append((fd + text[i:j], False))
+                i = j
+            else:
+                op = ch + text[i + 1] if text[i + 1 : i + 2] in (">", "|") else ch
+                out.append((fd + op, False))
+                i += len(op)
+        else:
+            buf.append(ch)
+            i += 1
+    flush()
+    return out
+
+
+def _split_shell_pairs(pairs: Sequence[tuple[str, bool]]) -> list[list[tuple[str, bool]]]:
+    segs: list[list[tuple[str, bool]]] = []
+    cur: list[tuple[str, bool]] = []
+    for tok, q in pairs:
+        if not q and tok in _SHELL_OPS:
+            if cur:
+                segs.append(cur)
+                cur = []
+        else:
+            cur.append((tok, q))
+    if cur:
+        segs.append(cur)
+    return segs
+
+
+def _unwrap_seg_pairs(
+    pairs: Sequence[tuple[str, bool]],
+) -> tuple[list[tuple[str, bool]], list[list[tuple[str, bool]]] | None]:
+    cur = list(pairs)
+    for _ in range(8):
+        if not cur:
+            return [], None
+        exe = cur[0][0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if exe == "env":
+            i = 1
+            while i < len(cur) and (cur[i][0].startswith("-") or ("=" in cur[i][0] and not cur[i][0].startswith("="))):
+                if cur[i][0] in ("-u", "--unset", "-C", "--chdir"):
+                    i += 2
+                elif cur[i][0] in ("-S", "--split-string") and i + 1 < len(cur):
+                    cur = _tokenize_shell(cur[i + 1][0]) + cur[i + 2 :]
+                    break
+                else:
+                    i += 1
+            else:
+                cur = cur[i:]
+            continue
+        if exe.removesuffix(".exe") in _SHELL_BINS:
+            i = 1
+            while i < len(cur) and cur[i][0] != "--":
+                tok = cur[i][0]
+                if tok in ("-o", "+o"):
+                    i += 2
+                elif tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:] and i + 1 < len(cur):
+                    return [], _split_shell_pairs(_tokenize_shell(cur[i + 1][0]))
+                elif len(tok) > 1 and tok[0] in "-+":
+                    i += 1
+                else:
+                    break
+            if i < len(cur) and cur[i][0] == "--":
+                i += 1
+            cur = cur[i:]
+            continue
+        if exe.removesuffix(".exe") in _PWSH_BINS:
+            i = 1
+            while i < len(cur):
+                lo = cur[i][0].lower()
+                if lo in ("-command", "-c") and i + 1 < len(cur):
+                    inner_text = (
+                        cur[i + 1][0]
+                        if i + 2 == len(cur)
+                        else " ".join(t for t, _ in cur[i + 1 :])
+                    )
+                    return [], _split_shell_pairs(_tokenize_shell(inner_text))
+                if lo in ("-file", "-f"):
+                    i += 1
+                    break
+                i += 2 if lo in ("-executionpolicy", "-ep") else (1 if lo.startswith("-") else 0)
+                if not lo.startswith("-"):
+                    break
+            cur = cur[i:]
+            continue
+        break
+    return cur, None
+
+
+def _collect_command_segs(tokens: Sequence[str], args: Any) -> list[list[tuple[str, bool]]]:
+    toks = [t for t in tokens if isinstance(t, str)]
+    if toks:
+        return _split_shell_pairs([(t, False) for t in toks])
+    if isinstance(args, Mapping):
+        for key in _CMD_ARG_KEYS:
+            val = args.get(key)
+            if isinstance(val, str) and val.strip():
+                return _split_shell_pairs(_tokenize_shell(val))
+            if isinstance(val, Sequence) and not isinstance(val, (str, bytes)) and val:
+                return _split_shell_pairs([(str(x), False) for x in val if isinstance(x, str)])
+    elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
+        return _split_shell_pairs([(str(x), False) for x in args if isinstance(x, str)])
+    return []
+
+
+def _expand_segs(segs: Sequence[Sequence[tuple[str, bool]]], depth: int = 0) -> list[list[tuple[str, bool]]]:
+    if depth >= 8:
+        return [list(s) for s in segs if s]
+    out: list[list[tuple[str, bool]]] = []
+    for seg in segs:
+        if not seg:
+            continue
+        cur, inner = _unwrap_seg_pairs(seg)
+        if inner is not None:
+            out.extend(_expand_segs(inner, depth + 1))
+        elif cur:
+            out.append(cur)
+    return out
+
+
+def _extract_seg_paths(seg: Sequence[tuple[str, bool]]) -> list[str]:
+    if not seg:
+        return []
+    cmd = seg[0][0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    inline_flags: tuple[str, ...] = ()
+    if _PY_BIN_RE.match(cmd):
+        inline_flags = ("-c",)
+    elif cmd in ("node", "ruby", "perl"):
+        inline_flags = ("-e", "-p", "--eval")
+    paths: list[str] = []
+    i = 1
+    while i < len(seg):
+        tok = seg[i][0]
+        if inline_flags and tok in inline_flags and i + 1 < len(seg):
+            i += 2
+            continue
+        if extracted := _extract_token_path(tok):
+            paths.append(extracted)
+        i += 1
+    return paths
+
+
 def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
     paths: list[str] = []
-    for tok in tokens[1:]:
-        if isinstance(tok, str) and (extracted := _extract_token_path(tok)):
-            paths.append(extracted)
+    for seg in _expand_segs(_collect_command_segs(tokens, args)):
+        paths.extend(_extract_seg_paths(seg))
     if isinstance(args, Mapping):
         for key in _PATH_ARG_KEYS:
             val = args.get(key)
@@ -505,10 +707,6 @@ def _extract_guard_paths(tokens: Sequence[str], args: Any) -> list[str]:
             for item in raw_paths:
                 if isinstance(item, str) and item.strip():
                     paths.append(item)
-    elif isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
-        for item in args:
-            if isinstance(item, str) and (extracted := _extract_token_path(item.strip())):
-                paths.append(extracted)
     return paths
 
 
@@ -529,42 +727,82 @@ def _git_subcmd(tokens: Sequence[str]) -> str:
 
 def _resolve_guard_path(raw: str, cwd: str) -> str:
     cleaned = raw.replace("\\", "/").strip()
+    if cleaned == "~" or cleaned.startswith("~/"):
+        cleaned = os.path.expanduser(cleaned).replace("\\", "/")
     is_abs = cleaned.startswith(("/", "~")) or (len(cleaned) >= 2 and cleaned[1] == ":")
     if not is_abs and cwd:
-        base = cwd.replace("\\", "/").rstrip("/")
+        base_raw = cwd.replace("\\", "/").strip()
+        if base_raw == "~" or base_raw.startswith("~/"):
+            base_raw = os.path.expanduser(base_raw).replace("\\", "/")
+        base = base_raw.rstrip("/")
         joined = f"{base}/{cleaned}" if base else cleaned
     else:
         joined = cleaned
     return posixpath.normpath(joined).rstrip("/").lower()
 
 
+def _is_seg_mutating(seg: Sequence[tuple[str, bool]]) -> bool:
+    if not seg:
+        return False
+    if any(
+        (not q) and (t in _REDIR_OPS or (not _FD_DUP_RE.match(t) and _REDIR_PREFIX_RE.match(t)))
+        for t, q in seg
+    ):
+        return True
+    cmd = seg[0][0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if cmd in _MUTATING_CMDS or cmd in _PWSH_MUTATING_CMDS:
+        return True
+    if cmd in ("sed", "perl", "awk") and any(
+        a.startswith("-i") or a == "--in-place" or a.startswith("--in-place=")
+        for a, _ in seg[1:]
+    ):
+        return True
+    if cmd == "git":
+        return _git_subcmd([t for t, _ in seg]) in _MUTATING_GIT
+    if _PY_BIN_RE.match(cmd) and "-c" in [t for t, _ in seg[1:]]:
+        joined = " ".join(t for t, _ in seg)
+        return any(
+            k in joined
+            for k in ("write", "open(", "unlink", "rmdir", "mkdir", "replace(", "rename(", "rmtree", "chmod")
+        )
+    return cmd in ("node", "ruby", "perl") and any(f in ("-e", "-p", "--eval") for f, _ in seg[1:])
+
+
 def _is_mutating_call(tool_name: str, tokens: Sequence[str], args: Any) -> bool:
     tn = tool_name.strip().rsplit(":", 1)[-1].rsplit("__", 1)[-1]
     if tn in _MUTATING_TOOLS:
         return True
-    toks = [t for t in tokens if isinstance(t, str)]
-    if toks:
-        first = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if first in ("git", "git.exe") and _git_subcmd(toks) in _MUTATING_GIT:
-            return True
-    for tok in toks:
-        cmd = tok.replace("\\", "/").rsplit("/", 1)[-1].lower()
-        if cmd in _MUTATING_CMDS or tok in _REDIR_OPS or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok)):
-            return True
-    if isinstance(args, Sequence) and not isinstance(args, (str, bytes)):
-        for tok in args:
-            if isinstance(tok, str) and (
-                tok.replace("\\", "/").rsplit("/", 1)[-1].lower() in _MUTATING_CMDS
-                or tok in _REDIR_OPS
-                or (not _FD_DUP_RE.match(tok) and _REDIR_PREFIX_RE.match(tok))
-            ):
-                return True
-    return False
+    segs = _expand_segs(_collect_command_segs(tokens, args))
+    return any(_is_seg_mutating(seg) for seg in segs)
+
+
+def _is_workspace_release_discard(seg: Sequence[tuple[str, bool]]) -> bool:
+    if not seg:
+        return False
+    cmd = seg[0][0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if cmd not in ("delivery-gate", "pr-gate"):
+        return False
+    has_discard = any(t == "--discard" or t.startswith("--discard=") for t, _ in seg[1:])
+    if not has_discard:
+        return False
+    pos: list[str] = []
+    i = 1
+    while i < len(seg):
+        tok = seg[i][0]
+        if tok in ("--config", "-c", "--repo", "--state-dir", "--home-dir", "--project-root"):
+            i += 2
+            continue
+        if tok.startswith("-"):
+            i += 1
+            continue
+        pos.append(tok)
+        i += 1
+    return pos[:2] == ["workspace", "release"]
 
 
 class LocalWorktreeApp(StdioApp):
     name = "local-worktree"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("workspace", "guard")
 
     def __init__(self) -> None:
@@ -1061,11 +1299,16 @@ class LocalWorktreeApp(StdioApp):
         ctx = params.get("context")
         ctx_map = ctx if isinstance(ctx, Mapping) else {}
 
-        state_dir = str(ctx_map.get("state_dir") or self._state.state_dir)
+        state_dir_raw = str(ctx_map.get("state_dir") or self._state.state_dir)
+        state_dir = str(Path(state_dir_raw).expanduser())
         ld = _norm_lower(Path(state_dir) / "local-leases")
         proj_root = str(ctx_map.get("project_root") or self._configured_root or "").strip()
+        if proj_root == "~" or proj_root.startswith("~/"):
+            proj_root = str(Path(proj_root).expanduser())
         rd = _norm_lower(proj_root) if proj_root else ""
         cwd_raw = str(ctx_map.get("cwd") or "").strip()
+        if cwd_raw == "~" or cwd_raw.startswith("~/"):
+            cwd_raw = str(Path(cwd_raw).expanduser())
 
         def _norm_wt_cand(raw_cand: Any) -> str:
             if not raw_cand:
@@ -1112,6 +1355,16 @@ class LocalWorktreeApp(StdioApp):
                 return _deny("coordinator barrier")
         if is_coord and mut and not paths and cwd_raw and _in_wt(_norm_lower(cwd_raw)):
             return _deny("coordinator barrier")
+        segs = _expand_segs(_collect_command_segs(tokens, args))
+        if any(_is_workspace_release_discard(seg) for seg in segs):
+            return {
+                "decision": {
+                    "action": "ask",
+                    "reason": "workspace release --discard",
+                    "rewritten_command": None,
+                    "rewritten_args": None,
+                }
+            }
         return {"decision": None}
 
 

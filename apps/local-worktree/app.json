@@ -19,6 +19,39 @@
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
+  "guard": {
+    "mutating_tools": [
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit"
+    ],
+    "coordinator_blocked_tools": [
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit"
+    ],
+    "exec_tools": [
+      "run_command",
+      "Bash",
+      "Shell"
+    ],
+    "protected_paths": [
+      "**/local-leases/**"
+    ],
+    "sensitive_keys": []
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.3.0/local-worktree-0.3.0-windows-amd64.zip",
