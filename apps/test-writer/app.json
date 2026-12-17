@@ -6,7 +6,8 @@
   "kind": "reviewer",
   "provides": [
     "reviewer",
-    "hooks"
+    "hooks",
+    "guard"
   ],
   "counts_toward_breaker": true,
   "migration": {
@@ -25,7 +26,8 @@
     "require_commit": "false",
     "test_globs": "subset_of_base",
     "generated_globs": "subset_of_base",
-    "fixture_globs": "subset_of_base"
+    "fixture_globs": "subset_of_base",
+    "non_prod_globs": "subset_of_base"
   },
   "env_allowlist": [],
   "env_prefixes": [],
@@ -96,6 +98,16 @@
           },
           "default": [],
           "description": "Extra glob patterns classified as zero-bucket fixture files."
+        },
+        "non_prod_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".github/**"
+          ],
+          "description": "Extra glob patterns classified as non-production files exempt from [test-writer] guard checks."
         }
       },
       "additionalProperties": false

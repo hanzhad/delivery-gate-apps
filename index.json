@@ -787,7 +787,8 @@
       "kind": "reviewer",
       "provides": [
         "reviewer",
-        "hooks"
+        "hooks",
+        "guard"
       ],
       "aliases": [],
       "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
@@ -803,7 +804,7 @@
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "97b5118840fbbabf201bd90966e587332523614acf65554fc4c3ef1a1bcb51a6",
+      "manifest_sha256": "6e3fa46962c4052961786bafc3ab18994d1a9d8123b8bc74b1e4b731f6396d66",
       "files": {
         "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
       },
