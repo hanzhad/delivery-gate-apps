@@ -744,9 +744,11 @@ def _b_ag_guard(tc: unittest.TestCase) -> None:
 def _b_harness_manifest(name: str) -> Callable[[unittest.TestCase], None]:
     def _check(tc: unittest.TestCase) -> None:
         g = _manifest(name).get("guard") or {}
-        req = ["protected_paths", "mutating_tools", "coordinator_blocked_tools", "payload_mapping", "response_mapping"]
-        if name != "antigravity":
-            req.append("exec_tools")
+        req = ["protected_paths", "mutating_tools", "payload_mapping", "response_mapping"]
+        if name == "antigravity":
+            tc.assertEqual(g.get("coordinator_blocked_tools"), [], f"{name} must have empty guard.coordinator_blocked_tools")
+        else:
+            req.extend(["coordinator_blocked_tools", "exec_tools"])
         for k in req:
             tc.assertTrue(g.get(k), f"{name} missing guard.{k}")
 

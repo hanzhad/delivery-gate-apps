@@ -694,9 +694,20 @@ class AntigravityTests(unittest.TestCase):
         self.assertIn("invoke_subagent", matcher.split("|"))
 
         mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        cbt = mf["guard"]["coordinator_blocked_tools"]
-        for tool in ("delete_file", "move_file", "create_file", "notebook_edit"):
-            self.assertIn(tool, cbt)
+        mt = mf["guard"]["mutating_tools"]
+        for tool in (
+            "write_file",
+            "edit_file",
+            "write_to_file",
+            "replace_file_content",
+            "multi_replace_file_content",
+            "delete_file",
+            "move_file",
+            "create_file",
+            "notebook_edit",
+        ):
+            self.assertIn(tool, mt)
+        self.assertEqual(mf["guard"]["coordinator_blocked_tools"], [])
 
         for ws in ("branch", "share"):
             res = guard.evaluate_hook({
