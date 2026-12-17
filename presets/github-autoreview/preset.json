@@ -15,5 +15,20 @@
         "Automated review. Not an approval."
       ]
     }
-  }
+  },
+  "path_rules": [
+    {
+      "name": "docs-only",
+      "when_all_files_match": [
+        "*.md",
+        "**/*.md",
+        "docs/**"
+      ],
+      "apps": {
+        "auto-review": {
+          "allow_skipped_low_risk": true
+        }
+      }
+    }
+  ]
 }

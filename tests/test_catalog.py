@@ -670,6 +670,141 @@ class CatalogValidationTests(unittest.TestCase):
             ok, msg = build_index.check_index(copy_root, repo="acme/apps")
             self.assertTrue(ok, msg)
 
+    @staticmethod
+    def _iter_preset_hooks(preset: Mapping[str, Any]):
+        for hk in preset.get("hooks", ()):
+            if isinstance(hk, Mapping):
+                yield None, hk
+        for inst_id, app_cfg in (preset.get("apps") or {}).items():
+            if isinstance(app_cfg, Mapping):
+                app_name = str(app_cfg.get("app") or inst_id)
+                for hk in app_cfg.get("hooks", ()):
+                    if isinstance(hk, Mapping):
+                        yield app_name, hk
+        for rule in preset.get("path_rules", ()):
+            if not isinstance(rule, Mapping):
+                continue
+            for hk in rule.get("hooks", ()):
+                if isinstance(hk, Mapping):
+                    yield None, hk
+            for inst_id, app_cfg in (rule.get("apps") or {}).items():
+                if isinstance(app_cfg, Mapping):
+                    app_name = str(app_cfg.get("app") or inst_id)
+                    for hk in app_cfg.get("hooks", ()):
+                        if isinstance(hk, Mapping):
+                            yield app_name, hk
+
+    def test_index_defaults_use_minimal_github_default_catalog(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(index["default_presets"], ["github-default"])
+        self.assertEqual(index["default_apps"], ["github", "check-run", "pr-policy"])
+        self.assertEqual(index["default_harness"], "antigravity")
+
+        compiled = build_index.compile_index(REPO_ROOT)
+        self.assertEqual(compiled["default_presets"], ["github-default"])
+        self.assertEqual(compiled["default_apps"], ["github", "check-run", "pr-policy"])
+        self.assertEqual(compiled["default_harness"], "antigravity")
+
+    def test_github_default_preset_requires_only_minimal_apps(self) -> None:
+        preset_path = REPO_ROOT / "presets" / "github-default" / "preset.json"
+        self.assertTrue(preset_path.is_file(), "missing presets/github-default/preset.json")
+        preset = json.loads(preset_path.read_text(encoding="utf-8"))
+        self.assertEqual(preset["version"], 3)
+
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertIn("github-default", index["presets"])
+        self.assertEqual(
+            index["presets"]["github-default"]["requires_apps"],
+            ["github", "check-run", "pr-policy"],
+        )
+
+    def test_presets_have_no_implement_stage_hooks_or_tdd_executors_hook(self) -> None:
+        for preset_name in ("strict-code-gates", "tdd-executors"):
+            preset = json.loads(
+                (REPO_ROOT / "presets" / preset_name / "preset.json").read_text(encoding="utf-8")
+            )
+            hooks = list(self._iter_preset_hooks(preset))
+            implement_hooks = [
+                (app_name, hk) for app_name, hk in hooks if hk.get("stage") == "implement"
+            ]
+            self.assertEqual(implement_hooks, [], f"{preset_name} has implement hooks")
+            if preset_name == "tdd-executors":
+                executors_hooks = [
+                    hk
+                    for app_name, hk in hooks
+                    if app_name == "executors" or hk.get("app") == "executors"
+                ]
+                self.assertEqual(executors_hooks, [], "tdd-executors must have no executors hook")
+
+    def test_github_reviewers_preset_configures_ci_and_lint(self) -> None:
+        preset = json.loads(
+            (REPO_ROOT / "presets" / "github-reviewers" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(preset["version"], 3)
+        apps_cfg = preset["apps"]
+        self.assertIn("ci", apps_cfg)
+        self.assertIn("lint", apps_cfg)
+        self.assertEqual(apps_cfg["ci"].get("app"), "check-run")
+        self.assertIs(apps_cfg["ci"].get("require_ci"), True)
+        self.assertEqual(apps_cfg["lint"].get("app"), "check-run")
+        self.assertIs(apps_cfg["lint"].get("require_lint"), True)
+
+    def test_github_autoreview_preset_configures_docs_only_allow_skipped_low_risk(self) -> None:
+        preset = json.loads(
+            (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
+        )
+        rules = preset.get("path_rules", [])
+        docs_rules = [r for r in rules if isinstance(r, dict) and r.get("name") == "docs-only"]
+        self.assertEqual(len(docs_rules), 1)
+        docs_rule = docs_rules[0]
+        self.assertTrue(docs_rule.get("when_all_files_match"))
+        auto_review_rule = (docs_rule.get("apps") or {}).get("auto-review") or {}
+        self.assertIs(auto_review_rule.get("allow_skipped_low_risk"), True)
+
+    def test_compile_index_propagates_migration_and_capabilities(self) -> None:
+        compiled = build_index.compile_index(REPO_ROOT)
+        for app_name in ("check-run", "pr-policy"):
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(compiled["apps"][app_name].get("migration"), manifest["migration"])
+        for app_name in ("github-issues", "linear"):
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                compiled["apps"][app_name].get("capabilities"), manifest["capabilities"]
+            )
+
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        for app_name in ("check-run", "pr-policy"):
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(index["apps"][app_name].get("migration"), manifest["migration"])
+        for app_name in ("github-issues", "linear"):
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(index["apps"][app_name].get("capabilities"), manifest["capabilities"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            app_json = copy_root / "apps" / "starter" / "app.json"
+            manifest = json.loads(app_json.read_text(encoding="utf-8"))
+            manifest["migration"] = {"legacy_role": "reviewer", "gate_keys": ["starter_gate"]}
+            manifest["capabilities"] = ["custom_cap"]
+            app_json.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            temp_compiled = build_index.compile_index(copy_root)
+            self.assertEqual(
+                temp_compiled["apps"]["starter"].get("migration"), manifest["migration"]
+            )
+            self.assertEqual(
+                temp_compiled["apps"]["starter"].get("capabilities"), manifest["capabilities"]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,7 +18,7 @@ Use this preset when a repository requires strict CI, lint, size budget, merge p
 - Enables `apps.ci` (`check-run` with `require_ci: true`) and `apps.lint` (`check-run` with `require_lint: true`).
 - Enables `apps.diff-budget` for vertical-slice size limits.
 - Enables `apps.pr-policy` with `merge_policy: "auto"` and `max_review_rejections: 3`.
-- Enables `apps.test-writer` with `test-writer-run` (`implement` / `before`) and `test-writer-verify` (`implement` / `after`) hooks.
+- Enables `apps.test-writer` as a reviewer.
 
 ## Example Configuration
 

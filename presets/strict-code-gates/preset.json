@@ -22,23 +22,6 @@
       "merge_policy": "auto",
       "max_review_rejections": 3
     },
-    "test-writer": {
-      "hooks": [
-        {
-          "id": "test-writer-run",
-          "stage": "implement",
-          "when": "before",
-          "mode": "sync",
-          "action": "run"
-        },
-        {
-          "id": "test-writer-verify",
-          "stage": "implement",
-          "when": "after",
-          "mode": "sync",
-          "action": "verify"
-        }
-      ]
-    }
+    "test-writer": {}
   }
 }

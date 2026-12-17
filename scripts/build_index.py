@@ -18,19 +18,8 @@ CATALOG_NAME = "official"
 DEFAULT_REPO = "hanzhad/delivery-gate-apps"
 DEFAULT_BRANCH = "main"
 DEFAULT_GENERATED_AT = "2026-12-16T00:00:00Z"
-DEFAULT_PRESETS = (
-    "local-worktree-github",
-    "agent-devcontainers-github",
-    "github-autoreview",
-)
-DEFAULT_APPS = (
-    "local-worktree",
-    "agent-devcontainers-orchestrator",
-    "github",
-    "self-review",
-    "auto-review",
-    "antigravity",
-)
+DEFAULT_PRESETS = ("github-default",)
+DEFAULT_APPS = ("github", "check-run", "pr-policy")
 DEFAULT_HARNESS = "antigravity"
 MAX_PRESET_DEPTH = 3
 DOC_FILES = ("AGENTS.md", "SKILL.md")
@@ -327,7 +316,7 @@ def compile_index(
                 app_files[doc_name] = _validate_doc_file(doc_path)
         agent = manifest.get("agent")
         prerequisites = list(agent.get("prerequisites", [])) if isinstance(agent, dict) else []
-        apps[app_name] = {
+        app_entry: dict[str, Any] = {
             "version": manifest["version"],
             "api_version": manifest["api_version"],
             "kind": kind,
@@ -342,6 +331,19 @@ def compile_index(
             "files": dict(sorted(app_files.items())),
             "artifacts": manifest["artifacts"],
         }
+        capabilities = manifest.get("capabilities")
+        if capabilities is not None:
+            if not isinstance(capabilities, list) or not all(
+                isinstance(cap, str) and cap for cap in capabilities
+            ):
+                raise ValueError(f"Invalid capabilities in {app_json_path}")
+            app_entry["capabilities"] = list(capabilities)
+        migration = manifest.get("migration")
+        if migration is not None:
+            if not isinstance(migration, Mapping):
+                raise ValueError(f"Invalid migration in {app_json_path}")
+            app_entry["migration"] = dict(migration)
+        apps[app_name] = app_entry
 
     flat_presets = sorted(presets_dir.glob("*.json"))
     if flat_presets:

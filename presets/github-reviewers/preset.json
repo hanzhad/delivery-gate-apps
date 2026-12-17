@@ -8,7 +8,14 @@
     "gates"
   ],
   "apps": {
-    "check-run": {},
+    "ci": {
+      "app": "check-run",
+      "require_ci": true
+    },
+    "lint": {
+      "app": "check-run",
+      "require_lint": true
+    },
     "human-approval": {}
   }
 }
