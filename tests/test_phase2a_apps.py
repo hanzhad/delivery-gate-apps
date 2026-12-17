@@ -112,7 +112,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
         idx = json.loads(idx_path.read_text(encoding="utf-8"))
         self.assertEqual(
             idx["default_apps"],
-            ["local-worktree", "agent-devcontainers-orchestrator", "github", "self-review", "auto-review", "antigravity"],
+            ["github", "check-run", "pr-policy"],
         )
         self.assertEqual(idx["default_harness"], "antigravity")
         ok, msg = build_index.check_index(REPO_ROOT)

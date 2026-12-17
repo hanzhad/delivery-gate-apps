@@ -8,34 +8,7 @@
     "hooks"
   ],
   "apps": {
-    "test-writer": {
-      "hooks": [
-        {
-          "id": "test-writer-run",
-          "stage": "implement",
-          "when": "before",
-          "mode": "sync",
-          "action": "run"
-        },
-        {
-          "id": "test-writer-verify",
-          "stage": "implement",
-          "when": "after",
-          "mode": "sync",
-          "action": "verify"
-        }
-      ]
-    },
-    "executors": {
-      "hooks": [
-        {
-          "id": "executors-validate",
-          "stage": "gate_evaluate",
-          "when": "before",
-          "mode": "sync",
-          "action": "validate"
-        }
-      ]
-    }
+    "test-writer": {},
+    "executors": {}
   }
 }

@@ -3,17 +3,12 @@
   "name": "official",
   "generated_at": "2026-12-16T00:00:00Z",
   "default_presets": [
-    "local-worktree-github",
-    "agent-devcontainers-github",
-    "github-autoreview"
+    "github-default"
   ],
   "default_apps": [
-    "local-worktree",
-    "agent-devcontainers-orchestrator",
     "github",
-    "self-review",
-    "auto-review",
-    "antigravity"
+    "check-run",
+    "pr-policy"
   ],
   "default_harness": "antigravity",
   "apps": {
@@ -186,6 +181,19 @@
           "sha256": "c58cc332a4d84f8096df1d36da824afb682c9b40d9ff7927d816e64b36915519",
           "entrypoint": "check-run"
         }
+      },
+      "migration": {
+        "legacy_role": "reviewer",
+        "gate_keys": [
+          "ci",
+          "lint"
+        ],
+        "flag_disables": {
+          "docs_only": [
+            "ci",
+            "lint"
+          ]
+        }
       }
     },
     "claude-code": {
@@ -310,6 +318,20 @@
           "sha256": "4ba9649f0bb78cb15e59f1cddc88034a2b0ea80c4e8ed5c33ab5cc5fd00ab147",
           "entrypoint": "diff-budget"
         }
+      },
+      "capabilities": [
+        "diff_check"
+      ],
+      "migration": {
+        "legacy_role": "reviewer",
+        "gate_keys": [
+          "size"
+        ],
+        "flag_disables": {
+          "docs_only": [
+            "diff-budget"
+          ]
+        }
       }
     },
     "executors": {
@@ -352,6 +374,11 @@
           "sha256": "4166a8ec7cc83c09f3d1a71b25f978e4ee0f019af4e11ad456ed723f4c41603f",
           "entrypoint": "executors"
         }
+      },
+      "migration": {
+        "gate_keys": [
+          "executors"
+        ]
       }
     },
     "github": {
@@ -439,7 +466,10 @@
           "sha256": "0895fce8a915bc8d6b4725dbb62c2a80e622e5e4de88673dfca56f0c5e3edd11",
           "entrypoint": "github-issues"
         }
-      }
+      },
+      "capabilities": [
+        "plan_sync"
+      ]
     },
     "human-approval": {
       "version": "0.3.0",
@@ -523,7 +553,10 @@
           "sha256": "4a2035404861a577ce8e18e8f4602c4bbb7bc8cef4512aefe5e13b30c33a691a",
           "entrypoint": "linear"
         }
-      }
+      },
+      "capabilities": [
+        "plan_sync"
+      ]
     },
     "local-worktree": {
       "version": "0.3.0",
@@ -654,6 +687,15 @@
           "sha256": "f200ad2f39f483959281ad03a81928189c25b4d4dc0a5c61d0c059cb4abdeaca",
           "entrypoint": "pr-policy"
         }
+      },
+      "migration": {
+        "legacy_role": "reviewer",
+        "gate_keys": [
+          "merge_policy"
+        ],
+        "gate_key_aliases": {
+          "max_auto_review_rejections": "max_review_rejections"
+        }
       }
     },
     "self-review": {
@@ -782,6 +824,17 @@
           "sha256": "4eea854c017e6742bb4a389baa90d2ee641c46848eedec4a9b1690f2b7d2e6ad",
           "entrypoint": "test-writer"
         }
+      },
+      "migration": {
+        "legacy_role": "reviewer",
+        "gate_keys": [
+          "test_writer"
+        ],
+        "flag_disables": {
+          "docs_only": [
+            "test-writer"
+          ]
+        }
       }
     }
   },
@@ -820,7 +873,26 @@
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
-      "sha256": "ebf0513c14c71f47518022277355e9b50d699b075acf989ef539cd6cf6bbff8a"
+      "sha256": "c49dec3b7aeb055ac383fb67874181dcc20e20642a6e9ca80a4e0080b0179ca3"
+    },
+    "github-default": {
+      "version": 3,
+      "summary": "Configure minimal GitHub forge, check-run, and merge policy gates.",
+      "tags": [
+        "github",
+        "check-run",
+        "pr-policy",
+        "default",
+        "gates"
+      ],
+      "readme": "presets/github-default/README.md",
+      "requires_apps": [
+        "github",
+        "check-run",
+        "pr-policy"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-default/preset.json",
+      "sha256": "dcb901d34da29f3d9619f548bff8298620ea3ad5a9fd258c342ab725f8d682f9"
     },
     "github-reviewers": {
       "version": 3,
@@ -838,7 +910,7 @@
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-reviewers/preset.json",
-      "sha256": "2372bbcf59989c23b04e12330bd15c55effb5cd83f4b80e9b33a1b1080b30e85"
+      "sha256": "b2195c80ee4d25dcf410b34cf287f04f136206f4e34981015e486a3e7739a740"
     },
     "local-worktree-github": {
       "version": 3,
@@ -877,7 +949,7 @@
         "test-writer"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
-      "sha256": "876217f57eac00ee989cb3b18e8a4e48b3295d6c6e7e41e060eab1eb019c3701"
+      "sha256": "42eb01e21475c30c0c81368e1545d83cf842c50579a3068b871d0573d8a15b10"
     },
     "tdd-executors": {
       "version": 3,
@@ -895,7 +967,7 @@
         "executors"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/tdd-executors/preset.json",
-      "sha256": "fe71bc44af6dfe6db7542567c63e7424a1a315efa5d720f4153fdf9e9e041ae0"
+      "sha256": "bed47bfa47d2e767b69ede47cc5da7ccbc22bb3096aedd99fd46f1f36c09d53d"
     }
   }
 }

@@ -13,8 +13,8 @@ Use this preset when a repository requires `[test-writer] ` commit separation an
 
 ## What It Configures
 
-- Enables `apps.test-writer` with `run` before `implement` and `verify` after `implement`.
-- Enables `apps.executors` with `validate` before `gate_evaluate`.
+- Enables `apps.test-writer` as a reviewer.
+- Enables `apps.executors` as a reviewer.
 
 ## Example Configuration
 

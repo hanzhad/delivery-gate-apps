@@ -15,6 +15,7 @@ Use this preset when pull requests require both `auto-review` and a human approv
 
 - Enables `apps.auto-review`.
 - Enables `apps.human-approval` with `exclude_body_markers` for automated review comments.
+- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` setting `apps.auto-review.allow_skipped_low_risk` to `true`.
 
 ## Example Configuration
 

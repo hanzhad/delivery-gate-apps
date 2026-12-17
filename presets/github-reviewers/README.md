@@ -13,7 +13,7 @@ Use this preset when pull requests require GitHub check runs and at least one hu
 
 ## What It Configures
 
-- Enables `apps.check-run`.
+- Enables `apps.ci` (`check-run` with `require_ci: true`) and `apps.lint` (`check-run` with `require_lint: true`).
 - Enables `apps.human-approval`.
 
 ## Example Configuration

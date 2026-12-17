@@ -297,7 +297,14 @@ class PresetAndStdioRoundtripTests(unittest.TestCase):
     def test_github_reviewers_preset(self) -> None:
         preset = json.loads((REPO_ROOT / "presets" / "github-reviewers" / "preset.json").read_text(encoding="utf-8"))
         self.assertEqual(preset["version"], 3)
-        self.assertEqual(preset["apps"], {"check-run": {}, "human-approval": {}})
+        self.assertEqual(
+            preset["apps"],
+            {
+                "ci": {"app": "check-run", "require_ci": True},
+                "lint": {"app": "check-run", "require_lint": True},
+                "human-approval": {},
+            },
+        )
 
     def test_stdio_roundtrips(self) -> None:
         exec_resps = _rpc(

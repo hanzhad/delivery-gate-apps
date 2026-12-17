@@ -1,0 +1,24 @@
+{
+  "version": 3,
+  "tags": [
+    "github",
+    "check-run",
+    "pr-policy",
+    "default",
+    "gates"
+  ],
+  "apps": {
+    "github": {},
+    "ci": {
+      "app": "check-run",
+      "require_ci": true
+    },
+    "lint": {
+      "app": "check-run",
+      "require_lint": true
+    },
+    "pr-policy": {
+      "merge_policy": "auto"
+    }
+  }
+}
