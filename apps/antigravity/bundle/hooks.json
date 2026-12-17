@@ -2,7 +2,7 @@
   "pr-gate-guard": {
     "PreToolUse": [
       {
-        "matcher": "run_command|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|delete_file|move_file|create_file|notebook_edit|call_mcp_tool|mcp_.*|swarm|invoke_subagent|gate_.*|pr_gate_.*",
+        "matcher": "run_command|read_file|view_file|grep_search|find_by_name|list_dir|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|delete_file|move_file|create_file|notebook_edit|call_mcp_tool|mcp_.*|swarm|invoke_subagent|gate_.*|pr_gate_.*",
         "hooks": [
           {
             "type": "command",

@@ -57,7 +57,14 @@
     ],
     "sensitive_keys": [
       "lease_token"
-    ]
+    ],
+    "payload_mapping": {
+      "workspace_id_keys": [
+        "target",
+        "slot_id",
+        "workspace_id"
+      ]
+    }
   },
   "artifacts": {
     "windows-amd64": {
