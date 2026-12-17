@@ -8,6 +8,11 @@
     "reviewer",
     "hooks"
   ],
+  "migration": {
+    "gate_keys": [
+      "executors"
+    ]
+  },
   "option_weakening": {},
   "summary": "Require a non-empty EXECUTORS block in pull request bodies.",
   "tags": [

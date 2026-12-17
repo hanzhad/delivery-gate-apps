@@ -1,6 +1,6 @@
 # starter
 
-`starter` is a neutral reference app for the `delivery-gate` v2 JSON-over-stdio protocol (`api_version: 1`).
+`starter` is a neutral reference app for the `delivery-gate` v3 JSON-over-stdio protocol (`api_version: 1`).
 
 ## Provides
 
@@ -28,21 +28,24 @@
 
 ```json
 {
-  "version": 2,
-  "hooks": [
-    {
-      "id": "starter-check",
-      "stage": "gate_evaluate",
-      "when": "before",
-      "mode": "sync",
-      "app": "starter",
-      "action": "check",
-      "options": {
-        "forbidden_substrings": ["DO_NOT_COMMIT"],
-        "require_clean": true
-      }
+  "version": 3,
+  "apps": {
+    "starter": {
+      "hooks": [
+        {
+          "id": "starter-check",
+          "stage": "gate_evaluate",
+          "when": "before",
+          "mode": "sync",
+          "action": "check",
+          "options": {
+            "forbidden_substrings": ["DO_NOT_COMMIT"],
+            "require_clean": true
+          }
+        }
+      ]
     }
-  ]
+  }
 }
 ```
 

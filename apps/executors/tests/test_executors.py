@@ -66,6 +66,35 @@ class ExecutorsAppTests(unittest.TestCase):
         })
         self.assertEqual(valid["decision"], "continue")
 
+    def test_version_and_manifest_migration(self) -> None:
+        self.assertEqual(ExecutorsApp.version, "0.3.0")
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("migration", {}).get("gate_keys"), ["executors"])
+
+    def test_action_validate_fails_closed_when_pr_missing(self) -> None:
+        app = ExecutorsApp()
+        for event in ({}, {"pr": None}):
+            res = app.action_run({"action": "validate", "event": event})
+            self.assertEqual(res["decision"], "tighten")
+            self.assertEqual(res["verdict"]["status"], "FIX_CONTRACT")
+            self.assertEqual(res["verdict"]["exit_code"], 3)
+
+    def test_rejects_comment_only_executors_block_and_accepts_agent_line(self) -> None:
+        app = ExecutorsApp()
+        for body in (
+            "<!-- EXECUTORS:START -->\n<!-- comment -->\n<!-- EXECUTORS:END -->",
+            "<!-- EXECUTORS:START -->\n# comment\n   \n<!-- EXECUTORS:END -->",
+        ):
+            eval_res = app.evaluate({"pr": {"body": body}, "context": {}})
+            self.assertEqual(eval_res["status"], "FINDINGS", body)
+            hook_res = app.action_run({"action": "validate", "event": {"pr": {"body": body}}})
+            self.assertEqual(hook_res["decision"], "tighten", body)
+            self.assertEqual(hook_res["verdict"]["status"], "FIX_CONTRACT", body)
+
+        ok_body = "<!-- EXECUTORS:START -->\n<!-- hint -->\n- dev\n<!-- EXECUTORS:END -->"
+        self.assertEqual(app.evaluate({"pr": {"body": ok_body}, "context": {}})["status"], "CLEAN")
+        self.assertEqual(app.action_run({"action": "validate", "event": {"pr": {"body": ok_body}}})["decision"], "continue")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,20 @@
     "reviewer",
     "hooks"
   ],
+  "capabilities": [
+    "diff_check"
+  ],
+  "migration": {
+    "legacy_role": "reviewer",
+    "gate_keys": [
+      "size"
+    ],
+    "flag_disables": {
+      "docs_only": [
+        "diff-budget"
+      ]
+    }
+  },
   "priority": 10,
   "option_weakening": {
     "max_prod_lines": "increase",

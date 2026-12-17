@@ -5,25 +5,24 @@
 ## Provides
 
 - `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker`.
-- `hooks`: `action.describe` and `action.run` (`run`, `verify`).
+- `hooks`: `action.describe` and `action.run` (`verify`).
 
 ## Prerequisites
 
-- A `delivery-gate` host with reverse-RPC callbacks (`host.forge_compare`, `host.workspace_commit_log`, `host.workspace_compare`, `host.run_subagent`).
+- A `delivery-gate` host with reverse-RPC callbacks (`host.forge_compare`, `host.workspace_commit_log`, `host.workspace_compare`).
 - Python 3.10+ (when running from source) or the standalone binary.
 
 ## Actions
 
 | Action | Read-Only | Mutating | Description |
 | :--- | :--- | :--- | :--- |
-| `run` | `false` | `true` | Invoke the `Test Writer` subagent when missing and validate `[test-writer] ` commits. |
-| `verify` | `true` | `false` | Validate an existing `[test-writer] ` commit without invoking a subagent. |
+| `verify` | `true` | `false` | Validate existing `[test-writer] ` commits and post-test-writer assertions. |
 
 ## Options
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `skip_test_writer` | `boolean` | `false` | Skip `Test Writer` invocation and commit checks. |
+| `skip_test_writer` | `boolean` | `false` | Skip `[test-writer] ` commit checks. |
 | `require_commit` | `boolean` | `false` | Tighten to `FIX_CONTRACT` when `verify` finds no `[test-writer] ` commit. |
 | `test_globs` | `string[]` | `[]` | Extra glob patterns classified as test files. |
 | `generated_globs` | `string[]` | `[]` | Extra glob patterns classified as zero-bucket generated files. |
@@ -40,16 +39,16 @@ Use `path_rules` to disable `test-writer` on documentation-only pull requests.
     "test-writer": {
       "hooks": [
         {
-          "id": "test-writer-run",
-          "stage": "implement",
+          "id": "test-writer-open-pr",
+          "stage": "open_pr",
           "when": "before",
           "mode": "sync",
-          "action": "run"
+          "action": "verify"
         },
         {
-          "id": "test-writer-verify",
-          "stage": "implement",
-          "when": "after",
+          "id": "test-writer-gate",
+          "stage": "gate_evaluate",
+          "when": "before",
           "mode": "sync",
           "action": "verify"
         }

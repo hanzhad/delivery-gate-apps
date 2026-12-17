@@ -17,27 +17,29 @@ EXEC_RE = re.compile(r"<!--\s*EXECUTORS:START\s*-->(.+?)<!--\s*EXECUTORS:END\s*-
 ACTIONS: dict[str, dict[str, Any]] = {
     "validate": {"read_only": True, "mutating": False, "description": "Require a non-empty EXECUTORS block."}
 }
-_has_executors = lambda body: bool((m := EXEC_RE.search(body)) and m.group(1).strip())
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+def _has_executors(body: str) -> bool:
+    m = EXEC_RE.search(body)
+    if not m:
+        return False
+    cleaned = _HTML_COMMENT_RE.sub("", m.group(1))
+    return any(ln and not ln.startswith("#") for ln in (raw.strip() for raw in cleaned.splitlines()))
 
 
 class ExecutorsApp(StdioApp):
     name = "executors"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("reviewer", "hooks")
 
     def __init__(self) -> None:
         super().__init__()
-        self._default_opts: dict[str, Any] = {}
         self.register("reviewer.health", self.health)
         self.register("reviewer.evaluate", self.evaluate)
         self.register("reviewer.format_rollup_bypass_marker", self.format_rollup_bypass_marker)
         self.register("action.describe", self.action_describe)
         self.register("action.run", self.action_run)
-
-    def on_initialize(self, params: dict[str, Any]) -> None:
-        super().on_initialize(params)
-        opts = self.config.get("options")
-        self._default_opts = dict(opts) if isinstance(opts, Mapping) else {}
 
     def actions_metadata(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in ACTIONS.items()}
@@ -66,7 +68,13 @@ class ExecutorsApp(StdioApp):
             raise ProtoError("UNKNOWN_ACTION", f"unknown action: {action!r}")
         event = dict(params["event"]) if isinstance(params.get("event"), Mapping) else {}
         pr = event.get("pr")
-        if isinstance(pr, Mapping) and not _has_executors(str(pr.get("body") or "")):
+        if not isinstance(pr, Mapping):
+            return {
+                "decision": "tighten",
+                "reason": "missing pr",
+                "verdict": {"exit_code": 3, "status": "FIX_CONTRACT", "allow_admin": False, "reason": "missing pr", "details": {}},
+            }
+        if not _has_executors(str(pr.get("body") or "")):
             return {
                 "decision": "tighten",
                 "reason": "no EXECUTORS",

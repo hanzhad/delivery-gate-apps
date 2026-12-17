@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 _ROOT = Path(__file__).resolve().parents[2]
 if (_ROOT / "shared").is_dir() and str(_ROOT) not in sys.path:
@@ -28,13 +28,19 @@ ACTIONS: dict[str, dict[str, Any]] = {
 
 class StarterApp(StdioApp):
     name = "starter"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("hooks",)
 
     def __init__(self) -> None:
         super().__init__()
+        self._default_opts: dict[str, Any] = {}
         self.register("action.describe", self.action_describe)
         self.register("action.run", self.action_run)
+
+    def on_initialize(self, params: dict[str, Any]) -> None:
+        super().on_initialize(params)
+        opts = self.config.get("options")
+        self._default_opts = dict(opts) if isinstance(opts, Mapping) else {}
 
     def actions_metadata(self) -> dict[str, dict[str, Any]]:
         return {k: dict(v) for k, v in ACTIONS.items()}
@@ -48,7 +54,9 @@ class StarterApp(StdioApp):
             raise ProtoError("UNKNOWN_ACTION", f"unknown action: {action!r}")
         raw_event = params.get("event")
         event = dict(raw_event) if isinstance(raw_event, Mapping) else {}
-        opts = event.get("options") if isinstance(event.get("options"), Mapping) else {}
+        ev_opts = event.get("options") if isinstance(event.get("options"), Mapping) else {}
+        param_opts = params.get("options") if isinstance(params.get("options"), Mapping) else {}
+        opts = {**self._default_opts, **ev_opts, **param_opts}
         if action == "echo":
             stage = str(event.get("stage") or "")
             when = str(event.get("when") or "")
@@ -64,7 +72,19 @@ class StarterApp(StdioApp):
                 },
             }
         diff_text = params.get("diff_text")
-        text = str(diff_text) if diff_text is not None else ""
+        if diff_text is None:
+            pr = event.get("pr") if isinstance(event.get("pr"), Mapping) else {}
+            changed = pr.get("changed_files")
+            if isinstance(changed, Sequence) and not isinstance(changed, (str, bytes)):
+                text = "\n".join(
+                    str(cf.get("patch") or "")
+                    for cf in changed
+                    if isinstance(cf, Mapping) and cf.get("patch")
+                )
+            else:
+                text = ""
+        else:
+            text = str(diff_text)
         forbidden = [
             str(s) for s in (opts.get("forbidden_substrings") or []) if str(s)
         ]

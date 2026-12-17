@@ -202,6 +202,7 @@ class DiffBudgetApp(StdioApp):
     name = "diff-budget"
     version = "0.3.0"
     provides = ("reviewer", "hooks")
+    capabilities = ("diff_check",)
     priority = 10
 
     def __init__(self) -> None:
@@ -262,7 +263,20 @@ class DiffBudgetApp(StdioApp):
         raw_diff = params.get("diff_text")
         if raw_diff is None:
             raw_diff = args.get("diff_text") if "diff_text" in args else ev.get("diff_text")
-        files = parse_unified_diff(str(raw_diff or ""))
+        if raw_diff is None and ev.get("is_rollup") and policy["skip_on_rollup"]:
+            summary = evaluate_budget((), policy)
+            return {
+                "ok": True, "exit_code": 0, "status": "OK",
+                "decision": "continue", "reason": "rollup",
+                "exceeded_bucket": None, "buckets": summary["buckets"], "top_files": summary["top_files"], "diff_budget": summary,
+                "verdict": None,
+            }
+        if raw_diff is None:
+            pr = ev.get("pr") if isinstance(ev.get("pr"), Mapping) else {}
+            changed = pr.get("changed_files")
+            files = changed if isinstance(changed, Sequence) and not isinstance(changed, (str, bytes)) else ()
+        else:
+            files = parse_unified_diff(str(raw_diff))
         summary = evaluate_budget(files, policy)
         exceeded = summary["exceeded_bucket"]
         if exceeded:

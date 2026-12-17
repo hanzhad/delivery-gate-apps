@@ -49,7 +49,7 @@
         },
         "require_clean": {
           "type": "boolean",
-          "default": false,
+          "default": true,
           "description": "Tighten the gate verdict to FIX_FINDINGS when any finding is detected."
         },
         "max_files": {

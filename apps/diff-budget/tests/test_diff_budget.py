@@ -160,6 +160,98 @@ class DiffBudgetAppTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.evaluate({"pr": {"changed_files": []}, "context": {"options": {"test_globs": "qa/**"}}})
 
+    def test_manifest_capabilities_and_migration_metadata(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("capabilities"), ["diff_check"])
+        self.assertEqual(
+            manifest.get("migration"),
+            {
+                "legacy_role": "reviewer",
+                "gate_keys": ["size"],
+                "flag_disables": {"docs_only": ["diff-budget"]},
+            },
+        )
+
+    def test_action_check_falls_back_to_changed_files_and_rollup(self) -> None:
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "diff-budget"}},
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "diff_text": None,
+                    "event": {
+                        "pr": {"changed_files": [{"path": "src/big.py", "additions": 5, "deletions": 0, "added_bytes": 100}]},
+                        "options": {"max_prod_lines": 3},
+                    },
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "diff_text": None,
+                    "event": {
+                        "pr": {"changed_files": [{"path": "src/ok.py", "additions": 2, "deletions": 0, "added_bytes": 20}]},
+                        "options": {"max_prod_lines": 3},
+                    },
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 4,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "diff_text": None,
+                    "event": {
+                        "is_rollup": True,
+                        "pr": {"changed_files": [{"path": "src/big.py", "additions": 999, "added_bytes": 50000}]},
+                    },
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 5,
+                "method": "action.run",
+                "params": {
+                    "action": "check",
+                    "diff_text": None,
+                    "event": {
+                        "is_rollup": True,
+                        "pr": {"changed_files": [{"path": "src/big.py", "additions": 999, "added_bytes": 50000}]},
+                        "options": {"skip_on_rollup": False},
+                    },
+                },
+            },
+            {"api_version": 1, "id": 6, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        exceeded = resps[1]["result"]
+        self.assertFalse(exceeded["ok"])
+        self.assertEqual(exceeded["status"], "PR_TOO_LARGE")
+        self.assertEqual(exceeded["decision"], "tighten")
+        self.assertEqual(exceeded["buckets"]["prod"], {"lines": 5, "bytes": 100})
+
+        ok_res = resps[2]["result"]
+        self.assertTrue(ok_res["ok"])
+        self.assertEqual(ok_res["status"], "OK")
+        self.assertEqual(ok_res["decision"], "continue")
+
+        rollup_skip = resps[3]["result"]
+        self.assertTrue(rollup_skip["ok"])
+        self.assertEqual(rollup_skip["status"], "OK")
+        self.assertEqual(rollup_skip["decision"], "continue")
+
+        rollup_fail = resps[4]["result"]
+        self.assertFalse(rollup_fail["ok"])
+        self.assertEqual(rollup_fail["status"], "PR_TOO_LARGE")
+        self.assertEqual(rollup_fail["decision"], "tighten")
+
 
 if __name__ == "__main__":
     unittest.main()

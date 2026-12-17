@@ -24,6 +24,8 @@ def _run_interactive(
     method: str,
     params: dict[str, Any],
     host_handler: Callable[[str, dict[str, Any]], dict[str, Any]],
+    *,
+    init_params: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[tuple[str, dict[str, Any]]]]:
     with subprocess.Popen(
         [sys.executable, "-B", str(ENTRY), "--stdio"],
@@ -38,7 +40,7 @@ def _run_interactive(
         callbacks: list[tuple[str, dict[str, Any]]] = []
         try:
             proc.stdin.write(
-                json.dumps({"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "test-writer"}}) + "\n"
+                json.dumps({"api_version": 1, "id": 1, "method": "initialize", "params": init_params or {"app": "test-writer"}}) + "\n"
             )
             proc.stdin.flush()
             init_resp = json.loads(proc.stdout.readline())
@@ -165,6 +167,108 @@ class TestWriterAppTests(unittest.TestCase):
         app = tw.TestWriterApp()
         self.assertEqual(app.health({}), {"test_writer": {"registered": True, "enabled": True}})
         self.assertEqual(app.format_rollup_bypass_marker({"head_sha": tw_sha, "slice_count": 2}), {"marker": None})
+
+    def test_manifest_and_version_030(self) -> None:
+        self.assertEqual(tw.TestWriterApp.version, "0.3.0")
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("version"), "0.3.0")
+        self.assertTrue(manifest.get("counts_toward_breaker"))
+        self.assertEqual(
+            manifest.get("migration"),
+            {
+                "legacy_role": "reviewer",
+                "gate_keys": ["test_writer"],
+                "flag_disables": {"docs_only": ["test-writer"]},
+            },
+        )
+        prereqs = manifest.get("agent", {}).get("prerequisites") or []
+        self.assertFalse(any("run_subagent" in str(p) for p in prereqs))
+        hooks = manifest.get("agent", {}).get("config_example", {}).get("apps", {}).get("test-writer", {}).get("hooks", [])
+        self.assertTrue(hooks)
+        self.assertFalse(any(h.get("stage") == "implement" for h in hooks))
+        self.assertTrue(all(h.get("action") == "verify" for h in hooks))
+        self.assertTrue(
+            any(
+                (h.get("stage"), h.get("when")) in (("open_pr", "before"), ("gate_evaluate", "before"))
+                for h in hooks
+            )
+        )
+
+    def test_action_verify_empty_workspace_uses_pr_commits_and_forge_compare(self) -> None:
+        tw_sha = "a" * 40
+        head_sha = "b" * 40
+        commits = [
+            {"sha": tw_sha, "message": "[test-writer] spec", "parents": ["0" * 40]},
+            {"sha": head_sha, "message": "feat: impl", "parents": [tw_sha]},
+        ]
+
+        def host_handler(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            self.assertEqual(method, "host.forge_compare")
+            if params["head_oid"] == tw_sha:
+                return {"ok": True, "result": {"files": [_patch("tests/test_spec.py", ["assert 1 == 1"])]}}
+            return {"ok": True, "result": {"files": [_patch("src/app.py", ["x = 1"])]}}
+
+        resp, cbs = _run_interactive(
+            "action.run",
+            {
+                "action": "verify",
+                "event": {
+                    "repo": "acme/demo",
+                    "workspace_id": "",
+                    "pr": {"repo": "acme/demo", "number": 12, "base_sha": "0" * 40, "head_sha": head_sha, "commits": commits},
+                    "options": {"require_commit": True},
+                },
+            },
+            host_handler,
+        )
+        self.assertTrue(resp["ok"], resp)
+        self.assertEqual(resp["result"]["decision"], "continue")
+        self.assertTrue(resp["result"]["test_writer"]["valid"])
+        self.assertEqual([m for m, _ in cbs], ["host.forge_compare", "host.forge_compare"])
+
+    def test_evaluate_skip_test_writer_and_empty_base_sha(self) -> None:
+        tw_sha = "a" * 40
+        pr_no_tw = {"repo": "acme/demo", "number": 12, "base_sha": "0" * 40, "head_sha": tw_sha, "commits": []}
+
+        skip_resp, skip_cbs = _run_interactive(
+            "reviewer.evaluate",
+            {"pr": pr_no_tw, "context": {"repo": "acme/demo", "head_sha": tw_sha, "options": {"skip_test_writer": True}}},
+            lambda m, _p: {"ok": False, "error": {"code": "UNEXPECTED", "message": m}},
+        )
+        self.assertEqual(skip_resp["result"]["status"], "CLEAN")
+        self.assertEqual(skip_cbs, [])
+
+        init_skip_resp, init_skip_cbs = _run_interactive(
+            "reviewer.evaluate",
+            {"pr": pr_no_tw, "context": {"repo": "acme/demo", "head_sha": tw_sha}},
+            lambda m, _p: {"ok": False, "error": {"code": "UNEXPECTED", "message": m}},
+            init_params={"app": "test-writer", "config": {"options": {"skip_test_writer": True}}},
+        )
+        self.assertEqual(init_skip_resp["result"]["status"], "CLEAN")
+        self.assertEqual(init_skip_cbs, [])
+
+        orphan_pr = {
+            "repo": "acme/demo",
+            "number": 12,
+            "base_sha": "",
+            "head_sha": tw_sha,
+            "commits": [{"sha": tw_sha, "message": "[test-writer] init", "parents": []}],
+            "changed_files": [_patch("tests/test_init.py", ["assert 1 == 1"])],
+        }
+
+        def strict_host(method: str, params: dict[str, Any]) -> dict[str, Any]:
+            if method == "host.forge_compare" and not params.get("base_oid"):
+                return {"ok": False, "error": {"code": "INVALID_PARAMS", "message": "missing base_oid"}}
+            return {"ok": True, "result": {"files": [_patch("tests/test_init.py", ["assert 1 == 1"])]}}
+
+        orphan_resp, orphan_cbs = _run_interactive(
+            "reviewer.evaluate",
+            {"pr": orphan_pr, "context": {"repo": "acme/demo", "head_sha": tw_sha}},
+            strict_host,
+        )
+        self.assertTrue(orphan_resp["ok"], orphan_resp)
+        self.assertIn(orphan_resp["result"]["status"], ("CLEAN", "FINDINGS"))
+        self.assertTrue(all(p.get("base_oid") for m, p in orphan_cbs if m == "host.forge_compare"))
 
 
 if __name__ == "__main__":
