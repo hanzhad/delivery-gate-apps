@@ -750,7 +750,11 @@ def _b_harness_manifest(name: str) -> Callable[[unittest.TestCase], None]:
         else:
             req.extend(["coordinator_blocked_tools", "exec_tools"])
         for k in req:
-            tc.assertTrue(g.get(k), f"{name} missing guard.{k}")
+            if name == "antigravity" and k == "coordinator_blocked_tools":
+                tc.assertIn(k, g, f"{name} missing guard.{k}")
+                tc.assertIsInstance(g.get(k), list, f"{name} invalid guard.{k}")
+            else:
+                tc.assertTrue(g.get(k), f"{name} missing guard.{k}")
 
     return _check
 

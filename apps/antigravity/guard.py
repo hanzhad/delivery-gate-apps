@@ -31,6 +31,9 @@ _FD_DUP_RE = re.compile(r"^[12]?>&\d+$")
 _GC_RE = re.compile(
     r"(?:^|[/\\'\"(\s=])\.gemini/config/plugins/delivery-gate(?:[/\\'\"\s)]|$)"
 )
+_DG_SUB_RE = re.compile(
+    r"(?:^|[/\\'\"(\s=:])\.delivery-gate(?:[/\\]([^'\"\s),;]+)|(?=[/\\'\"\s),;]|$))"
+)
 _SN_RE = re.compile(
     r"^\s*(?:(?:(?!\[Message\])[\s\S]){0,512}<SYSTEM_MESSAGE>\s*)?"
     r"\[Message\]\s+(?:[a-zA-Z_]+=\S+\s+)*sender=([A-Za-z0-9][A-Za-z0-9_-]{0,127})\b"
@@ -60,7 +63,7 @@ _MCP_SFX = tuple(
 )
 _PK = (
     "TargetFile target_file Path path file_path AbsolutePath DirectoryPath "
-    "SearchPath target_path destination dest source src"
+    "SearchPath SearchDirectory target_path destination dest source src"
 ).split()
 _MC = frozenset(
     (
@@ -622,11 +625,15 @@ def _is_dg_plugin_protected_path(raw: str, cwd: str | None, gh: str) -> bool:
 
 def _sec_hit(raw: str, sh: str) -> str | None:
     s = raw.strip().strip("\"'")
-    items = [s, s.split("=", 1)[1].strip().strip("\"'")] if "=" in s and not s.startswith("/") else [s]
+    items = [s]
+    if "=" in s and not s.startswith("/"):
+        items.append(s.split("=", 1)[1].strip().strip("\"'"))
+    if s.startswith("-") and ":" in s:
+        items.append(s.split(":", 1)[1].strip().strip("\"'"))
     for it in items:
         if not it:
             continue
-        lo = _n(_expand_home_vars(it))
+        lo = re.sub(r"/+", "/", _n(_expand_home_vars(it)))
         if (
             lo in ("~/.ssh", ".ssh")
             or lo.startswith(("~/.ssh/", ".ssh/"))
@@ -640,6 +647,14 @@ def _sec_hit(raw: str, sh: str) -> str | None:
             return ".env"
         if len(b) > 4 and b.endswith((".pem", ".key")):
             return "*" + b[-4:]
+        for m in _DG_SUB_RE.finditer(lo):
+            sub_raw = (m.group(1) or "").strip("/")
+            sub = posixpath.normpath(sub_raw) if sub_raw else ""
+            if (
+                sub in ("", ".", ".env", ".gitignore", "rules", "*", "**")
+                or (sub.startswith(".env.") and sub not in _EOK)
+            ):
+                return f".delivery-gate/{sub}" if sub not in ("", ".") else ".delivery-gate"
     return None
 
 
@@ -655,8 +670,12 @@ def _abs(raw: str, cwd: str | None) -> Path:
 
 def _paths(a: Mapping[str, Any]) -> list[str]:
     out = [str(a[k]) for k in _PK if isinstance(a.get(k), str) and a[k].strip()]
-    if isinstance(a.get("paths"), Sequence) and not isinstance(a.get("paths"), (str, bytes)):
-        out.extend(str(p) for p in a["paths"] if isinstance(p, str) and p.strip())
+    for lk in ("paths", "Includes", "includes"):
+        v = a.get(lk)
+        if isinstance(v, Sequence) and not isinstance(v, (str, bytes)):
+            out.extend(str(p) for p in v if isinstance(p, str) and p.strip())
+        elif isinstance(v, str) and v.strip():
+            out.append(v)
     return out
 
 
@@ -1038,12 +1057,10 @@ def handle_pre_tool(
         ws = str(args.get("workspace") or args.get("Workspace") or "inherit").strip().lower()
         if act == "add" and ws in ("share", "branch"):
             return {"decision": "deny", "reason": "swarm workspace must be 'inherit'"}
-        return {"decision": "allow"}
-    if tn == "invoke_subagent":
+    elif tn == "invoke_subagent":
         ws = str(args.get("Workspace") or args.get("workspace") or "inherit").strip().lower()
         if ws in ("share", "branch"):
             return {"decision": "deny", "reason": "invoke_subagent Workspace must be 'inherit'"}
-        return {"decision": "allow"}
 
     ts, uw, ak, err = unwrap_mcp_call(tn, args)
     if err is not None:
