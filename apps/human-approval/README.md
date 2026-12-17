@@ -23,18 +23,15 @@
 
 ```json
 {
-  "version": 2,
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "human-approval",
-        "min_approvals": 1,
-        "ignore_bots": true,
-        "exclude_body_markers": [
-          "<!-- bot-review:"
-        ]
-      }
-    ]
+  "version": 3,
+  "apps": {
+    "human-approval": {
+      "min_approvals": 1,
+      "ignore_bots": true,
+      "exclude_body_markers": [
+        "<!-- bot-review:"
+      ]
+    }
   }
 }
 ```

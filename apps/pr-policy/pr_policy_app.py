@@ -129,8 +129,18 @@ class PrPolicyApp(StdioApp):
         out["evaluates_on_findings"] = self.evaluates_on_findings
         return out
 
-    def health(self, _params: dict[str, Any]) -> dict[str, Any]:
-        return {"pr_policy": {"registered": True, "enabled": True}}
+    def health(self, params: dict[str, Any]) -> dict[str, Any]:
+        ctx = params.get("context") if isinstance(params.get("context"), Mapping) else params
+        opts = _resolve_opts(self._default_opts, ctx.get("options") if isinstance(ctx, Mapping) else None)
+        return {
+            "pr_policy": {
+                "registered": True,
+                "enabled": True,
+                "merge_policy": opts["merge_policy"],
+                "max_review_rejections": opts["max_review_rejections"],
+                "protected_path_globs": len(opts["protected_path_globs"]),
+            }
+        }
 
     def format_rollup_bypass_marker(self, _params: dict[str, Any]) -> dict[str, Any]:
         return {"marker": None}

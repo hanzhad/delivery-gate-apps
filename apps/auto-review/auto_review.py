@@ -125,7 +125,7 @@ def _which_auto_review() -> str | None:
 
 class AutoReviewApp(StdioApp):
     name = "auto-review"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("reviewer",)
     counts_toward_breaker = True
 
@@ -284,15 +284,25 @@ class AutoReviewApp(StdioApp):
                 return blocked(f"{hn}:fault")
 
         head = str(ctx_map.get("head_sha") or pr.get("head_sha") or "").lower()
-        docs_only = bool(ctx_map.get("docs_only", False))
-        trusted = _trusted_set(opts) or {_lw(repo.split("/", 1)[0])}
+        allow_skipped_low_risk = bool(opts.get("allow_skipped_low_risk", False))
+        trusted = _trusted_set(opts)
+        pr_author = _lw(pr.get("author")).strip()
+
+        def _is_trusted(entry: Mapping[str, Any]) -> bool:
+            login = _lw(entry.get("author")).strip()
+            if not login:
+                return False
+            if trusted:
+                return login in trusted
+            is_bot = bool(entry.get("is_bot", False)) or login.endswith("[bot]")
+            return is_bot and (not pr_author or login != pr_author)
 
         items: list[tuple[str, str, str, str]] = []
         for rv in pr.get("reviews") or ():
             if not isinstance(rv, Mapping):
                 continue
             state_up = str(rv.get("state") or "").upper()
-            if _lw(rv.get("author")) in trusted and state_up != "DISMISSED":
+            if _is_trusted(rv) and state_up != "DISMISSED":
                 items.append((
                     str(rv.get("submitted_at") or ""),
                     str(rv.get("body") or ""),
@@ -302,7 +312,7 @@ class AutoReviewApp(StdioApp):
         for cm in pr.get("comments") or ():
             if not isinstance(cm, Mapping):
                 continue
-            if _lw(cm.get("author")) in trusted:
+            if _is_trusted(cm):
                 items.append((
                     str(cm.get("created_at") or ""),
                     str(cm.get("body") or ""),
@@ -337,7 +347,7 @@ class AutoReviewApp(StdioApp):
 
         verdict_map = {
             "clean": "CLEAN",
-            "skipped_low_risk": "CLEAN" if docs_only else "NEEDS_OWNER",
+            "skipped_low_risk": "CLEAN" if allow_skipped_low_risk else "NEEDS_OWNER",
             "findings": "FINDINGS",
             "refused_size": "REFUSED_SIZE",
         }

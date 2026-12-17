@@ -27,6 +27,15 @@
     "protected_branch_globs": "superset_of_base",
     "max_review_rejections": "increase"
   },
+  "migration": {
+    "legacy_role": "reviewer",
+    "gate_keys": [
+      "merge_policy"
+    ],
+    "gate_key_aliases": {
+      "max_auto_review_rejections": "max_review_rejections"
+    }
+  },
   "summary": "Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers.",
   "tags": [
     "pr-policy",

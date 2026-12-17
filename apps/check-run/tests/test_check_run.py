@@ -137,6 +137,109 @@ class CheckRunAppTests(unittest.TestCase):
         self.assertEqual(named_wait["status"], "WAIT")
         self.assertEqual(named_wait["verdict_status"], "WAIT_CI")
 
+    def test_health_returns_active_config_summary(self) -> None:
+        default_resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "ci"}},
+            {"api_version": 1, "id": 2, "method": "reviewer.health", "params": {}},
+            {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in default_resps), default_resps)
+        default_summary = default_resps[1]["result"]["check_run"]
+        self.assertTrue(default_summary["registered"])
+        self.assertTrue(default_summary["enabled"])
+        self.assertIs(default_summary["require_ci"], False)
+        self.assertIs(default_summary["require_lint"], False)
+        self.assertEqual(default_summary["names"], [])
+        self.assertIs(default_summary["allow_commit_status"], False)
+
+        cfg_resps = self._run_frames([
+            {
+                "api_version": 1,
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "app": "ci",
+                    "config": {
+                        "options": {
+                            "require_ci": True,
+                            "require_lint": True,
+                            "names": ["unit", "e2e"],
+                            "allow_commit_status": True,
+                        }
+                    },
+                },
+            },
+            {"api_version": 1, "id": 2, "method": "reviewer.health", "params": {}},
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "reviewer.health",
+                "params": {
+                    "options": {
+                        "require_ci": False,
+                        "require_lint": True,
+                        "names": ["ruff"],
+                        "allow_commit_status": False,
+                    }
+                },
+            },
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in cfg_resps), cfg_resps)
+        init_summary = cfg_resps[1]["result"]["check_run"]
+        self.assertIs(init_summary["require_ci"], True)
+        self.assertIs(init_summary["require_lint"], True)
+        self.assertEqual(init_summary["names"], ["unit", "e2e"])
+        self.assertIs(init_summary["allow_commit_status"], True)
+
+        override_summary = cfg_resps[2]["result"]["check_run"]
+        self.assertIs(override_summary["require_ci"], False)
+        self.assertIs(override_summary["require_lint"], True)
+        self.assertEqual(override_summary["names"], ["ruff"])
+        self.assertIs(override_summary["allow_commit_status"], False)
+
+    def test_empty_checks_without_explicit_options_returns_wait(self) -> None:
+        app = CheckRunApp()
+        empty_res = app.evaluate({"pr": {"checks": []}, "context": {}})
+        self.assertEqual(empty_res["status"], "WAIT")
+
+        filtered_empty = app.evaluate({
+            "pr": {
+                "checks": [
+                    {"name": "legacy-status", "status": "completed", "conclusion": "success", "is_commit_status": True}
+                ]
+            },
+            "context": {"options": {"allow_commit_status": False}},
+        })
+        self.assertEqual(filtered_empty["status"], "WAIT")
+
+        passing = app.evaluate({
+            "pr": {"checks": [{"name": "ci", "status": "completed", "conclusion": "success"}]},
+            "context": {},
+        })
+        self.assertEqual(passing["status"], "CLEAN")
+
+    def test_manifest_migration_and_version(self) -> None:
+        manifest_path = _APP_DIR / "app.json"
+        raw = manifest_path.read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        manifest = json.loads(raw.decode("utf-8"))
+        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertEqual(
+            manifest.get("migration"),
+            {
+                "legacy_role": "reviewer",
+                "gate_keys": ["ci", "lint"],
+                "flag_disables": {"docs_only": ["ci", "lint"]},
+            },
+        )
+        self.assertEqual(CheckRunApp.version, "0.3.0")
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "check-run"}},
+            {"api_version": 1, "id": 2, "method": "shutdown", "params": {}},
+        ])
+        self.assertEqual(resps[0]["result"]["version"], "0.3.0")
+
 
 if __name__ == "__main__":
     unittest.main()

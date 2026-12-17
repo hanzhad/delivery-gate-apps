@@ -7,6 +7,13 @@
   "provides": [
     "reviewer"
   ],
+  "run_last": true,
+  "option_weakening": {
+    "min_approvals": "decrease",
+    "ignore_bots": "false",
+    "exclude_logins": "subset_of_base",
+    "exclude_body_markers": "subset_of_base"
+  },
   "summary": "Require non-bot human pull request approvals on the current head commit.",
   "tags": [
     "human-approval",
