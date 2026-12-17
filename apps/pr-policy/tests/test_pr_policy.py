@@ -234,7 +234,7 @@ class PrPolicyAppTests(unittest.TestCase):
         raw = manifest_path.read_bytes()
         self.assertNotIn(b"\r\n", raw)
         manifest = json.loads(raw.decode("utf-8"))
-        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+")
         self.assertEqual(
             manifest.get("migration"),
             {

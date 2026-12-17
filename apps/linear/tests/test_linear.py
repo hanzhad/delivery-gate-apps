@@ -38,7 +38,7 @@ class _FakeHttpResponse:
 class LinearAppTests(unittest.TestCase):
     def test_manifest_version_required_option_and_option_weakening(self) -> None:
         manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+")
         self.assertIn("LINEAR_API_KEY", manifest["env_allowlist"])
         props = manifest["agent"]["options_schema"]["properties"]
         self.assertIn("required", props)
