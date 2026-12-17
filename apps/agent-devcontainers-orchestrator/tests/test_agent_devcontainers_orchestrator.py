@@ -846,6 +846,13 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             })["decision"]
             self.assertIsNone(ok_dec)
 
+    def test_manifest_declares_workspace_id_keys(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            manifest["guard"]["payload_mapping"]["workspace_id_keys"],
+            ["target", "slot_id", "workspace_id"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

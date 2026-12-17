@@ -694,20 +694,21 @@ class AntigravityTests(unittest.TestCase):
         self.assertIn("invoke_subagent", matcher.split("|"))
 
         mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
-        mt = mf["guard"]["mutating_tools"]
-        for tool in (
-            "write_file",
-            "edit_file",
-            "write_to_file",
-            "replace_file_content",
-            "multi_replace_file_content",
-            "delete_file",
-            "move_file",
-            "create_file",
-            "notebook_edit",
-        ):
-            self.assertIn(tool, mt)
         self.assertEqual(mf["guard"]["coordinator_blocked_tools"], [])
+        self.assertEqual(
+            mf["guard"]["mutating_tools"],
+            [
+                "write_file",
+                "edit_file",
+                "write_to_file",
+                "replace_file_content",
+                "multi_replace_file_content",
+                "delete_file",
+                "move_file",
+                "create_file",
+                "notebook_edit",
+            ],
+        )
 
         for ws in ("branch", "share"):
             res = guard.evaluate_hook({
@@ -728,6 +729,235 @@ class AntigravityTests(unittest.TestCase):
                 "toolCall": {"name": "invoke_subagent", "args": args},
             })
             self.assertEqual(res["decision"], "allow", args)
+
+    def test_fr03_coordinator_artifact_writes_allowed_and_repo_writes_denied(self) -> None:
+        mf = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        cbt = set(mf["guard"]["coordinator_blocked_tools"])
+        mut = set(mf["guard"]["mutating_tools"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+            writable_root = tmp_path / "worktree"
+            writable_root.mkdir()
+
+            brain = tmp_path / "brain"
+            root_tp = brain / "coord-1" / ".system_generated" / "logs" / "transcript.jsonl"
+            root_tp.parent.mkdir(parents=True)
+            root_tp.write_text(json.dumps({"step_index": 0, "source": "USER_EXPLICIT"}) + "\n", encoding="utf-8")
+
+            layer_b_calls: list[dict] = []
+
+            def fake_layer_b(cmd, **kwargs):
+                req = json.loads(kwargs["input"])
+                layer_b_calls.append(req)
+                tc = req["toolCall"]
+                tname = tc["name"]
+                targs = tc.get("args") or {}
+                raw_path = str(targs.get("TargetFile") or targs.get("Path") or "")
+                expanded = str(Path(raw_path).expanduser())
+                in_repo = expanded.startswith(str(repo)) or expanded.startswith(str(writable_root))
+                if req.get("is_coordinator") and tname in cbt:
+                    out = {"decision": "deny", "reason": f"coordinator blocked tool {tname}"}
+                elif req.get("is_coordinator") and tname in mut and in_repo:
+                    out = {"decision": "deny", "reason": "coordinator cannot edit project_root or writable_roots"}
+                else:
+                    out = {"decision": "allow"}
+                return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+
+            artifact = "~/.gemini/antigravity/brain/task/implementation_plan.md"
+            with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(tmp_path / "state")}):
+                # Outside project_root/writable_roots (no repo cwd) -> allowed
+                for tool, key in (("write_file", "TargetFile"), ("edit_file", "Path"), ("create_file", "TargetFile")):
+                    res = guard.handle_pre_tool(
+                        {
+                            "conversationId": "coord-1",
+                            "transcriptPath": str(root_tp),
+                            "toolCall": {"name": tool, "args": {key: artifact}},
+                        },
+                        dg_bin=None,
+                    )
+                    self.assertEqual(res["decision"], "allow", (tool, "no-cwd"))
+
+                # Outside project_root/writable_roots with repo cwd -> Layer A passes through and Layer B allows
+                for tool, key in (("write_file", "TargetFile"), ("edit_file", "Path"), ("create_file", "TargetFile")):
+                    layer_b_calls.clear()
+                    res = guard.handle_pre_tool(
+                        {
+                            "conversationId": "coord-1",
+                            "transcriptPath": str(root_tp),
+                            "cwd": str(repo),
+                            "toolCall": {"name": tool, "args": {key: artifact}},
+                        },
+                        dg_runner=fake_layer_b,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(len(layer_b_calls), 1, tool)
+                    self.assertTrue(layer_b_calls[0]["is_coordinator"], tool)
+                    self.assertEqual(res["decision"], "allow", (tool, "with-cwd"))
+
+                # Inside project_root or writable_roots -> still denied
+                for target_dir in (repo, writable_root):
+                    for tool, key in (("write_file", "TargetFile"), ("edit_file", "Path"), ("create_file", "TargetFile")):
+                        res = guard.handle_pre_tool(
+                            {
+                                "conversationId": "coord-1",
+                                "transcriptPath": str(root_tp),
+                                "cwd": str(repo),
+                                "toolCall": {"name": tool, "args": {key: str(target_dir / "src" / "app.py")}},
+                            },
+                            dg_runner=fake_layer_b,
+                            dg_bin="delivery-gate",
+                        )
+                        self.assertEqual(res["decision"], "deny", (tool, target_dir))
+
+    def test_fr01_hooks_matcher_and_delivery_gate_secret_read_protection(self) -> None:
+        hooks_cfg = json.loads((_APP_DIR / "bundle" / "hooks.json").read_text(encoding="utf-8"))
+        matcher = hooks_cfg["pr-gate-guard"]["PreToolUse"][0]["matcher"]
+        matcher_tokens = matcher.split("|")
+        for read_tool in ("read_file", "view_file", "grep_search", "find_by_name", "list_dir"):
+            self.assertIn(read_tool, matcher_tokens)
+        self.assertNotIn("slot_", matcher)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+            (repo / ".delivery-gate" / ".env").write_text("SECRET=1\n", encoding="utf-8")
+            (repo / ".delivery-gate" / ".gitignore").write_text("*\n.env\n", encoding="utf-8")
+            (repo / ".gitignore").write_text("*.pyc\n", encoding="utf-8")
+            (repo / "core").mkdir()
+            (repo / "core" / "sample.py").write_text("# sample\n", encoding="utf-8")
+
+            layer_b_calls: list[dict] = []
+
+            def allow_dg(cmd, **kwargs):
+                layer_b_calls.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"decision": "allow"}), "")
+
+            blocked_reads = [
+                {"name": "read_file", "args": {"Path": str(repo / ".delivery-gate" / ".env")}},
+                {"name": "read_file", "args": {"TargetFile": str(repo / ".delivery-gate" / ".gitignore")}},
+                {"name": "read_file", "args": {"Path": ".delivery-gate/.env"}},
+                {"name": "read_file", "args": {"Path": ".delivery-gate/.gitignore"}},
+                {"name": "view_file", "args": {"AbsolutePath": str(repo / ".delivery-gate" / ".env")}},
+                {"name": "view_file", "args": {"AbsolutePath": str(repo / ".delivery-gate" / ".gitignore")}},
+                {"name": "grep_search", "args": {"SearchPath": str(repo / ".delivery-gate" / ".env"), "Query": "SECRET"}},
+                {"name": "grep_search", "args": {"SearchPath": str(repo / ".delivery-gate" / ".gitignore"), "Query": "env"}},
+                {"name": "grep_search", "args": {"SearchPath": str(repo), "Query": "SECRET", "Includes": [".delivery-gate/.env"]}},
+                {"name": "grep_search", "args": {"SearchPath": str(repo), "Query": "env", "Includes": [".delivery-gate/.gitignore"]}},
+                {"name": "find_by_name", "args": {"SearchDirectory": str(repo / ".delivery-gate"), "Pattern": "*"}},
+                {"name": "find_by_name", "args": {"SearchDirectory": ".delivery-gate", "Pattern": ".env"}},
+                {"name": "list_dir", "args": {"DirectoryPath": str(repo / ".delivery-gate")}},
+                {"name": "list_dir", "args": {"DirectoryPath": ".delivery-gate"}},
+            ]
+            with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(tmp_path / "state")}):
+                for tc in blocked_reads:
+                    layer_b_calls.clear()
+                    res = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                        dg_runner=allow_dg,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(res["decision"], "deny", tc)
+                    self.assertEqual(layer_b_calls, [], f"Layer A should block {tc} before Layer B")
+
+                allowed_reads = [
+                    {"name": "read_file", "args": {"Path": str(repo / ".delivery-gate" / "config.json")}},
+                    {"name": "view_file", "args": {"AbsolutePath": str(repo / ".delivery-gate" / "config.json")}},
+                    {"name": "read_file", "args": {"Path": str(repo / ".gitignore")}},
+                    {"name": "view_file", "args": {"AbsolutePath": str(repo / ".gitignore")}},
+                    {"name": "grep_search", "args": {"Query": ".delivery-gate/.env", "SearchPath": "core/"}},
+                    {"name": "grep_search", "args": {"Query": ".delivery-gate/.gitignore", "SearchPath": str(repo / "core")}},
+                ]
+                for tc in allowed_reads:
+                    res = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                        dg_runner=allow_dg,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(res["decision"], "allow", tc)
+
+    def test_fr13_swarm_and_invoke_subagent_delegate_to_layer_b_when_has_cfg(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo = tmp_path / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+            unrelated = tmp_path / "unrelated"
+            unrelated.mkdir()
+
+            calls: list[dict] = []
+
+            def deny_dg(cmd, **kwargs):
+                calls.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(
+                    cmd, 0, json.dumps({"decision": "deny", "reason": "missing task spec"}), ""
+                )
+
+            def allow_dg(cmd, **kwargs):
+                calls.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"decision": "allow"}), "")
+
+            with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(tmp_path / "state")}):
+                # Layer A still denies workspace share/branch without reaching Layer B
+                for ws in ("share", "branch"):
+                    for tc in (
+                        {"name": "swarm", "args": {"action": "add", "workspace": ws, "brief": "work"}},
+                        {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": ws}},
+                    ):
+                        calls.clear()
+                        res = guard.handle_pre_tool(
+                            {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                            dg_runner=allow_dg,
+                            dg_bin="delivery-gate",
+                        )
+                        self.assertEqual(res["decision"], "deny", (ws, tc["name"]))
+                        self.assertEqual(calls, [], (ws, tc["name"]))
+
+                # When has_cfg=True, invoke_subagent and swarm(action="add") delegate to Layer B
+                for tc in (
+                    {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work"}},
+                    {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": "inherit"}},
+                    {"name": "swarm", "args": {"action": "add", "brief": "work"}},
+                    {"name": "swarm", "args": {"action": "add", "workspace": "inherit", "brief": "work"}},
+                ):
+                    calls.clear()
+                    res_deny = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                        dg_runner=deny_dg,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(res_deny["decision"], "deny", tc)
+                    self.assertIn("missing task spec", res_deny["reason"])
+                    self.assertEqual(len(calls), 1, tc)
+                    self.assertEqual(calls[0]["project_root"], str(repo))
+
+                    calls.clear()
+                    res_allow = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(repo), "toolCall": tc},
+                        dg_runner=allow_dg,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(res_allow["decision"], "allow", tc)
+                    self.assertEqual(len(calls), 1, tc)
+
+                # When has_cfg=False, both still return allow without calling Layer B
+                for tc in (
+                    {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": "inherit"}},
+                    {"name": "swarm", "args": {"action": "add", "workspace": "inherit", "brief": "work"}},
+                ):
+                    calls.clear()
+                    res_no_cfg = guard.handle_pre_tool(
+                        {"conversationId": "conv-1", "cwd": str(unrelated), "toolCall": tc},
+                        dg_runner=deny_dg,
+                        dg_bin="delivery-gate",
+                    )
+                    self.assertEqual(res_no_cfg["decision"], "allow", tc)
+                    self.assertEqual(calls, [], tc)
 
     def test_fail_closed_layer_b_and_stop_scoping(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
