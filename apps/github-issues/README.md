@@ -4,7 +4,7 @@
 
 ## Provides
 
-- `tracker`: `tracker.extract_refs`, `tracker.validate_open`, `tracker.ensure_plan_tickets`.
+- `tracker`: `tracker.health`, `tracker.extract_refs`, `tracker.validate_open`, `tracker.ensure_plan_tickets` (capability `plan_sync`).
 
 ## Prerequisites
 
@@ -16,6 +16,7 @@
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `repos` | `string[]` | `[repo]` | Allowed `owner/repo` slugs for GitHub issue references. |
+| `required` | `boolean` | `true` | Require at least one valid open GitHub issue reference. |
 
 ## Configuration Example
 
@@ -27,7 +28,8 @@
   "default_branch": "main",
   "apps": {
     "github-issues": {
-      "repos": ["acme/demo"]
+      "repos": ["acme/demo"],
+      "required": true
     }
   }
 }

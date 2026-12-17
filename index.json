@@ -419,7 +419,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "57a907c09f92f073a7bd99cfeaee8bfb91dda0dfadaf0af9e4f21092380010d0",
+      "manifest_sha256": "deac078280f0be0d0204a99e8a11de0daaea87eb91be55a132887f5355945f12",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
@@ -503,7 +503,7 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "fc7cec63c8995bdc656b088a0c08e99ee35098d88ac0453851afd5688ff933ce",
+      "manifest_sha256": "1e2da71d3416e4143428d924ce79a148a811f37fceecd764323524aa626a7b22",
       "files": {
         "AGENTS.md": "20c913c07bec9c69b1f34b4364ad71297549adf4d0e54292a2bf5f2373fc528f"
       },

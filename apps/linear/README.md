@@ -4,12 +4,12 @@
 
 ## Provides
 
-- `tracker`: `tracker.extract_refs`, `tracker.validate_open`, `tracker.ensure_plan_tickets`.
+- `tracker`: `tracker.health`, `tracker.extract_refs`, `tracker.validate_open`, `tracker.ensure_plan_tickets` (capability `plan_sync`).
 
 ## Prerequisites
 
-- `LINEAR_API_KEY` set in the environment.
-- Python 3.10+ (when running from source) or the standalone binary.
+- Set `LINEAR_API_KEY` in `<repo>/.delivery-gate/.env` or the process environment.
+- Use Python 3.10+ (when running from source) or the standalone binary.
 
 ## Options
 
@@ -17,19 +17,23 @@
 | :--- | :--- | :--- | :--- |
 | `teams` | `string[]` | `["*"]` | Allowed Linear team key prefixes. |
 | `default_team` | `string` | first team | Team key used when creating new plan issues. |
+| `required` | `boolean` | `true` | Require at least one valid open Linear issue reference. |
 
 ## Configuration Example
 
 ```json
 {
-  "version": 2,
-  "trackers": [
-    {
-      "kind": "linear",
+  "version": 3,
+  "kind": "repo",
+  "repo": "acme/demo",
+  "default_branch": "main",
+  "apps": {
+    "linear": {
       "teams": ["ENG"],
-      "default_team": "ENG"
+      "default_team": "ENG",
+      "required": true
     }
-  ]
+  }
 }
 ```
 
