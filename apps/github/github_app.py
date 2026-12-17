@@ -810,6 +810,10 @@ class GitHubApp(StdioApp):
                 "error": err or "missing merge_commit_sha",
             }
         msg = (res.stderr or res.stdout).strip()
+        if _is_infra_error(msg, res.exit_code):
+            raise blocked_infra_error(
+                msg or f"squash_merge failed (exit {res.exit_code})"
+            )
         drifted = any(
             kw in msg.lower()
             for kw in ("409", "422", "match-head", "mismatch", "modified", "expected head")

@@ -382,6 +382,7 @@ class GitHubAppTests(unittest.TestCase):
             ("forge.create_pr", {"repo": "acme/demo", "head": "feat/x", "base": "main", "title": "Demo"}),
             ("forge.post_comment", {"repo": "acme/demo", "pr_number": 7, "body": "hello"}),
             ("forge.approve_pr", {"repo": "acme/demo", "pr_number": 7, "head_sha": "b" * 40}),
+            ("forge.squash_merge", {"repo": "acme/demo", "pr_number": 7, "expected_head_sha": "b" * 40}),
         ]
 
         def _missing_runner(_cmd, _inp=None):
