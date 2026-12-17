@@ -57,7 +57,7 @@ def _merge_opts(base: Mapping[str, Any], ctx: Mapping[str, Any], kind: str) -> d
 
 class HumanApprovalApp(StdioApp):
     name = "human-approval"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("reviewer",)
     run_last = True
 

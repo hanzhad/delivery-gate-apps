@@ -125,7 +125,7 @@
         "auto-review daemon registered for the target repository (local, WSL, or SSH)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "f17f7f24e3de19cc657bd604253551a7c5ee9d23df67abfd018310053fa58868",
+      "manifest_sha256": "df8aaa9ec8b62f385e76dea37f1c10b29d1ddd3e31fe9d290f65279f1b2c3139",
       "files": {
         "AGENTS.md": "b88bcda0ef56e9a822a345841e3e3730f8013e154acbcd2c703d3cd27e3e563d"
       },
@@ -166,7 +166,7 @@
       "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "af2cbfd76e8a3b79a74ff9beed10889ad5571154900fd3745a73a7c4b079d91d",
+      "manifest_sha256": "e63271c50ab2dfa087380fe747f89070bf7922945ce9653444667466fbdcfed5",
       "files": {
         "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
       },
@@ -460,7 +460,7 @@
       "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "18777ce2a8574377edb092865b564170eced7b894d93b790d57cbe88f94c9271",
+      "manifest_sha256": "ec39dd141551f742cc5f26ae4872b012a215e8143d4b924ceca24f5f78d32063",
       "files": {
         "AGENTS.md": "5b8d96eac9b94986971a63c60c0d8c2038a42dfabda03fdc9c1cbee710a677cb"
       },
@@ -634,7 +634,7 @@
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "66cffc4407e8ca1f282a12f53132812e742d0fd8581ac7af59beafa1df783ea5",
+      "manifest_sha256": "52997234939e673cc57fb7d5ee1ad10e9ca39ede87ce3530324d66f6a3ed7166",
       "files": {
         "AGENTS.md": "8653cf55bfc1039d6a7bf5d5d50a935c218169b2579837de595514a279bf73f0"
       },

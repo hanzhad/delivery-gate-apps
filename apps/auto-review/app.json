@@ -7,6 +7,10 @@
   "provides": [
     "reviewer"
   ],
+  "counts_toward_breaker": true,
+  "option_weakening": {
+    "allow_skipped_low_risk": "true"
+  },
   "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
   "tags": [
     "auto-review",
@@ -50,7 +54,12 @@
           "items": {
             "type": "string"
           },
-          "description": "Author logins trusted to post auto-review markers."
+          "description": "Author logins trusted to post auto-review markers. When omitted, only non-PR-author bot logins are trusted."
+        },
+        "allow_skipped_low_risk": {
+          "type": "boolean",
+          "default": false,
+          "description": "Treat skipped_low_risk automated review verdicts as CLEAN instead of NEEDS_OWNER."
         },
         "harness": {
           "type": "string",

@@ -45,7 +45,19 @@ class CheckRunTests(unittest.TestCase):
         self.app = check_run.CheckRunApp()
 
     def test_health_and_bypass_marker(self) -> None:
-        self.assertEqual(self.app.health({}), {"check_run": {"registered": True, "enabled": True}})
+        self.assertEqual(
+            self.app.health({}),
+            {
+                "check_run": {
+                    "registered": True,
+                    "enabled": True,
+                    "require_ci": False,
+                    "require_lint": False,
+                    "names": [],
+                    "allow_commit_status": False,
+                }
+            },
+        )
         self.assertEqual(
             self.app.format_rollup_bypass_marker({"head_sha": HEAD, "slice_count": 2}),
             {"marker": None},

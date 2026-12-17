@@ -71,7 +71,7 @@ def _eval_states(states: list[str], label: str, empty_reason: str) -> tuple[str,
 
 class CheckRunApp(StdioApp):
     name = "check-run"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("reviewer",)
     priority = 20
 
@@ -92,8 +92,30 @@ class CheckRunApp(StdioApp):
         out["priority"] = self.priority
         return out
 
-    def health(self, _params: dict[str, Any]) -> dict[str, Any]:
-        return {"check_run": {"registered": True, "enabled": True}}
+    def health(self, params: dict[str, Any]) -> dict[str, Any]:
+        ctx = params.get("context") if isinstance(params.get("context"), Mapping) else params
+        ctx_map = ctx if isinstance(ctx, Mapping) else {}
+        opts = _merge_opts(self._default_opts, ctx_map, self.name)
+        gates = ctx_map.get("gates") if isinstance(ctx_map.get("gates"), Mapping) else {}
+        raw_names_opt = opts.get("names")
+        if isinstance(raw_names_opt, str):
+            raw_names_list = [raw_names_opt]
+        elif isinstance(raw_names_opt, (list, tuple)):
+            raw_names_list = list(raw_names_opt)
+        else:
+            raw_names_list = []
+        raw_names = [*raw_names_list, opts.get("name")]
+        names = list(dict.fromkeys(str(n).strip() for n in raw_names if n and str(n).strip()))
+        return {
+            "check_run": {
+                "registered": True,
+                "enabled": True,
+                "require_ci": bool(opts.get("require_ci", False)),
+                "require_lint": bool(opts.get("require_lint", False)),
+                "names": names,
+                "allow_commit_status": bool(opts.get("allow_commit_status", gates.get("allow_commit_status", False))),
+            }
+        }
 
     def evaluate(self, params: dict[str, Any]) -> dict[str, Any]:
         pr = params.get("pr")
@@ -149,6 +171,8 @@ class CheckRunApp(StdioApp):
             return {"status": "CLEAN", "reason": "ok", "finding_commits": [], "health": h}
 
         if not require_ci and not require_lint:
+            if not checks:
+                return _verdict("WAIT", "WAIT_CI", "wait:no checks")
             failed = [str(c.get("name") or "check") for c in checks if _state(c) == "failed"]
             if failed:
                 return _verdict("FINDINGS", "FIX_CI", f"failed:{','.join(failed)}")

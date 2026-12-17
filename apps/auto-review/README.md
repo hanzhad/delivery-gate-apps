@@ -15,7 +15,8 @@
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `trusted_logins` | `string[]` | repo owner | Author logins trusted to post review markers. |
+| `trusted_logins` | `string[]` | non-PR-author bots | Author logins trusted to post review markers. |
+| `allow_skipped_low_risk` | `boolean` | `false` | Treat `skipped_low_risk` verdicts as `CLEAN` instead of `NEEDS_OWNER`. |
 | `harness` | `string` | active harness | Specific harness entry checked for `fault` state. |
 | `ssh_target` | `string` | auto | Host (`local`, `wsl`, or SSH target) running `auto-review`. |
 
@@ -23,13 +24,11 @@
 
 ```json
 {
-  "version": 2,
-  "gates": {
-    "reviewers": [
-      {
-        "kind": "auto-review"
-      }
-    ]
+  "version": 3,
+  "apps": {
+    "auto-review": {
+      "allow_skipped_low_risk": false
+    }
   }
 }
 ```

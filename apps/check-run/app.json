@@ -8,6 +8,19 @@
     "reviewer"
   ],
   "priority": 20,
+  "migration": {
+    "legacy_role": "reviewer",
+    "gate_keys": [
+      "ci",
+      "lint"
+    ],
+    "flag_disables": {
+      "docs_only": [
+        "ci",
+        "lint"
+      ]
+    }
+  },
   "option_weakening": {
     "require_ci": "false",
     "require_lint": "false",
