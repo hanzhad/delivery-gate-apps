@@ -16,7 +16,6 @@ for _p in (str(_ROOT), str(_APP_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import guard as _guard  # noqa: E402
 from shared.dg_proto import StdioApp, run_cli  # noqa: E402
 
 STATIC_BUNDLE_FILES = (
@@ -229,9 +228,18 @@ def _prune_legacy_bundle_files(target: Path) -> list[str]:
     return pruned
 
 
+def _bin_exists(bin_ref: str) -> bool:
+    if not bin_ref:
+        return False
+    p = Path(bin_ref).expanduser()
+    if "/" in bin_ref or "\\" in bin_ref:
+        return not _is_path_link(p) and p.is_file()
+    return (not _is_path_link(p) and p.is_file()) or bool(shutil.which(bin_ref))
+
+
 class AntigravityApp(StdioApp):
     name = "antigravity"
-    version = "0.1.0"
+    version = "0.3.0"
     provides = ("harness", "guard")
 
     def __init__(self) -> None:
@@ -240,7 +248,6 @@ class AntigravityApp(StdioApp):
         self.register("harness.check", self.harness_check)
         self.register("harness.uninstall", self.harness_uninstall)
         self.register("harness.sync_rules", self.harness_sync_rules)
-        self.register("guard.eval", self.guard_eval)
 
     def _target(self, params: Mapping[str, Any]) -> Path:
         raw = params.get("target_dir")
@@ -298,16 +305,22 @@ class AntigravityApp(StdioApp):
         dg_bin = _resolve_dg_bin(params, self.env, is_win)
         guard_bin = _resolve_guard_bin(params, self.env, is_win)
 
+        missing_bins: list[str] = []
+        if not _bin_exists(dg_bin):
+            missing_bins.append(dg_bin)
+        if not _bin_exists(guard_bin):
+            missing_bins.append(guard_bin)
+
         if not target.is_dir():
             return {
                 "ok": False,
                 "installed": False,
                 "target_dir": str(target),
-                "missing": [*STATIC_BUNDLE_FILES, *RENDERED_FILES],
+                "missing": [*STATIC_BUNDLE_FILES, *RENDERED_FILES, *missing_bins],
                 "drifted": [],
             }
 
-        missing: list[str] = []
+        missing: list[str] = [*missing_bins]
         drifted: list[str] = []
         for rel in STATIC_BUNDLE_FILES:
             dst = target / rel
@@ -467,62 +480,6 @@ class AntigravityApp(StdioApp):
             "pruned": removed,
             "removed": removed,
             "skipped": skipped,
-        }
-
-    def guard_eval(self, params: dict[str, Any]) -> dict[str, Any]:
-        tool_name = str(params.get("tool_name") or "")
-        raw_tokens = params.get("tokens")
-        tokens = (
-            [str(t) for t in raw_tokens]
-            if isinstance(raw_tokens, Sequence) and not isinstance(raw_tokens, (str, bytes))
-            else []
-        )
-        args = params.get("args")
-        ctx = params.get("context")
-        ctx_map = ctx if isinstance(ctx, Mapping) else {}
-        ea = dict(args) if isinstance(args, Mapping) else {"argv": tokens}
-        if tokens and "argv" not in ea and "command" not in ea and "CommandLine" not in ea:
-            ea["argv"] = tokens
-        home_dir, state_dir = _guard._resolve_dg_env()
-        if ctx_map.get("home_dir"):
-            home_dir = Path(str(ctx_map["home_dir"]))
-        if ctx_map.get("state_dir"):
-            state_dir = Path(str(ctx_map["state_dir"]))
-        raw_pr = str(ctx_map.get("project_root") or "").strip()
-        pr_path = Path(raw_pr) if raw_pr else None
-        has_cfg = bool(
-            pr_path
-            and (
-                _is_path_link(pr_path / ".delivery-gate")
-                or (pr_path / ".delivery-gate" / "config.json").exists()
-                or _is_path_link(pr_path / ".delivery-gate" / "config.json")
-            )
-        )
-        res = _guard._eval_layer_a(
-            tool_name,
-            _guard.normalize_mcp_tool_name(tool_name),
-            ea,
-            None,
-            cwd=str(ctx_map.get("cwd") or "") or None,
-            root_sid=str(ctx_map.get("root_session_id") or ctx_map.get("session_id") or ""),
-            home_dir=home_dir,
-            state_dir=state_dir,
-            has_cfg=has_cfg,
-        )
-        act = res.get("decision")
-        if act == "allow" and not res.get("overwrite"):
-            return {"decision": None}
-        if act == "force_ask":
-            act = "ask"
-        elif act == "allow" and res.get("overwrite"):
-            act = "rewrite"
-        return {
-            "decision": {
-                "action": act,
-                "reason": str(res.get("reason") or ""),
-                "rewritten_command": (res.get("overwrite") or {}).get("CommandLine"),
-                "rewritten_args": res.get("overwrite"),
-            }
         }
 
 

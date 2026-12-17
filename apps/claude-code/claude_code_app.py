@@ -24,7 +24,6 @@ _STOP_CMD_MARKER = "guard stop --stdin-json"
 _PLUGIN_REL = (
     "plugins/delivery-gate/.claude-plugin/plugin.json",
     "plugins/delivery-gate/.mcp.json",
-    "plugins/delivery-gate/hooks/hooks.json",
 )
 
 
@@ -67,10 +66,9 @@ def _quote(bin_path: str) -> str:
 
 
 def _plugin_files(dg_bin: str) -> dict[str, str]:
-    qbin = _quote(dg_bin)
     plugin_json = {
         "name": "delivery-gate",
-        "version": "0.2.2",
+        "version": "0.3.0",
         "description": "Pull request merge gate and workspace isolation harness for Claude Code.",
     }
     mcp_json = {
@@ -79,25 +77,9 @@ def _plugin_files(dg_bin: str) -> dict[str, str]:
             "delivery-gate-rw": {"command": dg_bin, "args": ["mcp", "--mode", "rw"]},
         }
     }
-    hooks_json = {
-        "hooks": {
-            "PreToolUse": [
-                {
-                    "matcher": "*",
-                    "hooks": [{"type": "command", "command": f"{qbin} {_HOOK_CMD_MARKER} --json", "timeout": 15}],
-                }
-            ],
-            "Stop": [
-                {
-                    "hooks": [{"type": "command", "command": f"{qbin} {_STOP_CMD_MARKER} --json", "timeout": 15}],
-                }
-            ],
-        }
-    }
     return {
         _PLUGIN_REL[0]: json.dumps(plugin_json, indent=2) + "\n",
         _PLUGIN_REL[1]: json.dumps(mcp_json, indent=2) + "\n",
-        _PLUGIN_REL[2]: json.dumps(hooks_json, indent=2) + "\n",
     }
 
 
@@ -194,7 +176,7 @@ def _render_md(app: str, text: str) -> str:
 
 class ClaudeCodeApp(StdioApp):
     name = "claude-code"
-    version = "0.2.2"
+    version = "0.3.0"
     provides = ("harness",)
 
     def __init__(self) -> None:
@@ -224,6 +206,13 @@ class ClaudeCodeApp(StdioApp):
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_text(content, encoding="utf-8")
             written.append(rel)
+        legacy_hooks = target / "plugins" / "delivery-gate" / "hooks" / "hooks.json"
+        if legacy_hooks.is_file() and not _is_link(legacy_hooks):
+            legacy_hooks.unlink()
+            try:
+                legacy_hooks.parent.rmdir()
+            except OSError:
+                pass
         st_path = target / "settings.json"
         if _is_link(st_path):
             raise PermissionError(f"symlink disallowed: {st_path}")
@@ -264,7 +253,7 @@ class ClaudeCodeApp(StdioApp):
         removed: list[str] = []
         if not target.exists():
             return {"ok": True, "target_dir": str(target), "removed": removed}
-        for rel in _PLUGIN_REL:
+        for rel in (*_PLUGIN_REL, "plugins/delivery-gate/hooks/hooks.json"):
             dst = target / rel
             if dst.is_file() and not _is_link(dst):
                 dst.unlink()

@@ -142,8 +142,22 @@ def _norm_entries(params: Mapping[str, Any]) -> list[dict[str, str]]:
         app = str(app_raw or "").strip()
         if not app or app in (".", "..") or not _APP_IDENT_RE.fullmatch(app):
             raise ValueError(f"invalid app identifier: {app_raw!r}")
-        out.append({"app": app, "agents_md": str(m.get("agents_md") or m.get("AGENTS.md") or m.get("content") or "")})
+        out.append({
+            "app": app,
+            "agents_md": str(m.get("agents_md") or m.get("AGENTS.md") or m.get("content") or ""),
+            "skill_md": str(m.get("skill_md") or m.get("SKILL.md") or ""),
+        })
     return out
+
+
+def _render_skill_md(app: str, text: str) -> str:
+    marker = f"<!-- delivery-gate:managed app={app} -->"
+    body = text.strip()
+    if m := _FRONTMATTER_RE.match(body):
+        fm = m.group(0).rstrip("\r\n")
+        rest = body[m.end() :].lstrip("\r\n")
+        return f"{fm}\n\n{marker}\n\n{rest}\n" if rest else f"{fm}\n\n{marker}\n"
+    return f"{marker}\n\n{body}\n"
 
 
 def _render_mdc(app: str, agents_md: str) -> str:
@@ -161,7 +175,7 @@ def _render_mdc(app: str, agents_md: str) -> str:
 
 class CursorApp(StdioApp):
     name = "cursor"
-    version = "0.2.2"
+    version = "0.3.0"
     provides = ("harness",)
 
     def __init__(self) -> None:
@@ -245,7 +259,8 @@ class CursorApp(StdioApp):
         entries = _norm_entries(params)
         base_dir = project_root / ".cursor"
         rules_dir = base_dir / "rules"
-        for d in (base_dir, rules_dir):
+        skills_dir = base_dir / "skills"
+        for d in (base_dir, rules_dir, skills_dir):
             if _is_link(d):
                 raise PermissionError(f"symlink disallowed: {d}")
 
@@ -253,22 +268,38 @@ class CursorApp(StdioApp):
         removed: list[str] = []
         skipped: list[str] = []
         active_rules: set[str] = set()
+        active_skills: set[str] = set()
 
         for ent in entries:
-            app, agents_md = ent["app"], ent["agents_md"].strip()
-            if not agents_md:
-                continue
-            rname = f"dg-{app}.mdc"
-            active_rules.add(rname)
-            rules_dir.mkdir(parents=True, exist_ok=True)
-            _no_links(rules_dir, stop_at=project_root)
-            rdst = rules_dir / rname
-            if _is_link(rdst):
-                raise PermissionError(f"symlink disallowed: {rdst}")
-            if rdst.exists() and MANAGED_MARKER_PREFIX not in rdst.read_text(encoding="utf-8"):
-                raise PermissionError(f"refusing to overwrite unmanaged rule file: {rdst}")
-            rdst.write_text(_render_mdc(app, agents_md), encoding="utf-8")
-            written.append(f".cursor/rules/{rname}")
+            app, agents_md, skill_md = ent["app"], ent["agents_md"].strip(), ent["skill_md"].strip()
+            if agents_md:
+                rname = f"dg-{app}.mdc"
+                active_rules.add(rname)
+                rules_dir.mkdir(parents=True, exist_ok=True)
+                _no_links(rules_dir, stop_at=project_root)
+                rdst = rules_dir / rname
+                if _is_link(rdst):
+                    raise PermissionError(f"symlink disallowed: {rdst}")
+                if rdst.exists() and MANAGED_MARKER_PREFIX not in rdst.read_text(encoding="utf-8"):
+                    raise PermissionError(f"refusing to overwrite unmanaged rule file: {rdst}")
+                rdst.write_text(_render_mdc(app, agents_md), encoding="utf-8")
+                written.append(f".cursor/rules/{rname}")
+            if skill_md:
+                sdir_name = f"dg-{app}"
+                active_skills.add(sdir_name)
+                skills_dir.mkdir(parents=True, exist_ok=True)
+                _no_links(skills_dir, stop_at=project_root)
+                ssub = skills_dir / sdir_name
+                if _is_link(ssub):
+                    raise PermissionError(f"symlink disallowed: {ssub}")
+                ssub.mkdir(parents=True, exist_ok=True)
+                sdst = ssub / "SKILL.md"
+                if _is_link(sdst):
+                    raise PermissionError(f"symlink disallowed: {sdst}")
+                if sdst.exists() and MANAGED_MARKER_PREFIX not in sdst.read_text(encoding="utf-8"):
+                    raise PermissionError(f"refusing to overwrite unmanaged skill file: {sdst}")
+                sdst.write_text(_render_skill_md(app, skill_md), encoding="utf-8")
+                written.append(f".cursor/skills/{sdir_name}/SKILL.md")
 
         if rules_dir.is_dir():
             for cand in sorted(rules_dir.glob("dg-*.mdc")):
@@ -281,6 +312,26 @@ class CursorApp(StdioApp):
                     removed.append(f".cursor/rules/{cand.name}")
                 elif cand.is_file():
                     skipped.append(f".cursor/rules/{cand.name}")
+
+        if skills_dir.is_dir():
+            for cand_dir in sorted(skills_dir.glob("dg-*")):
+                if cand_dir.name in active_skills:
+                    continue
+                if _is_link(cand_dir):
+                    raise PermissionError(f"symlink disallowed: {cand_dir}")
+                sf = cand_dir / "SKILL.md"
+                if _is_link(sf):
+                    raise PermissionError(f"symlink disallowed: {sf}")
+                if cand_dir.is_dir() and sf.is_file():
+                    if MANAGED_MARKER_PREFIX in sf.read_text(encoding="utf-8", errors="replace"):
+                        sf.unlink()
+                        removed.append(f".cursor/skills/{cand_dir.name}/SKILL.md")
+                        try:
+                            cand_dir.rmdir()
+                        except OSError:
+                            pass
+                    else:
+                        skipped.append(f".cursor/skills/{cand_dir.name}/SKILL.md")
 
         return {"ok": True, "project_root": str(project_root), "written": written, "pruned": removed, "removed": removed, "skipped": skipped}
 

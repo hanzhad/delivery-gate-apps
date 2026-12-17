@@ -41,7 +41,11 @@
       "edit_file",
       "write_to_file",
       "replace_file_content",
-      "multi_replace_file_content"
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit"
     ],
     "payload_mapping": {
       "session_id_keys": [

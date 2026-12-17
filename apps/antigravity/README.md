@@ -5,7 +5,7 @@
 ## Provides
 
 - `harness`: `harness.install`, `harness.check`, `harness.uninstall`, `harness.sync_rules`.
-- `guard`: standalone `guard` binary (`PreToolUse` + `Stop`) and `guard.eval`.
+- `guard`: standalone `guard` binary (`PreToolUse` + `Stop`).
 
 ## Prerequisites
 
@@ -34,4 +34,4 @@
 python3 apps/antigravity/antigravity_app.py --stdio
 ```
 
-2. Send `initialize`, `harness.install`, `harness.check`, `harness.uninstall`, `harness.sync_rules`, or `guard.eval` NDJSON frames on `stdin`.
+2. Send `initialize`, `harness.install`, `harness.check`, `harness.uninstall`, or `harness.sync_rules` NDJSON frames on `stdin`.
