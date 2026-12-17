@@ -229,6 +229,10 @@ def _resolve_options(
     return req_secs, flag("inherit_from_epic"), flag("enforce_boardless_subagents"), flag("require_pr_spec_when_boardless")
 
 
+def _is_open_ticket(ticket: Mapping[str, Any]) -> bool:
+    return str(ticket.get("state") or "open").strip().lower() != "closed"
+
+
 def _board_context(ctx_map: Mapping[str, Any]) -> tuple[bool, list[Mapping[str, Any]]]:
     roles = ctx_map.get("active_roles")
     tracker_cfg = roles.get("tracker") if isinstance(roles, Mapping) else None
@@ -286,7 +290,7 @@ class TaskSpecApp(StdioApp):
         }
 
         if board_mode:
-            open_tickets = [t for t in tickets if str(t.get("state") or "open").lower() != "closed"]
+            open_tickets = [t for t in tickets if _is_open_ticket(t)]
             if not open_tickets:
                 return findings("No open ticket with valid task specification found.")
             failures: list[str] = []
@@ -319,7 +323,7 @@ class TaskSpecApp(StdioApp):
         if board_mode:
             if tool_name not in MUTATING_FILE_TOOLS or not _extract_file_paths(tokens, args):
                 return _guard_allow()
-            open_tickets = [t for t in tickets if str(t.get("state") or "").lower() == "open"]
+            open_tickets = [t for t in tickets if _is_open_ticket(t)]
             if not open_tickets:
                 return _guard_deny("Board mode requires at least one open ticket with valid task-spec sections.")
             failures: list[str] = []

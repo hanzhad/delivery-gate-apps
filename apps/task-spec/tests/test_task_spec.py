@@ -524,6 +524,24 @@ class TestBoardMode(unittest.TestCase):
                 self.assertEqual(res.get("status"), expected, res)
                 self.assertNotEqual(res.get("status"), "FIX_FINDINGS")
 
+    def test_board_open_ticket_state_parity_unknown_omitted_and_closed(self) -> None:
+        unknown_valid = _ticket("TASK-30", VALID_EN_SPEC, state="unknown")
+        omitted_valid = {"key": "TASK-31", "title": "Task TASK-31", "body": VALID_EN_SPEC}
+        closed_valid = _ticket("TASK-32", VALID_EN_SPEC, state="closed")
+        tracker_on = {"tracker": {"enabled": True}}
+
+        for label, tkt, exp_rev, exp_guard in (
+            ("state_unknown", unknown_valid, "CLEAN", "allow"),
+            ("state_omitted", omitted_valid, "CLEAN", "allow"),
+            ("state_closed", closed_valid, "FINDINGS", "deny"),
+        ):
+            ctx = {"active_roles": tracker_on, "tickets": [tkt]}
+            with self.subTest(case=label):
+                rev = _eval_pr("", context=ctx)
+                self.assertEqual(rev.get("status"), exp_rev, rev)
+                grd = _guard_eval("slot_edit", args={"path": "src/a.py"}, context=ctx)
+                self.assertEqual((grd.get("decision") or {}).get("action"), exp_guard, grd)
+
 
 if __name__ == "__main__":
     unittest.main()
