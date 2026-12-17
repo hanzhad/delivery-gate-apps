@@ -1,4 +1,4 @@
-"""Lightweight stdlib NDJSON protocol helper for delivery-gate v2 apps (api_version: 1)."""
+"""Lightweight stdlib NDJSON protocol helper for delivery-gate v3 apps (api_version: 1)."""
 
 from __future__ import annotations
 
@@ -13,10 +13,18 @@ API_VERSION = 1
 class ProtoError(RuntimeError):
     """Structured JSON-over-stdio error."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
-        self.code = code
-        self.message = message
+        self.code = str(code)
+        self.message = str(message)
+        self.details: dict[str, Any] | None = (
+            dict(details) if isinstance(details, Mapping) else None
+        )
 
 
 def ok_response(req_id: Any, result: Any) -> dict[str, Any]:
@@ -28,12 +36,51 @@ def ok_response(req_id: Any, result: Any) -> dict[str, Any]:
     }
 
 
-def error_response(req_id: Any, code: str, message: str) -> dict[str, Any]:
+def error_response(
+    req_id: Any,
+    code: str,
+    message: str,
+    *,
+    details: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    err_obj: dict[str, Any] = {"code": str(code), "message": str(message)}
+    if isinstance(details, Mapping):
+        err_obj["details"] = dict(details)
     return {
         "api_version": API_VERSION,
         "id": req_id,
         "ok": False,
-        "error": {"code": str(code), "message": str(message)},
+        "error": err_obj,
+    }
+
+
+def blocked_infra_error(
+    message: str,
+    *,
+    code: str = "BLOCKED_INFRA",
+    details: Mapping[str, Any] | None = None,
+) -> ProtoError:
+    """Build a structured ProtoError for infrastructure failures."""
+    return ProtoError(code, message, details=details)
+
+
+def blocked_infra_verdict(
+    reason: str,
+    *,
+    details: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a structured hook verdict dict for BLOCKED_INFRA (exit_code=7)."""
+    msg = str(reason)
+    return {
+        "decision": "tighten",
+        "reason": msg,
+        "verdict": {
+            "exit_code": 7,
+            "status": "BLOCKED_INFRA",
+            "allow_admin": False,
+            "reason": msg,
+            "details": dict(details) if isinstance(details, Mapping) else {},
+        },
     }
 
 
@@ -43,6 +90,7 @@ class StdioApp:
     name: str = "app"
     version: str = "0.1.0"
     provides: tuple[str, ...] = ()
+    capabilities: tuple[str, ...] = ()
     protected_path_globs: tuple[str, ...] = ()
     run_last: bool = False
     counts_toward_breaker: bool = False
@@ -90,10 +138,15 @@ class StdioApp:
             if isinstance(err_obj, Mapping):
                 code = str(err_obj.get("code") or "HOST_ERROR")
                 msg = str(err_obj.get("message") or f"{method} failed")
+                raw_details = err_obj.get("details")
+                details = (
+                    dict(raw_details) if isinstance(raw_details, Mapping) else None
+                )
             else:
                 code = "HOST_ERROR"
                 msg = f"{method} failed"
-            raise ProtoError(code, msg)
+                details = None
+            raise ProtoError(code, msg, details=details)
         return resp.get("result")
 
     def register(
@@ -124,6 +177,8 @@ class StdioApp:
             "protected_path_globs": list(self.protected_path_globs),
             "actions": self.actions_metadata(),
         }
+        if getattr(self, "capabilities", ()):
+            out["capabilities"] = list(self.capabilities)
         if getattr(self, "run_last", False):
             out["run_last"] = True
         if getattr(self, "counts_toward_breaker", False):
@@ -171,7 +226,10 @@ class StdioApp:
             result = handler(pdict)
             return ok_response(req_id, result), False
         except ProtoError as err:
-            return error_response(req_id, err.code, err.message), False
+            return (
+                error_response(req_id, err.code, err.message, details=err.details),
+                False,
+            )
         except PermissionError as err:
             return error_response(req_id, "PERMISSION_DENIED", str(err)), False
         except FileNotFoundError as err:

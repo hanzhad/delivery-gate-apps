@@ -1,31 +1,28 @@
 # hanzhad/delivery-gate-apps
 
-Official catalog of isolated apps and public base presets for `hanzhad/delivery-gate` v2.
+Official catalog of isolated apps and public base presets for `hanzhad/delivery-gate` v3.
 
-## Governance Rules
+## Architectural Principles
 
-### App Isolation
+### Pure Adapters
+
+- Implement each app as a standalone `api_version: 1` JSON-over-stdio adapter independent of `delivery-gate` `core/`, `runtime/`, and `adapters/` modules.
+- Separate infrastructure failures (`BLOCKED_INFRA`: missing tools, missing auth, network/5xx errors) from invalid inputs or findings (`INVALID` / `FINDINGS`).
+- Read secrets only from host-injected environment variables declared in `app.json` `env_allowlist` and `env_prefixes`; never read `~/.delivery-gate/.env` or `<repo>/.delivery-gate/.env` directly.
+- Back every rule in an app `AGENTS.md` with a concrete code barrier (manifest schema, guard rule, reviewer check, hook action, or unit test).
+
+### Segregated Apps
 
 - Each app owns only its own domain.
-- Never reference other apps, foreign `workspace` or `forge` or `tracker` kinds, or external domains inside an app.
-- Keep all app code independent of `delivery-gate` `core/` and `adapters/` modules.
+- Never import, invoke, or reference sibling apps, foreign `workspace` / `forge` / `tracker` kinds, or external domains inside an app (`app.json`, source, docs, or tests).
+- Never add `extends`, `dependencies`, or `requires_apps` in `app.json`.
+- Ensure every app installs, starts over `--stdio`, and passes its own tests when copied alone without any sibling apps.
 
-### Preset-Only Composition
+### Composition Only via Presets & Config
 
-- Combine workspace, forge, tracker, reviewer, and hook apps exclusively through `presets[]` and `.delivery-gate/config.json`.
+- Combine `workspace`, `forge`, `tracker`, `reviewer`, `hooks`, and `guard` apps exclusively through `presets[]` (depth `<= 3`) and `.delivery-gate/config.json`.
 - Keep every preset declarative without executable commands, URLs, or local paths.
-
-### Preset Inheritance
-
-- Presets may inherit other presets through `presets[]` up to depth `3`.
-- Keep reusable public base blocks in `delivery-gate-apps`.
-- Keep personal preset compositions in `delivery-gate-personal-presets`.
-
-### App-Inheritance Ban
-
-- App-to-app inheritance (`extends`, `dependencies`, and `requires_apps` in `app.json`) is forbidden.
-- Each app must install and run standalone under `$DELIVERY_GATE_HOME/apps/<name>/` and `apps.lock.json`.
-- `scripts/build_index.py` rejects any `app.json` containing `extends`, `dependencies`, or `requires_apps`.
+- Keep the public default preset minimal (`github` + `check-run` + `pr-policy`).
 
 ## Catalog Maintenance
 
