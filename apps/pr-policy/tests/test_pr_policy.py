@@ -155,6 +155,101 @@ class PrPolicyAppTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             app.evaluate({"pr": {"base_ref": "main"}, "context": {"options": {"merge_policy": "invalid"}}})
 
+    def test_health_returns_active_policy_summary(self) -> None:
+        default_resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "pr-policy"}},
+            {"api_version": 1, "id": 2, "method": "reviewer.health", "params": {}},
+            {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in default_resps), default_resps)
+        default_summary = default_resps[1]["result"]["pr_policy"]
+        self.assertTrue(default_summary["registered"])
+        self.assertTrue(default_summary["enabled"])
+        self.assertEqual(default_summary["merge_policy"], "auto")
+        self.assertEqual(default_summary["max_review_rejections"], 3)
+        default_count_key = (
+            "protected_path_globs_count"
+            if "protected_path_globs_count" in default_summary
+            else "protected_path_globs"
+        )
+        self.assertIsInstance(default_summary[default_count_key], int)
+        self.assertEqual(default_summary[default_count_key], 0)
+
+        cfg_resps = self._run_frames([
+            {
+                "api_version": 1,
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "app": "pr-policy",
+                    "config": {
+                        "options": {
+                            "merge_policy": "staging_only",
+                            "max_review_rejections": 5,
+                            "protected_path_globs": ["infra/**", "deploy/**"],
+                        }
+                    },
+                },
+            },
+            {"api_version": 1, "id": 2, "method": "reviewer.health", "params": {}},
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "reviewer.health",
+                "params": {
+                    "options": {
+                        "merge_policy": "manual",
+                        "max_review_rejections": None,
+                        "protected_path_globs": ["secrets/**"],
+                    }
+                },
+            },
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in cfg_resps), cfg_resps)
+        init_summary = cfg_resps[1]["result"]["pr_policy"]
+        self.assertEqual(init_summary["merge_policy"], "staging_only")
+        self.assertEqual(init_summary["max_review_rejections"], 5)
+        init_count_key = (
+            "protected_path_globs_count"
+            if "protected_path_globs_count" in init_summary
+            else "protected_path_globs"
+        )
+        self.assertIsInstance(init_summary[init_count_key], int)
+        self.assertEqual(init_summary[init_count_key], 2)
+
+        override_summary = cfg_resps[2]["result"]["pr_policy"]
+        self.assertEqual(override_summary["merge_policy"], "manual")
+        self.assertIsNone(override_summary["max_review_rejections"])
+        ovr_count_key = (
+            "protected_path_globs_count"
+            if "protected_path_globs_count" in override_summary
+            else "protected_path_globs"
+        )
+        self.assertIsInstance(override_summary[ovr_count_key], int)
+        self.assertEqual(override_summary[ovr_count_key], 1)
+
+    def test_manifest_migration_and_version(self) -> None:
+        manifest_path = _APP_DIR / "app.json"
+        raw = manifest_path.read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        manifest = json.loads(raw.decode("utf-8"))
+        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertEqual(
+            manifest.get("migration"),
+            {
+                "legacy_role": "reviewer",
+                "gate_keys": ["merge_policy"],
+                "gate_key_aliases": {"max_auto_review_rejections": "max_review_rejections"},
+            },
+        )
+        self.assertEqual(PrPolicyApp.version, "0.3.0")
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "pr-policy"}},
+            {"api_version": 1, "id": 2, "method": "shutdown", "params": {}},
+        ])
+        self.assertEqual(resps[0]["result"]["version"], "0.3.0")
+
 
 if __name__ == "__main__":
     unittest.main()

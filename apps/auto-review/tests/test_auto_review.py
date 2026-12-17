@@ -81,7 +81,7 @@ class AutoReviewAppTests(unittest.TestCase):
                         "head_sha": head_sha,
                         "docs_only": False,
                         "is_rollup": False,
-                        "options": {"ssh_target": "wsl"},
+                        "options": {"ssh_target": "wsl", "trusted_logins": ["acme"]},
                         "gates": {"allow_commit_status": False, "reviewers": []},
                     },
                 },
@@ -261,6 +261,123 @@ class AutoReviewAppTests(unittest.TestCase):
             finally:
                 os.chdir(orig_cwd)
         self.assertEqual(cmd, ["wsl.exe", "--", "bash", "-lc", "auto-review list --json"])
+
+    def _ready_app(self) -> AutoReviewApp:
+        def fake_runner(cmd):
+            if "list" in " ".join(cmd):
+                return ExecResult(
+                    0,
+                    json.dumps({"projects": {"acme/demo": {"enabled": True, "paused": False}}}),
+                    "",
+                )
+            return ExecResult(0, json.dumps({"tokens": [], "harnesses": {}}), "")
+
+        return AutoReviewApp(runner=fake_runner)
+
+    def _eval_marker(
+        self,
+        *,
+        verdict: str,
+        marker_author: str,
+        pr_author: str = "alice",
+        is_bot: bool = False,
+        options: dict | None = None,
+        init_options: dict | None = None,
+        extra_context: dict | None = None,
+    ) -> dict:
+        app = self._ready_app()
+        if init_options is not None:
+            app.handle_frame({
+                "api_version": 1,
+                "id": 1,
+                "method": "initialize",
+                "params": {"app": "auto-review", "config": {"repo": "acme/demo", "options": init_options}},
+            })
+        head_sha = "c" * 40
+        ctx: dict = {
+            "repo": "acme/demo",
+            "head_sha": head_sha,
+            "options": {"ssh_target": "local", **(options or {})},
+        }
+        if extra_context:
+            ctx.update(extra_context)
+        return app.evaluate({
+            "pr": {
+                "repo": "acme/demo",
+                "number": 9,
+                "author": pr_author,
+                "head_sha": head_sha,
+                "reviews": [
+                    {
+                        "author": marker_author,
+                        "is_bot": is_bot,
+                        "state": "COMMENTED",
+                        "commit_oid": head_sha,
+                        "submitted_at": "2026-12-15T10:00:00Z",
+                        "body": f'<!-- auto-review: {{"sha":"{head_sha}","verdict":"{verdict}"}} -->',
+                    }
+                ],
+                "comments": [],
+            },
+            "context": ctx,
+        })
+
+    def test_allow_skipped_low_risk_replaces_docs_only(self) -> None:
+        cases = [
+            ("default_ignores_docs_only", None, None, {"docs_only": True}, "NEEDS_OWNER"),
+            ("explicit_false", {"allow_skipped_low_risk": False}, None, {"docs_only": True}, "NEEDS_OWNER"),
+            ("context_true", {"allow_skipped_low_risk": True}, None, None, "CLEAN"),
+            ("init_true", None, {"allow_skipped_low_risk": True}, None, "CLEAN"),
+        ]
+        for label, ctx_opts, init_opts, extra_ctx, expected in cases:
+            with self.subTest(case=label):
+                merged_ctx_opts = {"trusted_logins": ["review-bot"], **(ctx_opts or {})}
+                res = self._eval_marker(
+                    verdict="skipped_low_risk",
+                    marker_author="review-bot",
+                    options=merged_ctx_opts,
+                    init_options=init_opts,
+                    extra_context=extra_ctx,
+                )
+                self.assertEqual(res["status"], expected, res)
+
+    def test_trusted_logins_and_non_author_bot_requirement(self) -> None:
+        cases = [
+            ("omitted_rejects_repo_owner", "acme", "alice", False, None, "WAIT"),
+            ("omitted_rejects_pr_author", "alice", "alice", False, None, "WAIT"),
+            ("omitted_accepts_non_author_bot", "auto-review[bot]", "alice", True, None, "CLEAN"),
+            ("explicit_accepts_listed_login", "ci-reviewer", "alice", False, ["ci-reviewer"], "CLEAN"),
+            ("explicit_rejects_unlisted_owner", "acme", "alice", False, ["ci-reviewer"], "WAIT"),
+            ("explicit_rejects_unlisted_bot", "auto-review[bot]", "alice", True, ["ci-reviewer"], "WAIT"),
+        ]
+        for label, marker_author, pr_author, is_bot, trusted_logins, expected in cases:
+            with self.subTest(case=label):
+                opts = {"trusted_logins": trusted_logins} if trusted_logins is not None else None
+                res = self._eval_marker(
+                    verdict="clean",
+                    marker_author=marker_author,
+                    pr_author=pr_author,
+                    is_bot=is_bot,
+                    options=opts,
+                )
+                self.assertEqual(res["status"], expected, res)
+
+    def test_manifest_counts_toward_breaker_and_version(self) -> None:
+        manifest_path = _APP_DIR / "app.json"
+        raw = manifest_path.read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        manifest = json.loads(raw.decode("utf-8"))
+        self.assertEqual(manifest["version"], "0.3.0")
+        self.assertTrue(manifest.get("counts_toward_breaker"))
+        self.assertEqual(
+            manifest.get("option_weakening", {}).get("allow_skipped_low_risk"),
+            "true",
+        )
+        prop = manifest["agent"]["options_schema"]["properties"]["allow_skipped_low_risk"]
+        self.assertEqual(prop["type"], "boolean")
+        self.assertIs(prop["default"], False)
+        self.assertEqual(AutoReviewApp.version, "0.3.0")
+        self.assertTrue(AutoReviewApp.counts_toward_breaker)
 
 
 if __name__ == "__main__":
