@@ -4,6 +4,7 @@ package adoguard
 import (
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
@@ -26,11 +27,14 @@ var (
 	cliSessionBound      = setOf("acquire", "resume", "status", "park", "release", "exec", "read", "write", "edit", "put", "grep", "glob", "diff")
 	mutatingCmds         = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp")
 	mutatingGit          = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")
+	shellBins            = setOf("sh", "bash", "dash", "zsh")
 	shellOps             = setOf("&&", "||", ";", "|", "&")
+	execValFlags         = setOf("--session", "--holder", "--cwd", "--timeout", "--slot", "--project")
 	cmdArgKeys           = []string{"CommandLine", "commandLine", "command", "cmd", "argv"}
 	pathArgKeys          = []string{"TargetFile", "target_file", "AbsolutePath", "Path", "path", "file_path", "DirectoryPath", "SearchPath", "target_path", "destination", "dest", "source", "src"}
 	redirPrefixRe        = regexp.MustCompile(`^(?:[12]?(?:>>|>\|)|&>>?|[12]?>)\S`)
 	fdDupRe              = regexp.MustCompile(`^[12]?>&\d+$`)
+	pyBinRe              = regexp.MustCompile(`(?i)^python(?:3(?:\.\d+)?)?$`)
 )
 
 func setOf(items ...string) map[string]bool {
@@ -41,16 +45,11 @@ func setOf(items ...string) map[string]bool {
 	return m
 }
 
-func strVal(v any) string {
-	s, _ := v.(string)
-	return s
+func strVal(v any) string { s, _ := v.(string); return s }
+func boolVal(v any) bool  { b, _ := v.(bool); return b }
+func baseLower(t string) string {
+	return strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(t, "\\", "/"))), ".exe")
 }
-
-func boolVal(v any) bool {
-	b, _ := v.(bool)
-	return b
-}
-
 func firstNonEmpty(ss ...string) string {
 	for _, s := range ss {
 		if strings.TrimSpace(s) != "" {
@@ -59,23 +58,8 @@ func firstNonEmpty(ss ...string) string {
 	}
 	return ""
 }
-
-func containsStr(ss []string, x string) bool {
-	for _, s := range ss {
-		if s == x {
-			return true
-		}
-	}
-	return false
-}
-
 func hasFlag(ss []string, f string) bool {
-	for _, s := range ss {
-		if s == f || strings.HasPrefix(s, f+"=") {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(ss, func(s string) bool { return s == f || strings.HasPrefix(s, f+"=") })
 }
 
 func normToolName(raw string) string {
@@ -110,11 +94,7 @@ func hasLeaseTokenKey(v any) bool {
 			}
 		}
 	case []any:
-		for _, item := range x {
-			if hasLeaseTokenKey(item) {
-				return true
-			}
-		}
+		return slices.ContainsFunc(x, hasLeaseTokenKey)
 	}
 	return false
 }
@@ -124,6 +104,12 @@ func splitCmdLine(s string) []string {
 	var cur strings.Builder
 	var quote rune
 	esc := false
+	flush := func() {
+		if cur.Len() > 0 {
+			out = append(out, cur.String())
+			cur.Reset()
+		}
+	}
 	for _, r := range s {
 		if esc {
 			cur.WriteRune(r)
@@ -147,17 +133,21 @@ func splitCmdLine(s string) []string {
 			continue
 		}
 		if r == ' ' || r == '\t' || r == '\n' || r == '\r' {
-			if cur.Len() > 0 {
-				out = append(out, cur.String())
-				cur.Reset()
+			flush()
+			continue
+		}
+		if r == ';' || r == '|' || r == '&' {
+			flush()
+			if (r == '&' || r == '|') && len(out) > 0 && out[len(out)-1] == string(r) {
+				out[len(out)-1] = string(r) + string(r)
+			} else {
+				out = append(out, string(r))
 			}
 			continue
 		}
 		cur.WriteRune(r)
 	}
-	if cur.Len() > 0 {
-		out = append(out, cur.String())
-	}
+	flush()
 	return out
 }
 
@@ -175,14 +165,17 @@ func JoinShell(toks []string) string {
 }
 
 func extractTokens(params map[string]any) []string {
-	if raw, ok := params["tokens"].([]any); ok && len(raw) > 0 {
+	asStrings := func(raw []any) []string {
 		out := make([]string, 0, len(raw))
 		for _, item := range raw {
 			if s, ok := item.(string); ok {
 				out = append(out, s)
 			}
 		}
-		if len(out) > 0 {
+		return out
+	}
+	if raw, ok := params["tokens"].([]any); ok && len(raw) > 0 {
+		if out := asStrings(raw); len(out) > 0 {
 			return out
 		}
 	}
@@ -194,13 +187,7 @@ func extractTokens(params map[string]any) []string {
 					return splitCmdLine(v)
 				}
 			case []any:
-				out := make([]string, 0, len(v))
-				for _, item := range v {
-					if s, ok := item.(string); ok {
-						out = append(out, s)
-					}
-				}
-				if len(out) > 0 {
+				if out := asStrings(v); len(out) > 0 {
 					return out
 				}
 			}
@@ -240,10 +227,8 @@ func extractStrings(tokens []string, args any, pathsOnly bool) []string {
 }
 
 func isProtectedPath(lo string) bool {
-	for _, tok := range protectedPathTokens {
-		if strings.Contains(lo, tok) {
-			return true
-		}
+	if slices.ContainsFunc(protectedPathTokens, func(tok string) bool { return strings.Contains(lo, tok) }) {
+		return true
 	}
 	base := lo[strings.LastIndex(lo, "/")+1:]
 	return lo == "orchestrator.sock" || strings.HasSuffix(lo, "/orchestrator.sock") ||
@@ -253,52 +238,129 @@ func isProtectedPath(lo string) bool {
 		(strings.HasPrefix(base, "container_signing.") && (strings.HasSuffix(base, ".key") || strings.HasSuffix(base, ".pem")))
 }
 
-func isMutatingTokens(toks []string) bool {
-	var seg []string
-	checkSeg := func(s []string) bool {
-		if len(s) == 0 {
-			return false
+func splitShellSegs(toks []string) ([][]string, []string) {
+	var segs [][]string
+	var ops, cur []string
+	for _, t := range toks {
+		if shellOps[t] {
+			segs, ops, cur = append(segs, cur), append(ops, t), nil
+		} else {
+			cur = append(cur, t)
 		}
-		for _, t := range s {
-			if t == ">" || t == ">>" || t == ">|" || t == "&>" || (!fdDupRe.MatchString(t) && redirPrefixRe.MatchString(t)) {
-				return true
-			}
+	}
+	return append(segs, cur), ops
+}
+
+func unwrapSeg(toks []string) ([]string, [][]string) {
+	cur := append([]string{}, toks...)
+	for range 8 {
+		if len(cur) == 0 {
+			return nil, nil
 		}
-		cmd := strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(s[0], "\\", "/"))), ".exe")
-		if mutatingCmds[cmd] {
-			return true
-		}
-		if cmd == "git" {
-			for i := 1; i < len(s); i++ {
-				if s[i] == "-C" || s[i] == "-c" {
+		exe := baseLower(cur[0])
+		if exe == "env" {
+			i := 1
+			for i < len(cur) && (strings.HasPrefix(cur[i], "-") || (strings.Contains(cur[i], "=") && !strings.HasPrefix(cur[i], "="))) {
+				if cur[i] == "-u" || cur[i] == "--unset" || cur[i] == "-C" || cur[i] == "--chdir" {
+					i += 2
+				} else if (cur[i] == "-S" || cur[i] == "--split-string") && i+1 < len(cur) {
+					cur, i = append(splitCmdLine(cur[i+1]), cur[i+2:]...), -1
+					break
+				} else {
 					i++
-					continue
 				}
-				if strings.HasPrefix(s[i], "-") {
-					continue
+			}
+			if i >= 0 {
+				cur = cur[min(i, len(cur)):]
+			}
+			continue
+		}
+		if shellBins[exe] {
+			i := 1
+			for i < len(cur) && cur[i] != "--" {
+				if cur[i] == "-o" || cur[i] == "+o" {
+					i += 2
+				} else if strings.HasPrefix(cur[i], "-") && !strings.HasPrefix(cur[i], "--") && strings.Contains(cur[i][1:], "c") && i+1 < len(cur) {
+					inner, _ := splitShellSegs(splitCmdLine(cur[i+1]))
+					return nil, inner
+				} else if len(cur[i]) > 1 && (cur[i][0] == '-' || cur[i][0] == '+') {
+					i++
+				} else {
+					break
 				}
+			}
+			if i < len(cur) && cur[i] == "--" {
+				i++
+			}
+			cur = cur[min(i, len(cur)):]
+			continue
+		}
+		break
+	}
+	return cur, nil
+}
+
+func isSegMutating(toks []string) bool {
+	s, inner := unwrapSeg(toks)
+	if inner != nil {
+		return slices.ContainsFunc(inner, isSegMutating)
+	}
+	if len(s) == 0 {
+		return false
+	}
+	if slices.ContainsFunc(s, func(t string) bool {
+		return t == ">" || t == ">>" || t == ">|" || t == "&>" || (!fdDupRe.MatchString(t) && redirPrefixRe.MatchString(t))
+	}) {
+		return true
+	}
+	cmd := baseLower(s[0])
+	if mutatingCmds[cmd] {
+		return true
+	}
+	if (cmd == "sed" || cmd == "perl" || cmd == "awk") && slices.ContainsFunc(s[1:], func(a string) bool { return strings.HasPrefix(a, "-i") }) {
+		return true
+	}
+	if cmd == "git" {
+		for i := 1; i < len(s); i++ {
+			if s[i] == "-C" || s[i] == "-c" {
+				i++
+			} else if !strings.HasPrefix(s[i], "-") {
 				return mutatingGit[strings.ToLower(s[i])]
 			}
 		}
-		return false
 	}
-	for _, t := range toks {
-		if shellOps[t] {
-			if checkSeg(seg) {
-				return true
-			}
-			seg = nil
-		} else {
-			seg = append(seg, t)
-		}
+	if pyBinRe.MatchString(cmd) && slices.Contains(s[1:], "-c") {
+		joined := strings.Join(s, " ")
+		return slices.ContainsFunc([]string{"write", "open(", "unlink", "rmdir", "mkdir", "replace(", "rename(", "rmtree", "chmod"}, func(k string) bool { return strings.Contains(joined, k) })
 	}
-	return checkSeg(seg)
+	return (cmd == "node" || cmd == "ruby" || cmd == "perl") && (slices.Contains(s[1:], "-e") || slices.Contains(s[1:], "-p"))
 }
 
-func isCLIBin(tok string) bool {
-	base := strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(tok, "\\", "/"))), ".exe")
-	return base == defaultEngine || base == "ado"
+func isMutatingTokens(toks []string) bool {
+	segs, _ := splitShellSegs(toks)
+	return slices.ContainsFunc(segs, isSegMutating)
 }
+
+func execInnerTokens(rest []string, sepIdx int) []string {
+	if sepIdx < len(rest) {
+		return rest[sepIdx+1:]
+	}
+	skippedSlot := false
+	for i := 0; i < len(rest); i++ {
+		if execValFlags[rest[i]] {
+			i++
+		} else if !strings.HasPrefix(rest[i], "-") {
+			if !skippedSlot {
+				skippedSlot = true
+			} else {
+				return rest[i:]
+			}
+		}
+	}
+	return nil
+}
+
+func isCLIBin(tok string) bool { b := baseLower(tok); return b == defaultEngine || b == "ado" }
 
 // Eval evaluates guard.eval parameters against MCP and v2 CLI (/swarm) policies.
 func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
@@ -320,15 +382,8 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 		if td != "" && (lo == td || strings.HasPrefix(lo, td+"/") || strings.Contains(lo, td)) {
 			return sdk.GuardDenyResult("protected lease token")
 		}
-		if isProtectedPath(lo) {
+		if isProtectedPath(lo) || (!isRO && slices.ContainsFunc(protectedExtraTokens, func(tok string) bool { return strings.Contains(lo, tok) })) {
 			return sdk.GuardDenyResult("protected engine state")
-		}
-		if !isRO {
-			for _, tok := range protectedExtraTokens {
-				if strings.Contains(lo, tok) {
-					return sdk.GuardDenyResult("protected engine state")
-				}
-			}
 		}
 	}
 
@@ -368,52 +423,71 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 		}
 	}
 
-	di := -1
-	for i, tok := range tokens {
-		if isCLIBin(tok) {
-			di = i
-			break
+	segs, ops := splitShellSegs(tokens)
+	rebuilt := make([][]string, len(segs))
+	anyRewrite := false
+	var firstAsk *sdk.GuardDecision
+	for idx, seg := range segs {
+		rebuilt[idx] = seg
+		res, rwSeg := evalCLISegment(seg, ctx, isCoord)
+		if res.Decision == nil {
+			continue
+		}
+		switch res.Decision.Action {
+		case sdk.GuardDeny:
+			return res
+		case sdk.GuardAsk:
+			if firstAsk == nil {
+				firstAsk = res.Decision
+			}
+		case sdk.GuardRewrite:
+			anyRewrite, rebuilt[idx] = true, rwSeg
 		}
 	}
+	if firstAsk != nil {
+		return sdk.GuardResult{Decision: firstAsk}
+	}
+	if anyRewrite {
+		var parts []string
+		for i, seg := range rebuilt {
+			parts = append(parts, JoinShell(seg))
+			if i < len(ops) {
+				parts = append(parts, ops[i])
+			}
+		}
+		return sdk.GuardRewriteResult("inject --session", strings.Join(parts, " "), nil)
+	}
+	return sdk.GuardNoMatchResult()
+}
+
+func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.GuardResult, []string) {
+	di := slices.IndexFunc(tokens, isCLIBin)
 	if di >= 0 && di+1 < len(tokens) && isCLIBin(tokens[di+1]) {
 		di++
 	}
 	if di < 0 || di+1 >= len(tokens) {
-		return sdk.GuardNoMatchResult()
+		return sdk.GuardNoMatchResult(), tokens
 	}
 	subIdx := di + 1
 	if tokens[subIdx] == "operator" && subIdx+1 < len(tokens) {
 		subIdx++
 	}
-	sub := strings.ToLower(tokens[subIdx])
-	rest := tokens[subIdx+1:]
-
+	sub, rest := strings.ToLower(tokens[subIdx]), tokens[subIdx+1:]
 	if cliOperatorBlocked[sub] {
-		return sdk.GuardDenyResult("operator subcommand blocked: " + sub)
+		return sdk.GuardDenyResult("operator subcommand blocked: " + sub), tokens
 	}
-	sepIdx := len(rest)
-	for i, tk := range rest {
-		if tk == "--" {
-			sepIdx = i
-			break
-		}
+	sepIdx := slices.Index(rest, "--")
+	if sepIdx < 0 {
+		sepIdx = len(rest)
 	}
-	if isCoord {
-		if sub == "write" || sub == "edit" || sub == "put" {
-			return sdk.GuardDenyResult("coordinator barrier")
-		}
-		if sub == "exec" && sepIdx < len(rest) && isMutatingTokens(rest[sepIdx+1:]) {
-			return sdk.GuardDenyResult("coordinator barrier")
-		}
+	if isCoord && (sub == "write" || sub == "edit" || sub == "put" || (sub == "exec" && isMutatingTokens(execInnerTokens(rest, sepIdx)))) {
+		return sdk.GuardDenyResult("coordinator barrier"), tokens
 	}
-
 	if cliSessionBound[sub] {
-		ctxSID := strings.TrimSpace(strVal(ctx["session_id"]))
-		rootSID := strings.TrimSpace(strVal(ctx["root_session_id"]))
-		workerSID := firstNonEmpty(ctxSID, rootSID)
-		holderSID := firstNonEmpty(rootSID, ctxSID)
+		ctxSID, rootSID := strings.TrimSpace(strVal(ctx["session_id"])), strings.TrimSpace(strVal(ctx["root_session_id"]))
+		workerSID, holderSID := firstNonEmpty(ctxSID, rootSID), firstNonEmpty(rootSID, ctxSID)
 		if workerSID == "" {
-			return sdk.GuardDenyResult("missing session_id for " + sub)
+			return sdk.GuardDenyResult("missing session_id for " + sub), tokens
 		}
 		var sessVals, holdVals []string
 		var holdStart, holdEnd int
@@ -424,8 +498,7 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 			case tk == "--session":
 				val := ""
 				if j+1 < sepIdx {
-					val = rest[j+1]
-					j++
+					val, j = rest[j+1], j+1
 				}
 				sessVals = append(sessVals, strings.TrimSpace(val))
 			case strings.HasPrefix(tk, "--session="):
@@ -434,11 +507,9 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 				holdStart = j
 				val := ""
 				if j+1 < sepIdx {
-					val = rest[j+1]
-					j++
+					val, j = rest[j+1], j+1
 				}
-				holdEnd = j + 1
-				hasHoldSpan = true
+				holdEnd, hasHoldSpan = j+1, true
 				holdVals = append(holdVals, strings.TrimSpace(val))
 			case strings.HasPrefix(tk, "--holder="):
 				holdStart, holdEnd, hasHoldSpan = j, j+1, true
@@ -446,26 +517,25 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 			}
 		}
 		if len(sessVals) > 1 {
-			return sdk.GuardDenyResult("duplicate --session in " + sub)
+			return sdk.GuardDenyResult("duplicate --session in " + sub), tokens
 		}
 		if len(sessVals) == 1 && sessVals[0] != workerSID && sessVals[0] != holderSID {
-			return sdk.GuardDenyResult("spoofed --session")
+			return sdk.GuardDenyResult("spoofed --session"), tokens
 		}
 		rewriteHolder := false
 		if sub == "acquire" {
 			if len(holdVals) > 1 {
-				return sdk.GuardDenyResult("duplicate --holder in acquire")
+				return sdk.GuardDenyResult("duplicate --holder in acquire"), tokens
 			}
 			if len(holdVals) == 1 && holdVals[0] != holderSID {
 				if holdVals[0] == "" || (ctxSID != "" && holdVals[0] == ctxSID) || genericHolders[strings.ToLower(holdVals[0])] {
 					rewriteHolder = true
 				} else {
-					return sdk.GuardDenyResult("foreign --holder in acquire")
+					return sdk.GuardDenyResult("foreign --holder in acquire"), tokens
 				}
 			}
 		}
 		if len(sessVals) == 0 || rewriteHolder {
-			prefix := append([]string{}, tokens[:subIdx+1]...)
 			flagPart := append([]string{}, rest[:sepIdx]...)
 			if rewriteHolder && hasHoldSpan {
 				flagPart = append(append([]string{}, rest[:holdStart]...), append([]string{"--holder", holderSID}, rest[holdEnd:sepIdx]...)...)
@@ -473,22 +543,21 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 			if len(sessVals) == 0 {
 				flagPart = append(flagPart, "--session", workerSID)
 			}
-			rewritten := append(prefix, flagPart...)
+			rewritten := append(append([]string{}, tokens[:subIdx+1]...), flagPart...)
 			if sepIdx < len(rest) {
 				rewritten = append(rewritten, rest[sepIdx:]...)
 			}
-			return sdk.GuardRewriteResult("inject --session", JoinShell(rewritten), nil)
+			return sdk.GuardRewriteResult("inject --session", JoinShell(rewritten), nil), rewritten
 		}
 	}
-
-	if sub == "release" && containsStr(rest[:sepIdx], "--discard") {
-		return sdk.GuardAskResult("release --discard")
+	if sub == "release" && slices.Contains(rest[:sepIdx], "--discard") {
+		return sdk.GuardAskResult("release --discard"), tokens
 	}
 	if sub == "park" && !hasFlag(rest[:sepIdx], "--reason") {
-		return sdk.GuardAskResult("park without --reason")
+		return sdk.GuardAskResult("park without --reason"), tokens
 	}
 	if sub == "exec" && hasFlag(rest[:sepIdx], "--lease-token") {
-		return sdk.GuardDenyResult("secret (lease_token)")
+		return sdk.GuardDenyResult("secret (lease_token)"), tokens
 	}
-	return sdk.GuardNoMatchResult()
+	return sdk.GuardNoMatchResult(), tokens
 }

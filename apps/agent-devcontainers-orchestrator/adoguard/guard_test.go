@@ -245,3 +245,56 @@ func TestManifestAndManagedDocsSwarmCLIContract(t *testing.T) {
 		}
 	}
 }
+
+func TestGuardChainedShellCommandDoesNotBypassCLI(t *testing.T) {
+	coordCtx := map[string]any{"is_coordinator": true, "session_id": "coord-1", "root_session_id": "coord-1"}
+	res := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado status --session coord-1 && ado write slot-1 --path a.go"},
+		"context":   coordCtx,
+	}, "")
+	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for chained coordinator write, got %#v", res.Decision)
+	}
+
+	workerCtx := map[string]any{"is_coordinator": false, "session_id": "worker-1", "root_session_id": "coord-1"}
+	res2 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado status --session worker-1 && ado auth-unlock --key forge"},
+		"context":   workerCtx,
+	}, "")
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for chained operator auth-unlock, got %#v", res2.Decision)
+	}
+}
+
+func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
+	coordCtx := map[string]any{"is_coordinator": true, "session_id": "coord-1", "root_session_id": "coord-1"}
+
+	res := Eval(map[string]any{
+		"tool_name": "exec",
+		"args":      map[string]any{"slot_id": "slot-1", "command": []any{"sh", "-c", "git commit -m x"}},
+		"context":   coordCtx,
+	}, "")
+	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for MCP sh -c git commit, got %#v", res.Decision)
+	}
+
+	res2 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": `ado exec slot-1 -- sh -c "git commit -m x"`},
+		"context":   coordCtx,
+	}, "")
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for CLI sh -c git commit, got %#v", res2.Decision)
+	}
+
+	res3 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado exec slot-1 rm a.go"},
+		"context":   coordCtx,
+	}, "")
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for CLI exec without -- separator, got %#v", res3.Decision)
+	}
+}
