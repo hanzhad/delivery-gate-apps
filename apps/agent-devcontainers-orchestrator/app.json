@@ -110,8 +110,10 @@
       "put"
     ],
     "trigger_commands": [
-      "devcontainer-orchestrator"
-    ]
+      "devcontainer-orchestrator",
+      "ado"
+    ],
+    "needs_tickets": false
   },
   "artifacts": {
     "windows-amd64": {

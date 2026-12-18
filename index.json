@@ -34,10 +34,10 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "8a4fe8790e839c2c0946b252e519352e8db05f7509fea9f7e206e4b4eb490d40",
+      "manifest_sha256": "e1309ff99fa32beffc0838c49a7739e02084d0e38730a62d104bac9b23f1252a",
       "files": {
-        "AGENTS.md": "8d7dbfa5d07b3a575e9aec7147148b7e52e87e84e896938e526438b5e49e8135",
-        "SKILL.md": "2a4353180c8b1e29f61ee1a61da412d7598d2876cef191f2bf98ef1ea04610ed"
+        "AGENTS.md": "6b92f7892e1f8e1a0c50c9aa6ca808cac1722d569d67a5182fbb2a8c83be7fb4",
+        "SKILL.md": "e8f6fd1a2a2ede8e25faafca91b3175e5ea89b377f72778e0e791e4883c32e7f"
       },
       "artifacts": {
         "windows-amd64": {
