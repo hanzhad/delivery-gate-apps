@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "antigravity",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "api_version": 1,
   "kind": "harness",
   "provides": [
@@ -85,18 +85,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/antigravity-0.5.0-windows-amd64.zip",
-      "sha256": "85260c71eca64d8b4ce44d3b68a2a60a6e612e15310ab8bd7219e380486856e5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.1/antigravity-0.5.1-windows-amd64.zip",
+      "sha256": "32d8d6797e284d32df3c9467238005126cdadf8870faae32f658e26a2b5c5a7c",
       "entrypoint": "antigravity.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/antigravity-0.5.0-linux-amd64.tar.gz",
-      "sha256": "94dcc04f8936edf652ec4008179a18d92aa1879aaddadf81bf3030f788a62398",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.1/antigravity-0.5.1-linux-amd64.tar.gz",
+      "sha256": "dbc6b83991200271b5bb16e74d3c0b9c8171570eb60e0bd4d1e0856847453816",
       "entrypoint": "antigravity"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/antigravity-0.5.0-darwin-arm64.tar.gz",
-      "sha256": "adfeedbb850ee7fba5f1f36e6c685cf066ffd0b384de477bee18188011353988",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.1/antigravity-0.5.1-darwin-arm64.tar.gz",
+      "sha256": "72ce8567de5ab74bf4ccbc3ad264b1f2720873f4363fd78e91f83151eb261a10",
       "entrypoint": "antigravity"
     }
   },
