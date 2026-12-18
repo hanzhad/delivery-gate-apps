@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
@@ -378,20 +379,11 @@ func extractFilePaths(tokens []string, args any, ctx map[string]any, toolName st
 	} else {
 		raw = tokens
 	}
-	pr := strings.TrimRight(strings.TrimSpace(strings.ReplaceAll(asStr(ctx["project_root"]), "\\", "/")), "/")
-	repoDir, out := pr[strings.LastIndex(pr, "/")+1:], make([]string, 0, len(raw))
+	out := make([]string, 0, len(raw))
 	for _, p := range raw {
-		s := strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
-		if s == "" || strings.HasPrefix(s, "-") {
-			continue
+		if s := strings.TrimSpace(p); s != "" && !strings.HasPrefix(s, "-") {
+			out = append(out, relCandidatePath(s, ctx, toolName))
 		}
-		if pr != "" && strings.HasPrefix(s, pr+"/") {
-			s = s[len(pr)+1:]
-		}
-		if slotRelativeTools[toolName] && !strings.HasPrefix(s, "/") && repoDir != "" && strings.HasPrefix(s, repoDir+"/") {
-			s = s[len(repoDir)+1:]
-		}
-		out = append(out, normPath(s))
 	}
 	return out
 }
@@ -509,10 +501,27 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 		return sdk.GuardAllowResult("test-writer skipped via option"), nil
 	}
 	toolName, args := unwrapToolCall(asStr(params["tool_name"]), params["args"])
+	tokens := asStrSlice(params["tokens"])
+	wsID, branch, sessionID := asStr(ctx["workspace_id"]), asStr(ctx["branch"]), asStr(ctx["session_id"])
+	stateDir := resolveStateDir(t.app.Env, ctx)
+	statePath := stateFilePath(stateDir, wsID, branch)
+	if hasTestWriterCommit(tokens, args) {
+		if sessionID != "" {
+			st, err := readGuardState(stateDir, statePath, wsID, branch)
+			if err != nil {
+				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+			}
+			st.TestWriterSessionID, st.UpdatedAt = sessionID, time.Now().UTC().Format(time.RFC3339Nano)
+			if err := writeGuardState(stateDir, statePath, st); err != nil {
+				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+			}
+		}
+		return sdk.GuardAllowResult("recorded test-writer session"), nil
+	}
 	if !mutatingFileTools[toolName] {
 		return sdk.GuardAllowResult(""), nil
 	}
-	paths := extractFilePaths(asStrSlice(params["tokens"]), args, ctx, toolName)
+	paths := extractFilePaths(tokens, args, ctx, toolName)
 	if len(paths) == 0 {
 		return sdk.GuardAllowResult(""), nil
 	}
@@ -526,24 +535,39 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 	if !hasProd {
 		return sdk.GuardAllowResult("non-prod path"), nil
 	}
-	cbParams := map[string]any{"base_ref": firstNonEmpty(asStr(opts["default_branch"]), t.defaultBranch, "main")}
-	if pr := asStr(ctx["project_root"]); pr != "" {
-		cbParams["project_root"] = pr
-	}
-	if wsID := asStr(ctx["workspace_id"]); wsID != "" {
-		cbParams["workspace_id"] = wsID
-	}
-	rawLog, err := t.app.CallHost("host.workspace_commit_log", cbParams)
+	st, err := readGuardState(stateDir, statePath, wsID, branch)
 	if err != nil {
-		msg := err.Error()
-		var pe *sdk.ProtoError
-		if errors.As(err, &pe) {
-			msg = pe.Message
-		}
-		return sdk.GuardDenyResult(fmt.Sprintf("Production edit blocked: unable to verify '[test-writer] ' commit (%s).", msg)), nil
+		return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
 	}
-	if findTestWriterCommit(toCommits(rawLog)) == nil {
+	if !st.HasTestWriterCommit {
+		cbParams := map[string]any{"base_ref": firstNonEmpty(asStr(opts["default_branch"]), t.defaultBranch, "main")}
+		if pr := asStr(ctx["project_root"]); pr != "" {
+			cbParams["project_root"] = pr
+		}
+		if wsID != "" {
+			cbParams["workspace_id"] = wsID
+		}
+		rawLog, err := t.app.CallHost("host.workspace_commit_log", cbParams)
+		if err != nil {
+			msg := err.Error()
+			var pe *sdk.ProtoError
+			if errors.As(err, &pe) {
+				msg = pe.Message
+			}
+			return sdk.GuardDenyResult(fmt.Sprintf("Production edit blocked: unable to verify '[test-writer] ' commit (%s).", msg)), nil
+		}
+		if tw := findTestWriterCommit(toCommits(rawLog)); tw != nil {
+			st.HasTestWriterCommit, st.ConfirmedCommitSHA, st.UpdatedAt = true, tw.SHA, time.Now().UTC().Format(time.RFC3339Nano)
+			if err := writeGuardState(stateDir, statePath, st); err != nil {
+				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+			}
+		}
+	}
+	if !st.HasTestWriterCommit {
 		return sdk.GuardDenyResult("Production edit blocked: create a '[test-writer] ' commit before editing production files."), nil
+	}
+	if st.TestWriterSessionID != "" && sessionID == st.TestWriterSessionID {
+		return sdk.GuardDenyResult("Same-session violation: test-writer session cannot modify production files; use a separate implementation session."), nil
 	}
 	return sdk.GuardAllowResult("ok"), nil
 }
