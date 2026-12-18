@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"fmt"
@@ -33,7 +33,7 @@ var (
 	}
 )
 
-func resolveGHGuard(raw any) (map[string]string, error) {
+func ResolveGHGuard(raw any) (map[string]string, error) {
 	out := maps.Clone(ghGuardDefaults)
 	if raw == nil {
 		return out, nil
@@ -82,7 +82,7 @@ func skipGlobalFlags(args []string) int {
 	return len(args)
 }
 
-func stripGHFlags(args []string) (string, string, []string) {
+func StripGHFlags(args []string) (string, string, []string) {
 	i := skipGlobalFlags(args)
 	if i >= len(args) {
 		return "", "", nil
@@ -258,7 +258,7 @@ func evalGHAPIGuard(rest []string, joined string) map[string]any {
 	return nil
 }
 
-func evalGHGuard(policy map[string]string, toolName string, tokens []string) map[string]any {
+func EvalGHGuard(policy map[string]string, toolName string, tokens []string) map[string]any {
 	if len(tokens) == 0 {
 		return nil
 	}
@@ -269,7 +269,7 @@ func evalGHGuard(policy map[string]string, toolName string, tokens []string) map
 	if strings.TrimSuffix(strings.ToLower(exe), ".exe") != "gh" {
 		return nil
 	}
-	sub, act, rest := stripGHFlags(tokens[1:])
+	sub, act, rest := StripGHFlags(tokens[1:])
 	if sub == "" {
 		return nil
 	}

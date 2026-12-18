@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"bytes"
@@ -33,7 +33,7 @@ type ExecResult struct {
 // Runner executes a gh CLI command with optional stdin content.
 type Runner func(cmd []string, input *string) (ExecResult, error)
 
-func runCmd(cmd []string, input *string) (ExecResult, error) {
+func RunCmd(cmd []string, input *string) (ExecResult, error) {
 	c := exec.Command(cmd[0], cmd[1:]...)
 	if input != nil {
 		c.Stdin = strings.NewReader(*input)
@@ -51,16 +51,16 @@ func runCmd(cmd []string, input *string) (ExecResult, error) {
 	return ExecResult{ExitCode: exitCode, Stdout: outBuf.String(), Stderr: errBuf.String()}, nil
 }
 
-func isInfraError(msg string, exitCode int) bool {
+func IsInfraError(msg string, exitCode int) bool {
 	return exitCode == 127 || infraErrRe.MatchString(msg)
 }
 
-func is404(msg string) bool {
+func Is404(msg string) bool {
 	low := strings.ToLower(msg)
 	return strings.Contains(low, "404") || strings.Contains(low, "not found")
 }
 
-func raiseGHError(res ExecResult, defaultMsg string) error {
+func RaiseGHError(res ExecResult, defaultMsg string) error {
 	msg := strings.TrimSpace(res.Stderr)
 	if msg == "" {
 		msg = strings.TrimSpace(res.Stdout)
@@ -72,9 +72,9 @@ func raiseGHError(res ExecResult, defaultMsg string) error {
 		msg = fmt.Sprintf("%s (exit %d)", defaultMsg, res.ExitCode)
 	}
 	switch {
-	case isInfraError(msg, res.ExitCode):
+	case IsInfraError(msg, res.ExitCode):
 		return sdk.BlockedInfraError(msg, nil)
-	case is404(msg):
+	case Is404(msg):
 		return sdk.NewError("NOT_FOUND", msg, nil)
 	case invalidParamsRe.MatchString(msg):
 		return sdk.InvalidParamsError(msg, nil)
@@ -83,7 +83,7 @@ func raiseGHError(res ExecResult, defaultMsg string) error {
 	}
 }
 
-func invokeRunner(runner Runner, cmd []string, input *string) (ExecResult, error) {
+func InvokeRunner(runner Runner, cmd []string, input *string) (ExecResult, error) {
 	res, err := runner(cmd, input)
 	if err != nil {
 		return ExecResult{}, sdk.BlockedInfraError(fmt.Sprintf("gh CLI unavailable: %v", err), nil)
@@ -91,7 +91,7 @@ func invokeRunner(runner Runner, cmd []string, input *string) (ExecResult, error
 	return res, nil
 }
 
-func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload any) (any, error) {
+func GHAPI(runner Runner, endpoint string, paginate bool, method string, payload any) (any, error) {
 	cmd := []string{"gh", "api"}
 	if paginate {
 		cmd = append(cmd, "--paginate", "--slurp")
@@ -109,12 +109,12 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 		inp = &s
 		cmd = append(cmd, "--input", "-")
 	}
-	res, err := invokeRunner(runner, append(cmd, endpoint), inp)
+	res, err := InvokeRunner(runner, append(cmd, endpoint), inp)
 	if err != nil {
 		return nil, err
 	}
 	if res.ExitCode != 0 {
-		return nil, raiseGHError(res, "gh command failed")
+		return nil, RaiseGHError(res, "gh command failed")
 	}
 	trimmed := strings.TrimSpace(res.Stdout)
 	if trimmed == "" {
@@ -127,7 +127,7 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 	return data, nil
 }
 
-func ghList(runner Runner, endpoint, key string) ([]any, error) {
+func GHList(runner Runner, endpoint, key string) ([]any, error) {
 	if !strings.Contains(endpoint, "per_page=") {
 		sep := "?"
 		if strings.Contains(endpoint, "?") {
@@ -135,7 +135,7 @@ func ghList(runner Runner, endpoint, key string) ([]any, error) {
 		}
 		endpoint += sep + "per_page=100"
 	}
-	data, err := ghAPI(runner, endpoint, true, "GET", nil)
+	data, err := GHAPI(runner, endpoint, true, "GET", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func ghList(runner Runner, endpoint, key string) ([]any, error) {
 	return flat, nil
 }
 
-func mapStr(m any, key, def string) string {
+func MapStr(m any, key, def string) string {
 	mm, _ := m.(map[string]any)
 	switch x := mm[key].(type) {
 	case nil:
@@ -195,7 +195,7 @@ func mapStr(m any, key, def string) string {
 	return def
 }
 
-func mapInt(m map[string]any, key string) int {
+func MapInt(m map[string]any, key string) int {
 	switch x := m[key].(type) {
 	case float64:
 		return int(x)
@@ -211,7 +211,7 @@ func mapInt(m map[string]any, key string) int {
 	return 0
 }
 
-func patchBytes(patch string) int {
+func PatchBytes(patch string) int {
 	_, after, ok := strings.Cut("\n"+patch, "\n@@ ")
 	if !ok {
 		return 0
@@ -225,17 +225,17 @@ func patchBytes(patch string) int {
 	return total
 }
 
-func changedFile(item map[string]any) map[string]any {
-	patch := mapStr(item, "patch", "")
+func ChangedFile(item map[string]any) map[string]any {
+	patch := MapStr(item, "patch", "")
 	return map[string]any{
-		"path": mapStr(item, "filename", ""), "additions": mapInt(item, "additions"),
-		"deletions": mapInt(item, "deletions"), "added_bytes": patchBytes(patch),
-		"status": mapStr(item, "status", "modified"), "previous_path": item["previous_filename"], "patch": patch,
+		"path": MapStr(item, "filename", ""), "additions": MapInt(item, "additions"),
+		"deletions": MapInt(item, "deletions"), "added_bytes": PatchBytes(patch),
+		"status": MapStr(item, "status", "modified"), "previous_path": item["previous_filename"], "patch": patch,
 	}
 }
 
-func mergeableState(pr map[string]any) string {
-	if upper := strings.ToUpper(mapStr(pr, "mergeable", "")); upper == "MERGEABLE" || upper == "CONFLICTING" || upper == "UNKNOWN" {
+func MergeableState(pr map[string]any) string {
+	if upper := strings.ToUpper(MapStr(pr, "mergeable", "")); upper == "MERGEABLE" || upper == "CONFLICTING" || upper == "UNKNOWN" {
 		return upper
 	}
 	if b, ok := pr["mergeable"].(bool); ok {
@@ -244,31 +244,31 @@ func mergeableState(pr map[string]any) string {
 		}
 		return "CONFLICTING"
 	}
-	if strings.EqualFold(mapStr(pr, "mergeable_state", ""), "dirty") {
+	if strings.EqualFold(MapStr(pr, "mergeable_state", ""), "dirty") {
 		return "CONFLICTING"
 	}
 	return "UNKNOWN"
 }
 
-func prSnapshot(repo string, pr, extra map[string]any) map[string]any {
+func PRSnapshot(repo string, pr, extra map[string]any) map[string]any {
 	head, _ := pr["head"].(map[string]any)
 	base, _ := pr["base"].(map[string]any)
 	labels := []string{}
 	if rawLabels, ok := pr["labels"].([]any); ok {
 		for _, l := range rawLabels {
-			if nm := mapStr(l, "name", ""); nm != "" {
+			if nm := MapStr(l, "name", ""); nm != "" {
 				labels = append(labels, nm)
 			}
 		}
 	}
 	draft, _ := pr["draft"].(bool)
 	out := map[string]any{
-		"repo": repo, "number": mapInt(pr, "number"), "state": strings.ToUpper(mapStr(pr, "state", "open")),
-		"is_draft": draft, "mergeable": mergeableState(pr),
-		"head_ref": mapStr(head, "ref", ""), "head_sha": mapStr(head, "sha", ""),
-		"base_ref": mapStr(base, "ref", ""), "base_sha": mapStr(base, "sha", ""),
-		"title": mapStr(pr, "title", ""), "body": mapStr(pr, "body", ""),
-		"author": mapStr(pr["user"], "login", ""), "labels": labels,
+		"repo": repo, "number": MapInt(pr, "number"), "state": strings.ToUpper(MapStr(pr, "state", "open")),
+		"is_draft": draft, "mergeable": MergeableState(pr),
+		"head_ref": MapStr(head, "ref", ""), "head_sha": MapStr(head, "sha", ""),
+		"base_ref": MapStr(base, "ref", ""), "base_sha": MapStr(base, "sha", ""),
+		"title": MapStr(pr, "title", ""), "body": MapStr(pr, "body", ""),
+		"author": MapStr(pr["user"], "login", ""), "labels": labels,
 		"files_status": "ok", "changed_files": []any{}, "commits": []any{},
 		"checks": []any{}, "reviews": []any{}, "comments": []any{}, "review_decision": "",
 	}
