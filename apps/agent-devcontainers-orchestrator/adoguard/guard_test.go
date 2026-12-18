@@ -289,13 +289,19 @@ func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
 		t.Fatalf("expected deny for CLI sh -c git commit, got %#v", res2.Decision)
 	}
 
-	res3 := Eval(map[string]any{
-		"tool_name": "run_command",
-		"args":      map[string]any{"CommandLine": "ado exec slot-1 rm a.go"},
-		"context":   coordCtx,
-	}, "")
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
-		t.Fatalf("expected deny for CLI exec without -- separator, got %#v", res3.Decision)
+	for _, cmd := range []string{
+		"ado exec slot-1 rm a.go",
+		"ado exec --slot slot-1 rm a.go",
+		"ado exec --slot slot-1 git commit -m x",
+	} {
+		res3 := Eval(map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": cmd},
+			"context":   coordCtx,
+		}, "")
+		if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
+			t.Fatalf("expected deny for CLI exec %q without -- separator, got %#v", cmd, res3.Decision)
+		}
 	}
 }
 

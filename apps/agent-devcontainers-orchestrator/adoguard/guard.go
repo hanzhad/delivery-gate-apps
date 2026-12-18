@@ -347,6 +347,9 @@ func execInnerTokens(rest []string, sepIdx int) []string {
 	}
 	skippedSlot := false
 	for i := 0; i < len(rest); i++ {
+		if rest[i] == "--slot" || strings.HasPrefix(rest[i], "--slot=") {
+			skippedSlot = true
+		}
 		if execValFlags[rest[i]] {
 			i++
 		} else if !strings.HasPrefix(rest[i], "-") {
