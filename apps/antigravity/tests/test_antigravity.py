@@ -681,7 +681,7 @@ class AntigravityTests(unittest.TestCase):
             "linear",
             "github",
         )
-        repo_url_re = re.compile(r"https://github\.com/hanzhad/[^\s\"')]+")
+        repo_url_re = re.compile(r"(?:https://)?github\.com/hanzhad/[^\s\"')]+")
         self_test = Path(__file__).resolve()
         for file_path in sorted(_APP_DIR.rglob("*")):
             if not file_path.is_file() or "__pycache__" in file_path.parts or file_path == self_test:
