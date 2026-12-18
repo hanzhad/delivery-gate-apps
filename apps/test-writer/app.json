@@ -32,11 +32,16 @@
   "env_allowlist": [],
   "env_prefixes": [],
   "guard": {
+    "needs_tickets": false,
     "trigger_tools": [
       "slot_edit",
       "slot_write",
       "slot_put",
       "slot_exec",
+      "edit",
+      "write",
+      "put",
+      "exec",
       "write_file",
       "edit_file",
       "write_to_file",

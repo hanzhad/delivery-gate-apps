@@ -848,7 +848,7 @@
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "76350ad39e4d05f34c69c7de1ed115323f73d36ba77ca9929306913e41c14893",
+      "manifest_sha256": "65715dd0f817c4150abfce1bbd23330e1e3fd15665488d5c212dfd8cce5a5521",
       "files": {
         "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
       },
