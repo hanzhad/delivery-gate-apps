@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "linear",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "api_version": 1,
   "kind": "tracker",
   "provides": [
@@ -31,18 +31,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/linear-0.4.1-windows-amd64.zip",
-      "sha256": "434bdc263faad0cd5b9775c1db633e0fa5dd5ff7c0ab074ee8b332e909896c69",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/linear-0.5.0-windows-amd64.zip",
+      "sha256": "506c5f998b3239bd2c46287e61882dc69500e543bfeeb78786d3f4fc3fbf63db",
       "entrypoint": "linear.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/linear-0.4.1-linux-amd64.tar.gz",
-      "sha256": "1ad3f5c881ab2237ff917eeef0173e3e30e3e0814e7ad3bdca86722f9072bfb5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/linear-0.5.0-linux-amd64.tar.gz",
+      "sha256": "9f3777972dd06ecaf75861a0888f762fda515d75c7845cbbbc24b28f33dd7572",
       "entrypoint": "linear"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/linear-0.4.1-darwin-arm64.tar.gz",
-      "sha256": "6d5501dbfc679bcd0689325b43a96f0b42af53c9da3d9bf8d7cd717b3d418097",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/linear-0.5.0-darwin-arm64.tar.gz",
+      "sha256": "489132f77a79e34785ce7922b5bfebb8cea6486e25c1fb7b794eb83c00c968e2",
       "entrypoint": "linear"
     }
   },

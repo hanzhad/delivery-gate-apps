@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "claude-code",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "api_version": 1,
   "kind": "harness",
   "provides": [
@@ -76,18 +76,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/claude-code-0.4.1-windows-amd64.zip",
-      "sha256": "bd87d3e3a4cffc00c84c9d5fec6561b90e4b068704f91d362e146a62d1de5b22",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/claude-code-0.5.0-windows-amd64.zip",
+      "sha256": "75b62d51ab201d9701a6c3d51c8f9c134947d68a86b619c73045c17187db28de",
       "entrypoint": "claude-code.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/claude-code-0.4.1-linux-amd64.tar.gz",
-      "sha256": "0a0485cb86f0df9e62db5795f2fc44d2cefe61031a7a0f2a516a17aa5546f277",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/claude-code-0.5.0-linux-amd64.tar.gz",
+      "sha256": "b16f259fc4e57a1d3b4d42b9d35cb2e4caca6219c370fcf03f5a1feec02e14da",
       "entrypoint": "claude-code"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.4.1/claude-code-0.4.1-darwin-arm64.tar.gz",
-      "sha256": "55aeee98a88cd84e79c6a1181763a34fe01c7eebc368f2144703ed690722e058",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/claude-code-0.5.0-darwin-arm64.tar.gz",
+      "sha256": "18867c244ce973cba0652bb5fa83bfefd93e53275e2b7782263178ef8c6dc741",
       "entrypoint": "claude-code"
     }
   },
