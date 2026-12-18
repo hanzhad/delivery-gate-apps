@@ -853,6 +853,305 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             ["target", "slot_id", "workspace_id"],
         )
 
+    def test_commit_log_uses_slotfs_and_handles_case_variants(self) -> None:
+        seen: list[tuple[list[str], dict]] = []
+
+        def fake_runner(cmd, **kwargs):
+            inp = json.loads(kwargs["input"]) if kwargs.get("input") else {}
+            seen.append((list(cmd), inp))
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({
+                    "target": "slot-1",
+                    "commits": [
+                        {"sha": "a" * 40, "message": "first\n", "parents": ["0" * 40]},
+                        {"SHA": "b" * 40, "Message": "second\r\n", "Parents": ["a" * 40]},
+                    ],
+                }),
+                "",
+            )
+
+        app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+
+        res = app.commit_log({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "base_ref": "main",
+        })
+        self.assertEqual(
+            res["commits"],
+            [
+                {"sha": "a" * 40, "message": "first", "parents": ["0" * 40]},
+                {"sha": "b" * 40, "message": "second", "parents": ["a" * 40]},
+            ],
+        )
+        cmd, body = seen[-1]
+        self.assertIn("fs", cmd)
+        self.assertIn("log", cmd)
+        self.assertEqual(body["op"], "log")
+        self.assertEqual(body["base_ref"], "main")
+
+        res_no_base = app.commit_log({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+        })
+        self.assertEqual(len(res_no_base["commits"]), 2)
+        self.assertNotIn("base_ref", seen[-1][1])
+
+        with self.assertRaises(ValueError):
+            app.commit_log({
+                "project_root": "/projects/demo",
+                "workspace_id": "slot-1",
+                "base_ref": "--evil",
+            })
+
+    def test_commit_log_falls_back_to_git_exec_only_on_unsupported_op(self) -> None:
+        calls: list[list[str]] = []
+
+        def fallback_runner(cmd, **kwargs):
+            calls.append(list(cmd))
+            if "fs" in cmd and "log" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    1,
+                    json.dumps({"ok": False, "error": {"code": "ERR_INVALID_ARGUMENT", "message": "unsupported slotfs op: log"}}),
+                    "",
+                )
+            if "exec" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    0,
+                    json.dumps({"exit_code": 0, "stdout": f"\x1e{'c' * 40}\x1f{'0' * 40}\x1ffallback msg\n", "stderr": ""}),
+                    "",
+                )
+            raise AssertionError(f"unexpected cmd: {cmd}")
+
+        app = AgentDevcontainersOrchestratorApp(runner=fallback_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        app._lease_tokens["slot-1"] = "tok-secret-123"
+        res = app.commit_log({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "base_ref": "main",
+        })
+        self.assertEqual(
+            res["commits"],
+            [{"sha": "c" * 40, "message": "fallback msg", "parents": ["0" * 40]}],
+        )
+        self.assertEqual(len(calls), 2)
+
+        def err_runner(cmd, **kwargs):
+            calls.append(list(cmd))
+            return subprocess.CompletedProcess(
+                cmd,
+                1,
+                json.dumps({"ok": False, "error": {"code": "ERR_SLOT_NOT_FOUND", "message": "slot missing"}}),
+                "",
+            )
+
+        calls.clear()
+        app_err = AgentDevcontainersOrchestratorApp(runner=err_runner)
+        app_err.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        app_err._lease_tokens["slot-1"] = "tok-secret-123"
+        with self.assertRaisesRegex(RuntimeError, "slot missing"):
+            app_err.commit_log({"project_root": "/projects/demo", "workspace_id": "slot-1"})
+        self.assertEqual(len(calls), 1)
+
+    def test_compare_commits_uses_slotfs_checks_truncated_and_fallback(self) -> None:
+        sample_diff = (
+            "diff --git a/a.py b/a.py\n"
+            "--- a/a.py\n"
+            "+++ b/a.py\n"
+            "@@ -1 +1,2 @@\n"
+            " x = 1\n"
+            "+y = 2\n"
+        )
+        seen: list[tuple[list[str], dict]] = []
+
+        def ok_runner(cmd, **kwargs):
+            inp = json.loads(kwargs["input"]) if kwargs.get("input") else {}
+            seen.append((list(cmd), inp))
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"target": "slot-1", "diff": sample_diff, "truncated": False}),
+                "",
+            )
+
+        app = AgentDevcontainersOrchestratorApp(runner=ok_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        res = app.compare_commits({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "base_oid": "a" * 40,
+            "head_oid": "b" * 40,
+        })
+        self.assertEqual(len(res["files"]), 1)
+        self.assertEqual(res["files"][0]["path"], "a.py")
+        self.assertEqual(res["files"][0]["additions"], 1)
+        self.assertEqual(seen[-1][1]["op"], "compare")
+        self.assertEqual(seen[-1][1]["base_oid"], "a" * 40)
+        self.assertEqual(seen[-1][1]["head_oid"], "b" * 40)
+
+        def trunc_runner(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"target": "slot-1", "diff": sample_diff, "truncated": True}),
+                "",
+            )
+
+        app_trunc = AgentDevcontainersOrchestratorApp(runner=trunc_runner)
+        app_trunc.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        with self.assertRaisesRegex(RuntimeError, "truncated"):
+            app_trunc.compare_commits({
+                "project_root": "/projects/demo",
+                "workspace_id": "slot-1",
+                "base_oid": "a" * 40,
+                "head_oid": "b" * 40,
+            })
+
+        fb_calls: list[list[str]] = []
+
+        def fallback_runner(cmd, **kwargs):
+            fb_calls.append(list(cmd))
+            if "fs" in cmd and "compare" in cmd:
+                return subprocess.CompletedProcess(
+                    cmd,
+                    1,
+                    json.dumps({"ok": False, "error": {"code": "ERR_INVALID_ARGUMENT", "message": "unsupported slotfs op: compare"}}),
+                    "",
+                )
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({"exit_code": 0, "stdout": sample_diff, "stderr": ""}),
+                "",
+            )
+
+        app_fb = AgentDevcontainersOrchestratorApp(runner=fallback_runner)
+        app_fb.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        app_fb._lease_tokens["slot-1"] = "tok-secret-123"
+        res_fb = app_fb.compare_commits({
+            "project_root": "/projects/demo",
+            "workspace_id": "slot-1",
+            "base_oid": "a" * 40,
+            "head_oid": "b" * 40,
+        })
+        self.assertEqual(res_fb["files"][0]["path"], "a.py")
+        self.assertEqual(len(fb_calls), 2)
+
+        with self.assertRaises(ValueError):
+            app.compare_commits({
+                "project_root": "/projects/demo",
+                "workspace_id": "slot-1",
+                "base_oid": "-bad",
+                "head_oid": "b" * 40,
+            })
+
+    def test_ex_caches_windows_wsl_fallback(self) -> None:
+        from unittest import mock
+        import agent_devcontainers_orchestrator as ado
+
+        called_cmds: list[list[str]] = []
+
+        def fake_run_proc(cmd, *, inp=None, timeout=None):
+            called_cmds.append(list(cmd))
+            if cmd[0] == "docker":
+                raise FileNotFoundError("docker not found")
+            return subprocess.CompletedProcess(cmd, 0, json.dumps({"slots": []}), "")
+
+        app = AgentDevcontainersOrchestratorApp()
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"options": {"transport": "docker"}},
+            "env": {},
+        })
+        with mock.patch.object(ado.os, "name", "nt"), mock.patch.object(
+            ado.shutil, "which", return_value="C:\\Windows\\System32\\wsl.exe"
+        ), mock.patch.object(ado, "_run_proc", side_effect=fake_run_proc):
+            app._ex(["operator", "status", "--json"])
+            app._ex(["operator", "status", "--json"])
+
+        self.assertEqual(len(called_cmds), 3)
+        self.assertEqual(called_cmds[0][0], "docker")
+        self.assertEqual(called_cmds[1][:2], ["wsl.exe", "-e"])
+        self.assertEqual(called_cmds[2][:2], ["wsl.exe", "-e"])
+
+    def test_status_cross_repo_fallback_and_repo_in_lease_dict(self) -> None:
+        calls: list[list[str]] = []
+
+        def fake_runner(cmd, **kwargs):
+            calls.append(list(cmd))
+            if "--project" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"slots": []}), "")
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                json.dumps({
+                    "slots": [
+                        {
+                            "slot_id": "slot-other",
+                            "holder": "sess-1",
+                            "session_sha256": "a" * 64,
+                            "state": "active",
+                            "repo_root": "/projects/hanzhad/delivery-gate-apps",
+                            "repos": [
+                                {
+                                    "name": "delivery-gate-apps",
+                                    "branch": "fix/42",
+                                    "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git",
+                                }
+                            ],
+                        }
+                    ]
+                }),
+                "",
+            )
+
+        app = AgentDevcontainersOrchestratorApp(runner=fake_runner)
+        app.on_initialize({
+            "app": "agent-devcontainers-orchestrator",
+            "config": {"repo": "hanzhad/delivery-gate", "options": {"transport": "docker"}},
+            "env": {},
+        })
+        res = app.status({
+            "project_root": "/projects/hanzhad/delivery-gate",
+            "workspace_id": "slot-other",
+        })
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--project", calls[0])
+        self.assertNotIn("--project", calls[1])
+        self.assertEqual(len(res["leases"]), 1)
+        self.assertEqual(res["leases"][0]["workspace_id"], "slot-other")
+        self.assertEqual(res["leases"][0]["repo"], "hanzhad/delivery-gate-apps")
+
 
 if __name__ == "__main__":
     unittest.main()

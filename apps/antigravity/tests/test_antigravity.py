@@ -1083,6 +1083,23 @@ class AntigravityTests(unittest.TestCase):
         skill_md = (_APP_DIR / "bundle" / "skills" / "slot-delivery" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("diff-budget", skill_md.lower())
 
+    def test_run_dg_guard_default_timeout_and_env_clamping(self) -> None:
+        seen_timeouts: list[int] = []
+
+        def fake_runner(cmd, **kwargs):
+            seen_timeouts.append(kwargs["timeout"])
+            return subprocess.CompletedProcess(cmd, 0, '{"decision": "allow"}', "")
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("DELIVERY_GATE_GUARD_TIMEOUT", None)
+            guard._run_dg_guard("delivery-gate", "pre-tool", {}, runner=fake_runner)
+            self.assertEqual(seen_timeouts[-1], 30)
+
+        for raw, expected in (("45", 45), ("1", 5), ("999", 120), ("not-a-number", 30)):
+            with mock.patch.dict(os.environ, {"DELIVERY_GATE_GUARD_TIMEOUT": raw}, clear=False):
+                guard._run_dg_guard("delivery-gate", "pre-tool", {}, runner=fake_runner)
+                self.assertEqual(seen_timeouts[-1], expected, raw)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -815,6 +815,42 @@ class CatalogValidationTests(unittest.TestCase):
                 temp_compiled["apps"]["starter"].get("capabilities"), manifest["capabilities"]
             )
 
+    def test_declarative_guard_triggers_and_needs_tickets(self) -> None:
+        def _load_guard(app_name: str) -> dict[str, Any]:
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+            )
+            g = manifest.get("guard")
+            self.assertIsInstance(g, dict, app_name)
+            return g
+
+        ado_g = _load_guard("agent-devcontainers-orchestrator")
+        self.assertIsInstance(ado_g.get("trigger_tools"), list)
+        self.assertIn("slot_write", ado_g["trigger_tools"])
+        self.assertIn("acquire", ado_g["trigger_tools"])
+        self.assertIn("devcontainer-orchestrator", ado_g.get("trigger_commands", []))
+
+        gh_g = _load_guard("github")
+        self.assertIsInstance(gh_g.get("trigger_tools"), list)
+        self.assertIn("gh", gh_g.get("trigger_commands", []))
+
+        tw_g = _load_guard("test-writer")
+        self.assertIn("slot_edit", tw_g.get("trigger_tools", []))
+        self.assertIn("write_file", tw_g.get("trigger_tools", []))
+        self.assertIn("slot_exec", tw_g.get("trigger_tools", []))
+        self.assertIn("git", tw_g.get("trigger_commands", []))
+
+        ghi_g = _load_guard("github-issues")
+        self.assertIn("slot_edit", ghi_g.get("trigger_tools", []))
+        self.assertIn("write_file", ghi_g.get("trigger_tools", []))
+        self.assertIsInstance(ghi_g.get("trigger_commands"), list)
+
+        ts_g = _load_guard("task-spec")
+        self.assertIs(ts_g.get("needs_tickets"), True)
+        self.assertIn("slot_edit", ts_g.get("trigger_tools", []))
+        self.assertIn("invoke_subagent", ts_g.get("trigger_tools", []))
+        self.assertIn("swarm", ts_g.get("trigger_tools", []))
+
 
 if __name__ == "__main__":
     unittest.main()
