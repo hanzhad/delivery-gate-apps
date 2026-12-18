@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
 type fakeGHStep struct {
@@ -201,5 +203,23 @@ func TestEnsurePlanTicketsChecklistAndSubIssues(t *testing.T) {
 	}
 	if sm := resSub.(map[string]any); sm["mode"] != "sub_issues" || len(postedTitles) != 5 {
 		t.Errorf("sub_issues res = (%v, posted=%v)", sm, postedTitles)
+	}
+}
+
+func TestEnsurePlanTicketsMalformedIssueResponse(t *testing.T) {
+	runner := func(cmd []string, _ string) (execResult, error) {
+		joined := strings.Join(cmd, " ")
+		if strings.Contains(joined, "state=open") {
+			return execResult{ExitCode: 0, Stdout: "[]"}, nil
+		}
+		return execResult{ExitCode: 0, Stdout: ""}, nil
+	}
+	app := initTestApp(t, runner, "acme/demo", []string{"acme/demo"})
+	_, err := app.ensurePlanTickets(map[string]any{
+		"staging_branch": "staging/s-bad",
+		"plan":           []any{map[string]any{"task_id": "t1", "title": "First"}},
+	})
+	if !sdk.IsBlockedInfra(err) {
+		t.Fatalf("expected BLOCKED_INFRA error on empty POST response, got %v", err)
 	}
 }

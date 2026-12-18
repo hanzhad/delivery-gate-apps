@@ -48,17 +48,14 @@ func runSystemCmd(cmd []string, inputText string) (execResult, error) {
 	}
 	var stdout, stderr bytes.Buffer
 	c.Stdout, c.Stderr = &stdout, &stderr
-	err := c.Run()
-	code := 0
-	if err != nil {
+	if err := c.Run(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			code = exitErr.ExitCode()
-		} else {
-			return execResult{ExitCode: 1, Stderr: err.Error()}, err
+			return execResult{ExitCode: exitErr.ExitCode(), Stdout: stdout.String(), Stderr: stderr.String()}, nil
 		}
+		return execResult{ExitCode: 1, Stderr: err.Error()}, err
 	}
-	return execResult{ExitCode: code, Stdout: stdout.String(), Stderr: stderr.String()}, nil
+	return execResult{Stdout: stdout.String(), Stderr: stderr.String()}, nil
 }
 
 func ghAPI(runner cmdRunner, endpoint string, paginate bool, method string, payload any) (any, error) {
@@ -194,15 +191,9 @@ func newGHIssuesApp(runner cmdRunner) *ghIssuesApp {
 
 func (a *ghIssuesApp) onInitialize(params map[string]any) error {
 	cfg, _ := params["config"].(map[string]any)
-	a.defaultRepo = strVal(cfg["repo"])
-	opts, _ := cfg["options"].(map[string]any)
-	a.repos = nil
-	if rawRepos, ok := opts["repos"].([]any); ok {
-		for _, r := range rawRepos {
-			if s := strings.TrimSpace(strVal(r)); s != "" {
-				a.repos = append(a.repos, s)
-			}
-		}
+	a.defaultRepo, a.repos = strVal(cfg["repo"]), nil
+	if rs := a.effectiveRepos(cfg); len(rs) > 0 {
+		a.repos = rs
 	} else if a.defaultRepo != "" {
 		a.repos = []string{a.defaultRepo}
 	}
@@ -406,14 +397,11 @@ func (a *ghIssuesApp) validateOpen(params map[string]any) (any, error) {
 		}
 		return trRes(false, "BLOCKED_INFRA", "error", err.Error(), nil), nil
 	}
-	tkts, status := []map[string]any{}, "INVALID"
+	tkts := []map[string]any{}
 	if ticket != nil {
 		tkts = []map[string]any{ticket}
 	}
-	if ok {
-		status = "VALID"
-	}
-	return trRes(ok, status, st, errVal, tkts), nil
+	return trRes(ok, map[bool]string{true: "VALID", false: "INVALID"}[ok], st, errVal, tkts), nil
 }
 
 func (a *ghIssuesApp) getTickets(params map[string]any) (any, error) {
@@ -545,7 +533,10 @@ func (a *ghIssuesApp) ensurePlanTickets(params map[string]any) (any, error) {
 			return nil, err
 		}
 	}
-	pnum := int(parent["number"].(float64))
+	pnum, err := issueNumber(parent)
+	if err != nil {
+		return nil, err
+	}
 	pid, slicesMap := fmt.Sprintf("%s#%d", repo, pnum), map[string]string{}
 	if len(plan) <= 3 {
 		existing := strVal(parent["body"])
@@ -584,9 +575,20 @@ func (a *ghIssuesApp) ensurePlanTickets(params map[string]any) (any, error) {
 				return nil, err
 			}
 		}
-		slicesMap[tid] = fmt.Sprintf("%s#%d", repo, int(child["number"].(float64)))
+		cnum, err := issueNumber(child)
+		if err != nil {
+			return nil, err
+		}
+		slicesMap[tid] = fmt.Sprintf("%s#%d", repo, cnum)
 	}
 	return map[string]any{"parent_id": pid, "slice_tickets": slicesMap, "mode": "sub_issues"}, nil
+}
+
+func issueNumber(m map[string]any) (int, error) {
+	if n, ok := m["number"].(float64); ok && n > 0 && float64(int(n)) == n {
+		return int(n), nil
+	}
+	return 0, sdk.BlockedInfraError("malformed gh issue response: missing number", nil)
 }
 
 func main() {
