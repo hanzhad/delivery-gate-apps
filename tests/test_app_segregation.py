@@ -27,6 +27,7 @@ EXPECTED_APPS: tuple[str, ...] = (
     "claude-code",
     "cursor",
     "diff-budget",
+    "downstream-remind",
     "executors",
     "github",
     "github-issues",
@@ -48,6 +49,7 @@ APP_META: dict[str, tuple[str, str]] = {
     "claude-code": ("claude_code_app.py", "ClaudeCodeApp"),
     "cursor": ("cursor_app.py", "CursorApp"),
     "diff-budget": ("diff_budget_app.py", "DiffBudgetApp"),
+    "downstream-remind": ("main.go", ""),
     "executors": ("executors_app.py", "ExecutorsApp"),
     "github": ("github_app.py", "GitHubApp"),
     "github-issues": ("github_issues_app.py", "GitHubIssuesApp"),
@@ -110,14 +112,19 @@ def _manifest(app_name: str) -> dict[str, Any]:
 
 
 def _rpc_stdio(cwd: Path, entry: Path, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    cmd = (
+        ["go", "run", f"./apps/{entry.parent.name}", "--stdio"]
+        if entry.suffix == ".go"
+        else [sys.executable, "-B", str(entry), "--stdio"]
+    )
     proc = subprocess.run(
-        [sys.executable, "-B", str(entry), "--stdio"],
+        cmd,
         cwd=cwd,
         input="\n".join(json.dumps(r) for r in requests) + "\n",
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=20,
+        timeout=30,
         check=False,
     )
     if proc.returncode != 0:
@@ -189,7 +196,10 @@ class TestAppStandaloneIsolation(unittest.TestCase):
         other_stems = {Path(v[0]).stem for v in APP_META.values()}
         for name in EXPECTED_APPS:
             app_dir = APPS_DIR / name
-            self.assertTrue(sorted((app_dir / "tests").glob("test_*.py")), f"{name} missing tests/test_*.py")
+            if APP_META[name][0].endswith(".go"):
+                self.assertTrue(sorted(app_dir.glob("*_test.go")), f"{name} missing *_test.go")
+            else:
+                self.assertTrue(sorted((app_dir / "tests").glob("test_*.py")), f"{name} missing tests/test_*.py")
             disallowed = set(FORBIDDEN_IMPORTS) | (other_stems - {Path(APP_META[name][0]).stem})
             for py_file in sorted(app_dir.rglob("*.py")):
                 tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
@@ -207,10 +217,17 @@ class TestAppStandaloneIsolation(unittest.TestCase):
         for name in EXPECTED_APPS:
             with self.subTest(app=name), tempfile.TemporaryDirectory() as tmp:
                 iso = Path(tmp)
-                shutil.copytree(REPO_ROOT / "shared", iso / "shared")
+                is_go = APP_META[name][0].endswith(".go")
                 shutil.copytree(APPS_DIR / name, iso / "apps" / name)
+                if is_go:
+                    shutil.copy2(REPO_ROOT / "go.mod", iso / "go.mod")
+                    shutil.copytree(REPO_ROOT / "internal" / "sdk", iso / "internal" / "sdk")
+                    test_cmd = ["go", "test", f"./apps/{name}/..."]
+                else:
+                    shutil.copytree(REPO_ROOT / "shared", iso / "shared")
+                    test_cmd = [sys.executable, "-m", "unittest", "discover", "-s", f"apps/{name}/tests"]
                 proc = subprocess.run(
-                    [sys.executable, "-m", "unittest", "discover", "-s", f"apps/{name}/tests"],
+                    test_cmd,
                     cwd=iso,
                     capture_output=True,
                     text=True,
@@ -228,6 +245,7 @@ class TestAppStandaloneIsolation(unittest.TestCase):
                     "claude-code": ("harness.check", {"target_dir": str(iso / "cc"), "delivery_gate_bin": "delivery-gate"}),
                     "cursor": ("harness.check", {"target_dir": str(iso / "cu"), "delivery_gate_bin": "delivery-gate"}),
                     "diff-budget": ("action.run", {"action": "check", "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n"}),
+                    "downstream-remind": ("action.run", {"action": "remind", "event": {"changed_files": ["api/v1.json"], "options": {"when_any_files_match": ["api/**"], "message": "check dependents"}}}),
                     "executors": ("action.describe", {}),
                     "github": ("guard.eval", {"tokens": ["gh", "pr", "merge"], "tool_name": "run_command"}),
                     "github-issues": ("tracker.extract_refs", {"text": "Fixes acme/demo#12", "options": {"repos": ["acme/demo"]}}),
@@ -272,7 +290,7 @@ class TestCrossAppAndForeignDomainSegregation(unittest.TestCase):
         for name in EXPECTED_APPS:
             app_dir = APPS_DIR / name
             others = [o for o in EXPECTED_APPS if o != name]
-            targets: list[Path] = sorted(app_dir.glob("*.py")) + [
+            targets: list[Path] = sorted(app_dir.glob("*.py")) + [p for p in sorted(app_dir.glob("*.go")) if not p.name.endswith("_test.go")] + [
                 app_dir / "app.json", app_dir / "AGENTS.md", app_dir / "SKILL.md", app_dir / "README.md",
             ]
             if (app_dir / "bundle").is_dir():
@@ -282,7 +300,7 @@ class TestCrossAppAndForeignDomainSegregation(unittest.TestCase):
                     continue
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                    cleaned = URL_REPO_RE.sub("", line).replace(name, "<SELF>").replace(name.replace("-", "_"), "<SELF>")
+                    cleaned = URL_REPO_RE.sub("", line).replace("github.com/hanzhad/delivery-gate-apps/internal/sdk", "<SDK>").replace(name, "<SELF>").replace(name.replace("-", "_"), "<SELF>")
                     if name == "linear":
                         cleaned = gql_cursor_re.sub("<GQL_CURSOR>", cleaned)
                     elif name == "test-writer":
@@ -878,6 +896,20 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "zero_limits": _b_db("README.md", 1, 2097153),
         "diff_check_capability": _b_db_cap,
         "no_override_weakening": lambda tc: tc.assertEqual(_manifest("diff-budget")["option_weakening"]["max_prod_lines"], "increase"),
+    },
+    "downstream-remind": {
+        "advisory_reminder_on_match": lambda tc: tc.assertEqual(
+            _rpc_stdio(
+                REPO_ROOT,
+                APPS_DIR / "downstream-remind" / "main.go",
+                [
+                    {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "downstream-remind"}},
+                    {"api_version": 1, "id": 2, "method": "action.run", "params": {"action": "remind", "event": {"changed_files": ["api/v1.json"], "options": {"when_any_files_match": ["api/**"], "message": "check dependents"}}}},
+                    {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+                ],
+            )[1]["result"]["decision"],
+            "continue",
+        ),
     },
     "executors": {
         "markers_required": _b_ex("plain", "FINDINGS"),

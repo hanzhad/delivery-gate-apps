@@ -334,6 +334,46 @@
         }
       }
     },
+    "downstream-remind": {
+      "version": "0.5.3",
+      "api_version": 1,
+      "kind": "hooks",
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "summary": "Emit an advisory reminder when changed files match configured glob patterns.",
+      "tags": [
+        "downstream-remind",
+        "hooks",
+        "reminder",
+        "advisory"
+      ],
+      "readme": "apps/downstream-remind/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/downstream-remind/app.json",
+      "manifest_sha256": "3b72b370c2298fe857e582f9ffb83ffa4cce8322f58b7db064ae2308c766cc19",
+      "files": {
+        "AGENTS.md": "c180428ddae21ab199aa2c34b697743667274244a8d19547381a30feab71782a"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/downstream-remind-0.5.3-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "downstream-remind.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/downstream-remind-0.5.3-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "downstream-remind"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/downstream-remind-0.5.3-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "downstream-remind"
+        }
+      }
+    },
     "executors": {
       "version": "0.5.3",
       "api_version": 1,

@@ -40,6 +40,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
     "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
     "diff-budget": REPO_ROOT / "apps" / "diff-budget" / "diff_budget_app.py",
+    "downstream-remind": REPO_ROOT / "apps" / "downstream-remind" / "main.go",
     "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "pr_policy_app.py",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
     "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
@@ -70,13 +71,19 @@ def _walk_strings(node: Any):
 
 def _rpc_subprocess(entry: Path, requests: list[dict[str, Any]]) -> list[dict[str, Any]]:
     payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+    cmd = (
+        ["go", "run", f"./apps/{entry.parent.name}", "--stdio"]
+        if entry.suffix == ".go"
+        else [sys.executable, "-B", str(entry), "--stdio"]
+    )
     proc = subprocess.run(
-        [sys.executable, "-B", str(entry), "--stdio"],
+        cmd,
+        cwd=str(REPO_ROOT),
         input=payload,
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=15,
+        timeout=30,
         check=False,
     )
     if proc.returncode != 0:
@@ -94,7 +101,8 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(index["schema"], 1)
         self.assertEqual(index["name"], "official")
         self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
-        self.assertEqual(set(build_nuitka.APP_SPECS), set(APP_ENTRYPOINTS))
+        py_apps = {name for name, path in APP_ENTRYPOINTS.items() if path.suffix == ".py"}
+        self.assertEqual(set(build_nuitka.APP_SPECS), py_apps)
 
         self.assertEqual(index["default_harness"], "antigravity")
         for req_app in ("antigravity", "claude-code", "cursor", "github-issues", "diff-budget", "pr-policy"):
@@ -337,6 +345,16 @@ class CatalogValidationTests(unittest.TestCase):
                 "pr-auto-assign": (
                     "action.run",
                     {"action": "assign", "event": {"read_only": True}},
+                ),
+                "downstream-remind": (
+                    "action.run",
+                    {
+                        "action": "remind",
+                        "event": {
+                            "changed_files": ["api/v1.json"],
+                            "options": {"when_any_files_match": ["api/**"], "message": "check dependents"},
+                        },
+                    },
                 ),
                 "antigravity": (
                     "harness.check",
