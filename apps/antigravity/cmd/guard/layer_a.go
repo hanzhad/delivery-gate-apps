@@ -55,22 +55,17 @@ func strVal(v any) string {
 
 func normSlash(s string) string { return strings.ToLower(strings.ReplaceAll(s, "\\", "/")) }
 
-func stripExt(tok string) string {
-	lo := strings.ToLower(tok)
-	for _, ext := range extList {
-		if strings.HasSuffix(lo, ext) {
-			return tok[:len(tok)-len(ext)]
-		}
-	}
-	return tok
-}
-
 func cmdName(tok string) string {
-	s := strings.ReplaceAll(tok, "\\", "/")
+	s := strings.ToLower(strings.ReplaceAll(tok, "\\", "/"))
 	if idx := strings.LastIndex(s, "/"); idx >= 0 {
 		s = s[idx+1:]
 	}
-	return stripExt(strings.ToLower(s))
+	for _, ext := range extList {
+		if strings.HasSuffix(s, ext) {
+			return s[:len(s)-len(ext)]
+		}
+	}
+	return s
 }
 
 func expandHomeVars(raw string) string {
