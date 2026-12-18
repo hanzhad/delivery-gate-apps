@@ -298,3 +298,34 @@ func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
 		t.Fatalf("expected deny for CLI exec without -- separator, got %#v", res3.Decision)
 	}
 }
+
+func TestGuardCLISessionRewriteDoesNotBypassDenyOrAsk(t *testing.T) {
+	workerCtx := map[string]any{"is_coordinator": false, "session_id": "worker-42", "root_session_id": "coord-99"}
+
+	res := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado exec slot-1 --lease-token tok -- ls"},
+		"context":   workerCtx,
+	}, "")
+	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for exec --lease-token without --session, got %#v", res.Decision)
+	}
+
+	res2 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado release slot-1 --discard"},
+		"context":   workerCtx,
+	}, "")
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardAsk {
+		t.Fatalf("expected ask for release --discard without --session, got %#v", res2.Decision)
+	}
+
+	res3 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado park slot-1"},
+		"context":   workerCtx,
+	}, "")
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAsk {
+		t.Fatalf("expected ask for park without --reason or --session, got %#v", res3.Decision)
+	}
+}

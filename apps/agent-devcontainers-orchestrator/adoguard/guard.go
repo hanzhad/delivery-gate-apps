@@ -483,6 +483,10 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 	if isCoord && (sub == "write" || sub == "edit" || sub == "put" || (sub == "exec" && isMutatingTokens(execInnerTokens(rest, sepIdx)))) {
 		return sdk.GuardDenyResult("coordinator barrier"), tokens
 	}
+	if sub == "exec" && hasFlag(rest[:sepIdx], "--lease-token") {
+		return sdk.GuardDenyResult("secret (lease_token)"), tokens
+	}
+	var pendingRewrite []string
 	if cliSessionBound[sub] {
 		ctxSID, rootSID := strings.TrimSpace(strVal(ctx["session_id"])), strings.TrimSpace(strVal(ctx["root_session_id"]))
 		workerSID, holderSID := firstNonEmpty(ctxSID, rootSID), firstNonEmpty(rootSID, ctxSID)
@@ -543,11 +547,10 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 			if len(sessVals) == 0 {
 				flagPart = append(flagPart, "--session", workerSID)
 			}
-			rewritten := append(append([]string{}, tokens[:subIdx+1]...), flagPart...)
+			pendingRewrite = append(append([]string{}, tokens[:subIdx+1]...), flagPart...)
 			if sepIdx < len(rest) {
-				rewritten = append(rewritten, rest[sepIdx:]...)
+				pendingRewrite = append(pendingRewrite, rest[sepIdx:]...)
 			}
-			return sdk.GuardRewriteResult("inject --session", JoinShell(rewritten), nil), rewritten
 		}
 	}
 	if sub == "release" && slices.Contains(rest[:sepIdx], "--discard") {
@@ -556,8 +559,8 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 	if sub == "park" && !hasFlag(rest[:sepIdx], "--reason") {
 		return sdk.GuardAskResult("park without --reason"), tokens
 	}
-	if sub == "exec" && hasFlag(rest[:sepIdx], "--lease-token") {
-		return sdk.GuardDenyResult("secret (lease_token)"), tokens
+	if len(pendingRewrite) > 0 {
+		return sdk.GuardRewriteResult("inject --session", JoinShell(pendingRewrite), nil), pendingRewrite
 	}
 	return sdk.GuardNoMatchResult(), tokens
 }
