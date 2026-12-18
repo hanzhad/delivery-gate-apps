@@ -817,8 +817,12 @@ def _b_tw_guard(tc: unittest.TestCase) -> None:
 
 def _b_ag_guard(tc: unittest.TestCase) -> None:
     guard = _load_module("antigravity", "guard.py")
-    for ws in ("branch", "share"):
-        tc.assertEqual(guard.evaluate_hook({"conversationId": "c1", "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "W", "Prompt": "p", "Workspace": ws}}})["decision"], "deny")
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        (repo / ".delivery-gate").mkdir(parents=True)
+        (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+        for ws in ("branch", "share"):
+            tc.assertEqual(guard.evaluate_hook({"conversationId": "c1", "cwd": str(repo), "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "W", "Prompt": "p", "Workspace": ws}}})["decision"], "deny")
     for sec in (".env", "~/.ssh/id_ed25519", "cert.pem", "priv.key"):
         tc.assertEqual(guard.evaluate_hook({"conversationId": "c1", "toolCall": {"name": "read_file", "args": {"TargetFile": sec}}})["decision"], "deny")
 

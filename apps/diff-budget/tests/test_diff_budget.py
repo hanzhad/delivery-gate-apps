@@ -252,6 +252,63 @@ class DiffBudgetAppTests(unittest.TestCase):
         self.assertEqual(rollup_fail["status"], "PR_TOO_LARGE")
         self.assertEqual(rollup_fail["decision"], "tighten")
 
+    def test_a16_default_byte_limits_raised(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        props = manifest["agent"]["options_schema"]["properties"]
+        self.assertEqual(props["max_prod_bytes"]["default"], 49152)
+        self.assertEqual(props["max_test_bytes"]["default"], 122880)
+
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {}},
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "reviewer.evaluate",
+                "params": {
+                    "pr": {
+                        "changed_files": [
+                            {"path": "src/app.py", "additions": 200, "added_bytes": 40000},
+                            {"path": "tests/test_app.py", "additions": 400, "added_bytes": 100000},
+                        ]
+                    },
+                    "context": {},
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "reviewer.evaluate",
+                "params": {
+                    "pr": {
+                        "changed_files": [
+                            {"path": "src/app.py", "additions": 200, "added_bytes": 49153},
+                        ]
+                    },
+                    "context": {},
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 4,
+                "method": "reviewer.evaluate",
+                "params": {
+                    "pr": {
+                        "changed_files": [
+                            {"path": "tests/test_app.py", "additions": 400, "added_bytes": 122881},
+                        ]
+                    },
+                    "context": {},
+                },
+            },
+            {"api_version": 1, "id": 5, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[1]["result"]["status"], "CLEAN")
+        self.assertEqual(resps[2]["result"]["status"], "REFUSED_SIZE")
+        self.assertEqual(resps[2]["result"]["details"]["exceeded_bucket"], "prod")
+        self.assertEqual(resps[3]["result"]["status"], "REFUSED_SIZE")
+        self.assertEqual(resps[3]["result"]["details"]["exceeded_bucket"], "test")
+
 
 if __name__ == "__main__":
     unittest.main()

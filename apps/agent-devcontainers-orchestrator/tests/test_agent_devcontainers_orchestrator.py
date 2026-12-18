@@ -1152,6 +1152,15 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
         self.assertEqual(res["leases"][0]["workspace_id"], "slot-other")
         self.assertEqual(res["leases"][0]["repo"], "hanzhad/delivery-gate-apps")
 
+    def test_a14_rules_and_skill_narrow_slots_and_prioritize_update_branch(self) -> None:
+        app_dir = Path(__file__).resolve().parents[1]
+        agents_md = (app_dir / "AGENTS.md").read_text(encoding="utf-8")
+        skill_md = (app_dir / "SKILL.md").read_text(encoding="utf-8")
+        for doc_name, text in (("AGENTS.md", agents_md), ("SKILL.md", skill_md)):
+            self.assertIn("agent-devcontainers-orchestrator_mcp", text, doc_name)
+            self.assertIn("gh pr update-branch <PR> --rebase", text, doc_name)
+            self.assertIn("mutating tests", text.lower(), doc_name)
+
 
 if __name__ == "__main__":
     unittest.main()

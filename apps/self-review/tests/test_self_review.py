@@ -168,6 +168,97 @@ class SelfReviewAppTests(unittest.TestCase):
         self.assertEqual(resps[2]["result"]["decision"], "continue")
         self.assertEqual(resps[2]["result"]["findings"], [])
 
+    def test_a16_ast_token_scan_ignores_strings_and_catches_real_code(self) -> None:
+        clean_diff = (
+            "diff --git a/src/strings.py b/src/strings.py\n"
+            "--- a/src/strings.py\n+++ b/src/strings.py\n@@ -1 +1,7 @@\n"
+            "+msg = 'breakpoint()'\n"
+            '+js_msg = "console.log(\'hi\')"\n'
+            '+pdb_msg = "pdb.set_trace()"\n'
+            '+assert_msg = "assert True"\n'
+            '+\"\"\"Docstring mentioning breakpoint() and assert True.\"\"\"\n'
+            "diff --git a/src/strings.js b/src/strings.js\n"
+            "--- a/src/strings.js\n+++ b/src/strings.js\n@@ -1 +1,4 @@\n"
+            '+const a = "console.log(1)";\n'
+            "+const b = 'debugger;';\n"
+            "+const c = `console.debug('x')`;\n"
+        )
+        dirty_hunk = (
+            "diff --git a/src/partial.py b/src/partial.py\n"
+            "--- a/src/partial.py\n+++ b/src/partial.py\n@@ -10 +10,3 @@\n"
+            "+    if cond:\n"
+            "+        breakpoint()\n"
+            "+        self.assertTrue(True)\n"
+        )
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {}},
+            {"api_version": 1, "id": 2, "method": "action.run", "params": {"action": "run", "event": {}, "diff_text": clean_diff}},
+            {"api_version": 1, "id": 3, "method": "action.run", "params": {"action": "run", "event": {}, "diff_text": dirty_hunk}},
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[1]["result"]["decision"], "continue")
+        self.assertEqual(resps[1]["result"]["findings"], [])
+        self.assertEqual(resps[2]["result"]["decision"], "tighten")
+        findings = resps[2]["result"]["verdict"]["details"]["self_review_findings"]
+        self.assertEqual(len(findings), 2)
+        self.assertIn("debug leftover", findings[0])
+        self.assertIn("empty assertion", findings[1])
+
+    def test_a16_ignore_paths_disabled_rules_and_option_weakening(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        ow = manifest.get("option_weakening") or {}
+        self.assertEqual(ow.get("ignore_paths"), "subset_of_base")
+        self.assertEqual(ow.get("disabled_rules"), "subset_of_base")
+        self.assertEqual(ow.get("require_clean"), "false")
+        self.assertEqual(ow.get("max_files"), "increase")
+
+        diff = (
+            "diff --git a/tests/fixtures.py b/tests/fixtures.py\n"
+            "--- a/tests/fixtures.py\n+++ b/tests/fixtures.py\n@@ -1 +1,2 @@\n"
+            "+breakpoint()\n"
+            "diff --git a/src/mod.py b/src/mod.py\n"
+            "--- a/src/mod.py\n+++ b/src/mod.py\n@@ -1 +1,3 @@\n"
+            "+breakpoint()\n"
+            "+assert True\n"
+        )
+        resps = self._run_frames([
+            {"api_version": 1, "id": 1, "method": "initialize", "params": {}},
+            {
+                "api_version": 1,
+                "id": 2,
+                "method": "action.run",
+                "params": {
+                    "action": "run",
+                    "event": {"options": {"ignore_paths": ["tests/**"], "disabled_rules": ["debug_leftover"]}},
+                    "diff_text": diff,
+                },
+            },
+            {
+                "api_version": 1,
+                "id": 3,
+                "method": "action.run",
+                "params": {
+                    "action": "run",
+                    "event": {
+                        "options": {
+                            "max_files": 1,
+                            "ignore_paths": ["tests/**", "src/**"],
+                            "disabled_rules": ["max_files"],
+                        }
+                    },
+                    "diff_text": diff,
+                },
+            },
+            {"api_version": 1, "id": 4, "method": "shutdown", "params": {}},
+        ])
+        self.assertTrue(all(r["ok"] for r in resps), resps)
+        self.assertEqual(resps[1]["result"]["decision"], "tighten")
+        f1 = resps[1]["result"]["verdict"]["details"]["self_review_findings"]
+        self.assertEqual(f1, ["src/mod.py: empty assertion"])
+        self.assertEqual(resps[2]["result"]["decision"], "continue")
+        self.assertEqual(resps[2]["result"]["findings"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
