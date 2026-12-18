@@ -29,6 +29,12 @@
     "protect_workflows": "false",
     "gh_guard": "any_change"
   },
+  "guard": {
+    "trigger_tools": [],
+    "trigger_commands": [
+      "gh"
+    ]
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/github-0.5.0-windows-amd64.zip",

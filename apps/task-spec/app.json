@@ -20,6 +20,26 @@
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
+  "guard": {
+    "needs_tickets": true,
+    "trigger_tools": [
+      "slot_edit",
+      "slot_write",
+      "slot_put",
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit",
+      "invoke_subagent",
+      "swarm"
+    ],
+    "trigger_commands": []
+  },
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.0/task-spec-0.5.0-windows-amd64.zip",

@@ -71,7 +71,7 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
                 self.assertTrue(item, f"{app_name} has empty env entry")
 
         gh = json.loads((REPO_ROOT / "apps" / "github" / "app.json").read_text(encoding="utf-8"))
-        self.assertNotIn("guard", gh)
+        self.assertEqual(gh["guard"], {"trigger_tools": [], "trigger_commands": ["gh"]})
 
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
         self.assertIsInstance(lw["guard"], dict)
@@ -336,6 +336,26 @@ class AgentDevcontainersOrchestratorVcsTests(unittest.TestCase):
                         json.dumps({"ok": True, "slot_id": "slot-9", "holder": "h", "branch": "main", "state": "active", "lease_token": tok}),
                         "",
                     )
+                if "fs" in cmd and "log" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd,
+                        0,
+                        json.dumps({
+                            "target": "slot-9",
+                            "commits": [{"sha": sha2, "parents": [sha1], "message": "[test-writer] add test\n\nmore\n"}],
+                        }),
+                        "",
+                    )
+                if "fs" in cmd and "compare" in cmd:
+                    diff = (
+                        "diff --git a/tests/test_x.py b/tests/test_x.py\n"
+                        "new file mode 100644\n"
+                        "--- /dev/null\n"
+                        "+++ b/tests/test_x.py\n"
+                        "@@ -0,0 +1 @@\n"
+                        "+assert True\n"
+                    )
+                    return subprocess.CompletedProcess(cmd, 0, json.dumps({"target": "slot-9", "diff": diff, "truncated": False}), "")
                 if "exec" in cmd:
                     idx = cmd.index("--")
                     inner = cmd[idx + 1 :]
@@ -426,6 +446,10 @@ class AgentDevcontainersOrchestratorVcsTests(unittest.TestCase):
                         0,
                         json.dumps({"ok": True, "slot_id": "slot-q", "holder": "h", "branch": "main", "state": "active", "lease_token": tok}),
                         "",
+                    )
+                if "fs" in cmd and "compare" in cmd:
+                    return subprocess.CompletedProcess(
+                        cmd, 0, json.dumps({"target": "slot-q", "diff": diff, "truncated": False}), ""
                     )
                 if "exec" in cmd:
                     return subprocess.CompletedProcess(
