@@ -185,8 +185,18 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
                 })["decision"]
                 self.assertEqual(missing_ctx["action"], "deny", tool)
 
-            # 2. Coordinator barrier: deny slot_write/slot_edit/slot_put and mutating slot_exec; allow read-only slot_exec.
-            for tool in ("slot_write", "slot_edit", "slot_put"):
+            # 2. Coordinator barrier: deny write/edit/put, mutating exec, and legacy slot_* equivalents; allow read-only exec.
+            for tool in (
+                "slot_write",
+                "slot_edit",
+                "slot_put",
+                "write",
+                "edit",
+                "put",
+                "mcp_agent-devcontainers-orchestrator-mcp_write",
+                "mcp_agent-devcontainers-orchestrator-mcp_edit",
+                "mcp_agent-devcontainers-orchestrator-mcp_put",
+            ):
                 dec = app.guard_eval({
                     "tool_name": tool,
                     "tokens": [],
@@ -196,26 +206,31 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
                 self.assertEqual(dec["action"], "deny", tool)
                 self.assertIn("coordinator", dec["reason"])
 
-            for mut_cmd in (
-                ["rm", "-f", "foo.py"],
-                ["git", "commit", "-m", "x"],
-                "sh -c 'echo hi > out.txt'",
+            for exec_tool in (
+                "slot_exec",
+                "exec",
+                "mcp_agent-devcontainers-orchestrator-mcp_exec",
             ):
-                dec = app.guard_eval({
-                    "tool_name": "slot_exec",
-                    "tokens": mut_cmd if isinstance(mut_cmd, list) else [],
-                    "args": {"command": mut_cmd},
+                for mut_cmd in (
+                    ["rm", "-f", "foo.py"],
+                    ["git", "commit", "-m", "x"],
+                    "sh -c 'echo hi > out.txt'",
+                ):
+                    dec = app.guard_eval({
+                        "tool_name": exec_tool,
+                        "tokens": mut_cmd if isinstance(mut_cmd, list) else [],
+                        "args": {"command": mut_cmd},
+                        "context": {"is_coordinator": True, "session_id": "coord-1"},
+                    })["decision"]
+                    self.assertEqual(dec["action"], "deny", (exec_tool, mut_cmd))
+
+                ro_dec = app.guard_eval({
+                    "tool_name": exec_tool,
+                    "tokens": ["git", "status"],
+                    "args": {"command": ["git", "status"]},
                     "context": {"is_coordinator": True, "session_id": "coord-1"},
                 })["decision"]
-                self.assertEqual(dec["action"], "deny", mut_cmd)
-
-            ro_dec = app.guard_eval({
-                "tool_name": "slot_exec",
-                "tokens": ["git", "status"],
-                "args": {"command": ["git", "status"]},
-                "context": {"is_coordinator": True, "session_id": "coord-1"},
-            })["decision"]
-            self.assertIsNone(ro_dec)
+                self.assertIsNone(ro_dec, exec_tool)
 
             # 3. Secret protection: lease_token arg, orchestrator.sock, agent-devcontainers-tokens, container_signing.
             lt_dec = app.guard_eval({
@@ -704,6 +719,12 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
                 {"tool_name": "slot_read", "args": {"target": "@main", "path": "docs/container_signing.md"}},
                 {"tool_name": "slot_grep", "args": {"target": "@main", "pattern": "orchestrator.sock"}},
                 {"tool_name": "slot_glob", "args": {"target": "@main", "pattern": "*lease_token*"}},
+                {"tool_name": "read", "args": {"target": "@main", "path": "docs/container_signing.md"}},
+                {"tool_name": "grep", "args": {"target": "@main", "pattern": "orchestrator.sock"}},
+                {"tool_name": "glob", "args": {"target": "@main", "pattern": "*lease_token*"}},
+                {"tool_name": "mcp_agent-devcontainers-orchestrator-mcp_read", "args": {"target": "@main", "path": "docs/container_signing.md"}},
+                {"tool_name": "mcp_agent-devcontainers-orchestrator-mcp_grep", "args": {"target": "@main", "pattern": "orchestrator.sock"}},
+                {"tool_name": "mcp_agent-devcontainers-orchestrator-mcp_glob", "args": {"target": "@main", "pattern": "*lease_token*"}},
             ):
                 res = app.guard_eval({**ro_call, "tokens": [], "context": {"session_id": "s1", "state_dir": str(state_dir)}})
                 self.assertIsNone(res["decision"], ro_call)
@@ -725,6 +746,7 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             for bad_ro in (
                 {"tool_name": "read_file", "args": {"TargetFile": ".devcontainer/agent-devcontainer/agent.env"}},
                 {"tool_name": "slot_read", "args": {"target": "slot-1", "path": "/state/leases/slot-1.json"}},
+                {"tool_name": "read", "args": {"target": "slot-1", "path": "/state/leases/slot-1.json"}},
                 {"tool_name": "list_dir", "args": {"DirectoryPath": "/state/auth/"}},
             ):
                 dec = app.guard_eval({**bad_ro, "tokens": [], "context": {"session_id": "s1", "state_dir": str(state_dir)}})["decision"]
@@ -852,6 +874,38 @@ class AgentDevcontainersOrchestratorAppTests(unittest.TestCase):
             manifest["guard"]["payload_mapping"]["workspace_id_keys"],
             ["target", "slot_id", "workspace_id"],
         )
+
+    def test_manifest_declares_v2_short_and_legacy_slot_tools(self) -> None:
+        manifest = json.loads((_APP_DIR / "app.json").read_text(encoding="utf-8"))
+        guard = manifest["guard"]
+        v2_short = ("status", "write", "edit", "exec", "read", "grep", "glob", "diff", "put")
+        legacy = (
+            "slot_acquire",
+            "slot_release",
+            "slot_status",
+            "slot_resume",
+            "slot_write",
+            "slot_edit",
+            "slot_exec",
+            "slot_read",
+            "slot_grep",
+            "slot_glob",
+            "slot_diff",
+            "slot_park",
+            "slot_put",
+            "acquire",
+            "release",
+            "resume",
+            "park",
+        )
+        for name in (*legacy, *v2_short):
+            self.assertIn(name, guard["mcp_tool_suffixes"], name)
+            self.assertIn(name, guard["trigger_tools"], name)
+        for name in ("slot_write", "slot_edit", "slot_put", "write", "edit", "put"):
+            self.assertIn(name, guard["mutating_tools"], name)
+            self.assertIn(name, guard["coordinator_blocked_tools"], name)
+        for name in ("slot_exec", "exec"):
+            self.assertIn(name, guard["exec_tools"], name)
 
     def test_commit_log_uses_slotfs_and_handles_case_variants(self) -> None:
         seen: list[tuple[list[str], dict]] = []

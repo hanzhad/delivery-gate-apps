@@ -83,10 +83,18 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
 
         ds = json.loads((REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json").read_text(encoding="utf-8"))
         self.assertIn("slot_exec", ds["guard"]["exec_tools"])
+        self.assertIn("exec", ds["guard"]["exec_tools"])
         self.assertEqual(ds["guard"]["sensitive_keys"], ["lease_token"])
-        self.assertEqual(ds["guard"]["mutating_tools"], ["slot_write", "slot_edit", "slot_put"])
-        self.assertEqual(ds["guard"]["coordinator_blocked_tools"], ["slot_write", "slot_edit", "slot_put"])
+        self.assertEqual(
+            ds["guard"]["mutating_tools"],
+            ["slot_write", "slot_edit", "slot_put", "write", "edit", "put"],
+        )
+        self.assertEqual(
+            ds["guard"]["coordinator_blocked_tools"],
+            ["slot_write", "slot_edit", "slot_put", "write", "edit", "put"],
+        )
         self.assertIn("slot_acquire", ds["guard"]["mcp_tool_suffixes"])
+        self.assertIn("exec", ds["guard"]["mcp_tool_suffixes"])
 
         ag = json.loads((REPO_ROOT / "apps" / "antigravity" / "app.json").read_text(encoding="utf-8"))
         self.assertEqual(
