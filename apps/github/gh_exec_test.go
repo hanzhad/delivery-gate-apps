@@ -1,4 +1,4 @@
-package github
+package main
 
 import (
 	"errors"
@@ -24,7 +24,7 @@ func TestRaiseGHErrorClassification(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			err := RaiseGHError(tc.res, "gh command failed")
+			err := raiseGHError(tc.res, "gh command failed")
 			var pe *sdk.ProtoError
 			if !errors.As(err, &pe) {
 				t.Fatalf("expected *sdk.ProtoError, got %T", err)
@@ -46,7 +46,7 @@ func TestGHAPIAndGHList(t *testing.T) {
 		}
 		return ExecResult{ExitCode: 0, Stdout: `{"ok":true}`}, nil
 	}
-	out, err := GHAPI(runner, "repos/o/r/issues/1/comments", false, "POST", map[string]any{"body": "hi"})
+	out, err := ghAPI(runner, "repos/o/r/issues/1/comments", false, "POST", map[string]any{"body": "hi"})
 	if err != nil {
 		t.Fatalf("ghAPI error: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestGHAPIAndGHList(t *testing.T) {
 	errRunner := func([]string, *string) (ExecResult, error) {
 		return ExecResult{}, errors.New("exec: gh not found")
 	}
-	if _, err := GHAPI(errRunner, "user", false, "GET", nil); !sdk.IsBlockedInfra(err) {
+	if _, err := ghAPI(errRunner, "user", false, "GET", nil); !sdk.IsBlockedInfra(err) {
 		t.Fatalf("expected BLOCKED_INFRA on runner error, got %v", err)
 	}
 
@@ -81,26 +81,26 @@ func TestGHAPIAndGHList(t *testing.T) {
 		}
 		return ExecResult{ExitCode: 1, Stderr: "HTTP 404"}, nil
 	}
-	prs, err := GHList(listRunner, "repos/o/r/pulls", "")
+	prs, err := ghList(listRunner, "repos/o/r/pulls", "")
 	if err != nil || len(prs) != 2 {
 		t.Fatalf("ghList nested arrays: len=%d err=%v", len(prs), err)
 	}
-	checks, err := GHList(listRunner, "repos/o/r/commits/abc/check-runs", "check_runs")
+	checks, err := ghList(listRunner, "repos/o/r/commits/abc/check-runs", "check_runs")
 	if err != nil || len(checks) != 2 {
 		t.Fatalf("ghList keyed pages: len=%d err=%v", len(checks), err)
 	}
 }
 
 func TestPatchBytesChangedFileAndPRSnapshot(t *testing.T) {
-	if n := PatchBytes("no hunk header"); n != 0 {
+	if n := patchBytes("no hunk header"); n != 0 {
 		t.Fatalf("expected 0 bytes without hunk, got %d", n)
 	}
 	patch := "@@ -1,2 +1,3 @@\n context\n+hello\n-old\n+привет"
-	if got, want := PatchBytes(patch), len("hello")+len("привет"); got != want {
+	if got, want := patchBytes(patch), len("hello")+len("привет"); got != want {
 		t.Fatalf("patchBytes=%d want %d", got, want)
 	}
 
-	cf := ChangedFile(map[string]any{
+	cf := changedFile(map[string]any{
 		"filename":          "a.go",
 		"additions":         float64(2),
 		"deletions":         float64(1),
@@ -112,20 +112,20 @@ func TestPatchBytesChangedFileAndPRSnapshot(t *testing.T) {
 		t.Fatalf("unexpected changedFile: %#v", cf)
 	}
 
-	if MergeableState(map[string]any{"mergeable": true}) != "MERGEABLE" {
+	if mergeableState(map[string]any{"mergeable": true}) != "MERGEABLE" {
 		t.Fatalf("expected MERGEABLE for true")
 	}
-	if MergeableState(map[string]any{"mergeable": false}) != "CONFLICTING" {
+	if mergeableState(map[string]any{"mergeable": false}) != "CONFLICTING" {
 		t.Fatalf("expected CONFLICTING for false")
 	}
-	if MergeableState(map[string]any{"mergeable_state": "dirty"}) != "CONFLICTING" {
+	if mergeableState(map[string]any{"mergeable_state": "dirty"}) != "CONFLICTING" {
 		t.Fatalf("expected CONFLICTING for dirty")
 	}
-	if MergeableState(map[string]any{}) != "UNKNOWN" {
+	if mergeableState(map[string]any{}) != "UNKNOWN" {
 		t.Fatalf("expected UNKNOWN for empty")
 	}
 
-	snap := PRSnapshot("o/r", map[string]any{
+	snap := prSnapshot("o/r", map[string]any{
 		"number":    float64(12),
 		"state":     "open",
 		"draft":     false,
