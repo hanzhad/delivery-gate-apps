@@ -71,10 +71,12 @@ func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
 		t.Fatalf("existing branch failed: %#v", r1)
 	}
 
-	// 2. Missing branch + missing base ref falls back to commit lookup and POSTs git/refs.
+	// 2. Missing branch + missing base ref preserves "/" in ref paths and falls back to commit lookup.
 	posted := false
+	var seenEndpoints []string
 	app2 := newGitHubApp(func(cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
+		seenEndpoints = append(seenEndpoints, cmd[len(cmd)-1])
 		switch {
 		case strings.Contains(j, "/git/ref/heads/"):
 			return ExecResult{ExitCode: 1, Stderr: "HTTP 404 Not Found"}, nil
@@ -87,9 +89,17 @@ func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
 		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	})
 	_ = callAppRPC(t, app2, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
-	r2 := callAppRPC(t, app2, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "abc"})
+	r2 := callAppRPC(t, app2, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "release/v1"})
 	if r2["ok"] != true || r2["result"].(map[string]any)["sha"] != "commit222" || !posted {
 		t.Fatalf("create branch fallback failed: r2=%#v posted=%v", r2, posted)
+	}
+	wantHead := "repos/acme/demo/git/ref/heads/staging/x"
+	wantCommit := "repos/acme/demo/commits/release/v1"
+	if len(seenEndpoints) < 3 || seenEndpoints[0] != wantHead || seenEndpoints[2] != wantCommit {
+		t.Fatalf("expected unescaped slash ref paths (%q, %q), got %v", wantHead, wantCommit, seenEndpoints)
+	}
+	if got := escapeGitRef("feat/my branch#x"); got != "feat/my%20branch%23x" {
+		t.Fatalf("escapeGitRef failed to encode segment special chars: %q", got)
 	}
 }
 

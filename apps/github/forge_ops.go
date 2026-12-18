@@ -231,6 +231,14 @@ func (g *githubApp) fetchPRSnapshot(params map[string]any) (any, error) {
 	}), nil
 }
 
+func escapeGitRef(ref string) string {
+	parts := strings.Split(ref, "/")
+	for i, seg := range parts {
+		parts[i] = url.PathEscape(seg)
+	}
+	return strings.Join(parts, "/")
+}
+
 func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
@@ -242,7 +250,7 @@ func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
 	}
 	rp := "repos/" + repo
 	lookup := func(ref string) (ExecResult, error) {
-		return invokeRunner(g.runner, []string{"gh", "api", rp + "/git/ref/heads/" + url.PathEscape(ref)}, nil)
+		return invokeRunner(g.runner, []string{"gh", "api", rp + "/git/ref/heads/" + escapeGitRef(ref)}, nil)
 	}
 	res, err := lookup(branch)
 	if err != nil {
@@ -278,7 +286,7 @@ func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
 		if isInfraError(fErr, fromRes.ExitCode) || !is404(fErr) {
 			return nil, raiseGHError(fromRes, "base branch lookup failed")
 		}
-		cRaw, err := ghAPI(g.runner, rp+"/commits/"+url.PathEscape(fromRef), false, "GET", nil)
+		cRaw, err := ghAPI(g.runner, rp+"/commits/"+escapeGitRef(fromRef), false, "GET", nil)
 		if err != nil {
 			return nil, err
 		}
