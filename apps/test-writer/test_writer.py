@@ -71,7 +71,7 @@ MIXED_TOK_RE = re.compile(
 TEST_WRITER_PREFIX = "[test-writer] "
 DEFAULT_NON_PROD_GLOBS = (".github/**",)
 MUTATING_FILE_TOOLS = frozenset(
-    "slot_edit slot_write slot_put write_file edit_file write_to_file "
+    "slot_edit slot_write slot_put edit write put write_file edit_file write_to_file "
     "replace_file_content multi_replace_file_content delete_file move_file "
     "create_file notebook_edit".split()
 )
@@ -511,7 +511,7 @@ def _unwrap_tool_call(tool_name: str, args: Any) -> tuple[str, Any]:
                 ra = {}
         cur_args = ra
     if tn.startswith("mcp_"):
-        for known in sorted((*MUTATING_FILE_TOOLS, "slot_exec"), key=len, reverse=True):
+        for known in sorted((*MUTATING_FILE_TOOLS, "slot_exec", "exec"), key=len, reverse=True):
             if tn.endswith("_" + known):
                 tn = known
                 break
@@ -824,7 +824,7 @@ def _rel_candidate_path(raw: str, ctx: Mapping[str, Any], tool_name: str) -> str
         if (raw_s.lower().startswith(pfx.lower()) if win_drive else raw_s.startswith(pfx)):
             raw_s = raw_s[len(pfx) :]
             break
-    if tool_name in ("slot_edit", "slot_write", "slot_put") and not raw_s.startswith("/"):
+    if tool_name in ("slot_edit", "slot_write", "slot_put", "edit", "write", "put") and not raw_s.startswith("/"):
         pr = str(ctx.get("project_root") or "").replace("\\", "/").strip().rstrip("/")
         repo_dir = pr.rsplit("/", 1)[-1] if pr else ""
         if repo_dir and raw_s.startswith(repo_dir + "/"):
