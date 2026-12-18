@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "cursor",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "api_version": 1,
   "kind": "harness",
   "provides": [
@@ -76,18 +76,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/cursor-0.5.2-windows-amd64.zip",
-      "sha256": "b737d7b46bb8b9ea9941b9d184b27512f82d2af2ff3a08647cf8aa4cb20e17c5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/cursor-0.5.3-windows-amd64.zip",
+      "sha256": "71dedcacfeb6b17ab6bfb680a2c0ca1b0091210bef634afcd7d29adabe080c3c",
       "entrypoint": "cursor.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/cursor-0.5.2-linux-amd64.tar.gz",
-      "sha256": "4a2b8fe47e895fe9a942780ee30946e91db1ccaa031d7069b9f6fc4c1e4d71b9",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/cursor-0.5.3-linux-amd64.tar.gz",
+      "sha256": "d54b9a19dadd60b3a2ac80a2a883f5fd3d26583dc10356a67ef558017a22492a",
       "entrypoint": "cursor"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/cursor-0.5.2-darwin-arm64.tar.gz",
-      "sha256": "71f029030824d66c1d2b4c81686d29d4ba0d36e5f7382e561277779d423609f5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.3/cursor-0.5.3-darwin-arm64.tar.gz",
+      "sha256": "41766278f78dc86bfc5062a726549b6cb552c4cd106c56859129282e13c060db",
       "entrypoint": "cursor"
     }
   },
