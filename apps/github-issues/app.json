@@ -32,6 +32,10 @@
   },
   "guard": {
     "trigger_tools": [
+      "write",
+      "edit",
+      "put",
+      "exec",
       "slot_edit",
       "slot_write",
       "slot_put",

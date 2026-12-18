@@ -186,6 +186,7 @@ func newGHIssuesApp(runner cmdRunner) *ghIssuesApp {
 	a.sdkApp.Register("tracker.validate_open", a.validateOpen)
 	a.sdkApp.Register("tracker.get_tickets", a.getTickets)
 	a.sdkApp.Register("tracker.ensure_plan_tickets", a.ensurePlanTickets)
+	a.sdkApp.Register("guard.eval", a.guardEval)
 	return a
 }
 
