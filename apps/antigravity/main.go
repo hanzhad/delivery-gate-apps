@@ -181,7 +181,7 @@ func renderConfigs(bundle, dgBin, guardBin string) (map[string][]byte, error) {
 	}
 	cmd := guardBin
 	if strings.Contains(guardBin, " ") {
-		cmd = fmt.Sprintf("%q", guardBin)
+		cmd = `"` + guardBin + `"`
 	}
 	setCmd := func(items any) {
 		for _, h := range sliceOf(items) {
@@ -301,6 +301,9 @@ func normalizeSyncEntries(params map[string]any) ([]syncEntry, error) {
 		slug := strings.TrimSpace(fmt.Sprint(rawKey))
 		if rawKey == nil || slug == "" || slug == "." || slug == ".." || !appIdentRe.MatchString(slug) {
 			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid app identifier: %v", rawKey), nil)
+		}
+		if val == nil {
+			return append(out, syncEntry{slug, "", ""}), nil
 		}
 		if m, ok := val.(map[string]any); ok {
 			return append(out, syncEntry{slug, pick(m, "agents_md", "AGENTS.md", "content"), pick(m, "skill_md", "SKILL.md")}), nil

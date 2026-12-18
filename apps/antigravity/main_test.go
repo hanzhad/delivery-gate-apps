@@ -211,3 +211,35 @@ func TestSlotDeliverySkillDocumentsSwarmAndForbidsTeamwork(t *testing.T) {
 		t.Fatalf("expected %s to explicitly forbid /teamwork", skillPath)
 	}
 }
+
+func TestRenderConfigsQuotesWindowsSpacesWithoutEscapingAndSyncRulesSkipsNil(t *testing.T) {
+	winGuard := `C:\Program Files\delivery-gate\guard.exe`
+	rendered, err := renderConfigs("bundle", `C:\Program Files\delivery-gate\delivery-gate.exe`, winGuard)
+	if err != nil {
+		t.Fatalf("renderConfigs failed: %v", err)
+	}
+	var hooksDoc map[string]any
+	if err := json.Unmarshal(rendered["hooks.json"], &hooksDoc); err != nil {
+		t.Fatalf("unmarshal hooks.json: %v", err)
+	}
+	stopHooks := hooksDoc["pr-gate-guard"].(map[string]any)["Stop"].([]any)
+	gotCmd := stopHooks[0].(map[string]any)["command"].(string)
+	wantCmd := `"` + winGuard + `"`
+	if gotCmd != wantCmd {
+		t.Fatalf("hooks.json command = %q, want %q", gotCmd, wantCmd)
+	}
+
+	project := t.TempDir()
+	resps := runRPC(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"apps":         map[string]any{"sample": nil},
+		}},
+	})
+	if ok, _ := resps[0]["ok"].(bool); !ok {
+		t.Fatalf("sync_rules failed: %#v", resps[0])
+	}
+	if _, err := os.Stat(filepath.Join(project, ".agents", "rules", "dg-sample.md")); !os.IsNotExist(err) {
+		t.Fatalf("expected nil app entry to skip creating dg-sample.md")
+	}
+}
