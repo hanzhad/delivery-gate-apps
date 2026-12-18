@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
@@ -491,6 +492,8 @@ func prSnapshot(repo string, pr, extra map[string]any) map[string]any {
 type githubApp struct {
 	*sdk.App
 	runner      Runner
+	sleepFn     func(time.Duration)
+	actor       *string
 	ghGuard     map[string]string
 	defaultRepo string
 }
@@ -499,14 +502,22 @@ func newGitHubApp(runner Runner) *githubApp {
 	if runner == nil {
 		runner = runCmd
 	}
-	g := &githubApp{runner: runner, ghGuard: maps.Clone(ghGuardDefaults)}
+	g := &githubApp{runner: runner, sleepFn: time.Sleep, ghGuard: maps.Clone(ghGuardDefaults)}
 	g.App = sdk.NewApp(sdk.AppMeta{
 		Name: "github", Version: "0.5.3", Provides: []string{"forge", "guard"},
 		ProtectedPathGlobs: []string{".github/workflows/**"},
 	})
 	g.App.OnInitialize = g.onInitialize
+	g.Register("forge.fetch_pr_snapshot", g.fetchPRSnapshot)
 	g.Register("forge.find_open_prs_by_head", g.findOpenPRsByHead)
 	g.Register("forge.compare_commits", g.compareCommits)
+	g.Register("forge.ensure_remote_branch", g.ensureRemoteBranch)
+	g.Register("forge.create_pr", g.createPR)
+	g.Register("forge.assign_pr", g.assignPR)
+	g.Register("forge.post_comment", g.postComment)
+	g.Register("forge.current_actor", g.currentActor)
+	g.Register("forge.approve_pr", g.approvePR)
+	g.Register("forge.squash_merge", g.squashMerge)
 	g.Register("guard.eval", g.guardEval)
 	return g
 }
