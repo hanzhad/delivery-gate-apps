@@ -34,7 +34,7 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "4f5acb85a3728dfc2b2a33c18862e1943a0024a90b6de04ce812c3a7e1726031",
+      "manifest_sha256": "6e1d6d1d58d2566a27c373d322bbba92dbf9a3388b7ccaeac059fb3cfcb1f8b9",
       "files": {
         "AGENTS.md": "7d1ec44e113932a5d0c655dacf0e3b8a019669851c540b0633309a54ca5f3ad7",
         "SKILL.md": "bc2911e3d15ce1f13a245da3bb90f3e1065379f1613f29926ff972e34bae3b76"
@@ -403,7 +403,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "bb86a3886dfa56162e95cc59ac15c0cd166ffb343e41416c17134284b0a56e2a",
+      "manifest_sha256": "d900f41ed6ab5f0d6bd79415eaebfb3d67b586243a7ce6df4711c4caf8f94038",
       "files": {
         "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
       },
@@ -446,7 +446,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "5264cb4f82cb1eb324e02dfa993e6e3dd3fafe8858fae27b770e671edfcaee38",
+      "manifest_sha256": "cd87a070e7b472065cd7d74e53530ce797595055c5182a535a09691e67e29610",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
@@ -803,7 +803,7 @@
       "readme": "apps/task-spec/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/task-spec/app.json",
-      "manifest_sha256": "7064599927d16680cc40bab159cadd89711f67d3033ea3917ef623b4b942dd31",
+      "manifest_sha256": "71a9b2bc0e491b722c100ab14cafa6c5c975dbaa10b505054302ff588c566183",
       "files": {
         "AGENTS.md": "6ffc447ae4fcd20b41d8d5766621d7a72c25bc261cc53703bdf55ae7dd744453"
       },
@@ -848,7 +848,7 @@
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "2f96fdb713906758182db086d49b1ce1f33b90e8acbd42aac49b5d9995aa2a59",
+      "manifest_sha256": "37d36b13e5e7715718bc4c45f731d0b0a5d758cd9ad6522c11de095d8288f2f0",
       "files": {
         "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
       },

@@ -993,6 +993,22 @@ def _eval_layer_a(
     return dec
 
 
+_DEFAULT_DG_GUARD_TIMEOUT = 30
+_MIN_DG_GUARD_TIMEOUT = 5
+_MAX_DG_GUARD_TIMEOUT = 120
+
+
+def _dg_guard_timeout() -> int:
+    raw = (os.environ.get("DELIVERY_GATE_GUARD_TIMEOUT") or "").strip()
+    if not raw:
+        return _DEFAULT_DG_GUARD_TIMEOUT
+    try:
+        val = int(float(raw))
+    except ValueError:
+        return _DEFAULT_DG_GUARD_TIMEOUT
+    return max(_MIN_DG_GUARD_TIMEOUT, min(_MAX_DG_GUARD_TIMEOUT, val))
+
+
 def _run_dg_guard(
     dg_bin: str,
     subcmd: str,
@@ -1002,8 +1018,9 @@ def _run_dg_guard(
 ) -> dict[str, Any]:
     cmd = [dg_bin, "guard", subcmd, "--stdin-json", "--json"]
     inp = json.dumps(payload, ensure_ascii=False)
+    timeout = _dg_guard_timeout()
     if runner is not None:
-        proc = runner(cmd, input=inp, capture_output=True, text=True, timeout=10, check=False)
+        proc = runner(cmd, input=inp, capture_output=True, text=True, timeout=timeout, check=False)
     else:
         proc = subprocess.run(
             cmd,
@@ -1012,7 +1029,7 @@ def _run_dg_guard(
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=10,
+            timeout=timeout,
             check=False,
         )
     if proc.returncode != 0:

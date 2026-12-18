@@ -450,6 +450,70 @@ def _run_proc(
     )
 
 
+def _slot_repo(slot: Mapping[str, Any]) -> str:
+    direct = str(slot.get("repo") or "").strip()
+    if direct:
+        return direct
+    fallback_name = ""
+    for repo in slot.get("repos") or ():
+        if not isinstance(repo, Mapping):
+            continue
+        rslug = str(repo.get("repo") or "").strip()
+        if rslug:
+            return rslug
+        rurl = str(repo.get("remote_url") or "").strip()
+        if rurl:
+            cleaned = rurl.rstrip("/")
+            if cleaned.endswith(".git"):
+                cleaned = cleaned[:-4]
+            if ":" in cleaned and "://" not in cleaned:
+                cleaned = cleaned.split(":", 1)[1]
+            parts = [p for p in cleaned.replace("\\", "/").split("/") if p]
+            if len(parts) >= 2:
+                cand = f"{parts[-2]}/{parts[-1]}"
+                if _OR.fullmatch(cand):
+                    return cand
+        if not fallback_name:
+            fallback_name = str(repo.get("name") or "").strip()
+    rr = str(slot.get("repo_root") or "").strip().replace("\\", "/").rstrip("/")
+    if rr:
+        if _OR.fullmatch(rr):
+            return rr
+        lo = rr.lower()
+        for mk in _MK:
+            if (idx := lo.rfind(mk)) >= 0:
+                tail = rr[idx + len(mk) :].strip("/")
+                if tail:
+                    return tail
+        return PurePosixPath(rr).name
+    return fallback_name
+
+
+def _normalize_fs_commits(raw_commits: Any) -> list[dict[str, Any]]:
+    commits: list[dict[str, Any]] = []
+    if not isinstance(raw_commits, Sequence) or isinstance(raw_commits, (str, bytes)):
+        return commits
+    for item in raw_commits:
+        if not isinstance(item, Mapping):
+            continue
+        sha = str(item.get("sha") or item.get("SHA") or "").strip()
+        if not sha:
+            continue
+        raw_msg = item.get("message") if "message" in item else item.get("Message")
+        raw_parents = item.get("parents") if "parents" in item else item.get("Parents")
+        parents = (
+            [str(p).strip() for p in raw_parents if str(p).strip()]
+            if isinstance(raw_parents, Sequence) and not isinstance(raw_parents, (str, bytes))
+            else []
+        )
+        commits.append({
+            "sha": sha,
+            "message": str(raw_msg or "").rstrip("\r\n"),
+            "parents": parents,
+        })
+    return commits
+
+
 def _lease_dict(
     workspace_id: str,
     project_root: PurePath,
@@ -457,6 +521,7 @@ def _lease_dict(
     session_sha256: str = "",
     branch: str = "",
     state: str = "active",
+    repo: str = "",
 ) -> dict[str, Any]:
     return {
         "workspace_id": workspace_id,
@@ -466,6 +531,7 @@ def _lease_dict(
         "branch": branch,
         "state": state,
         "worktree_path": None,
+        "repo": repo,
     }
 
 
@@ -699,6 +765,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         super().__init__()
         self._runner = runner
         self._lease_tokens: dict[str, str] = {}
+        self._use_wsl_fallback = False
         self.transport = "docker"
         self.ssh_target = ""
         self.engine_container = _DE
@@ -750,6 +817,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         self.transport, self.ssh_target = _resolve_transport(
             opts.get("transport"), opts.get("ssh_target")
         )
+        self._use_wsl_fallback = False
         ec = (
             opts.get("engine_container")
             or os.getenv("DEVCONTAINER_ORCHESTRATOR_CONTAINER")
@@ -909,7 +977,10 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
         if self.transport == "local":
             cmd = [self.engine_bin, *dargs]
         elif self.transport == "docker":
-            cmd = ["docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
+            if self._use_wsl_fallback:
+                cmd = ["wsl.exe", "-e", "docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
+            else:
+                cmd = ["docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
         elif self.transport == "wsl":
             cmd = ["wsl.exe", "-e", "docker", "exec", "-i", self.engine_container, self.engine_bin, *dargs]
         else:
@@ -927,6 +998,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             ]
         wsl_fb = (
             lambda: self.transport == "docker"
+            and not self._use_wsl_fallback
             and self._runner is None
             and os.name == "nt"
             and bool(shutil.which("wsl.exe"))
@@ -947,13 +1019,17 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             except FileNotFoundError:
                 if not wsl_fb():
                     raise
-                return _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+                res = _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+                self._use_wsl_fallback = True
+                return res
             if (
                 getattr(res, "returncode", 0) != 0
                 and any(k in (getattr(res, "stderr", "") or "").lower() for k in _WSL_ERR)
                 and wsl_fb()
             ):
-                return _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+                res = _run_proc(["wsl.exe", "-e", *cmd], inp=stdin, timeout=timeout)
+                self._use_wsl_fallback = True
+                return res
             return res
         except Exception as err:
             raise RuntimeError(_redact(str(err), secret)) from err
@@ -1110,26 +1186,34 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
     def status(self, params: dict[str, Any]) -> dict[str, Any]:
         root = self._resolve_root(str(params["project_root"]))
         target_wid = params.get("workspace_id")
-        d = self._op(["status", "--project", root, "--json"])
         mkp = Path if self.transport == "local" else PurePosixPath
-        leases: list[dict[str, Any]] = []
-        for s in d.get("slots") or ():
-            if not isinstance(s, Mapping):
-                continue
-            sid = str(s.get("slot_id") or s.get("slot") or s.get("id") or "").strip()
-            if not sid or not _slot_match(sid, target_wid):
-                continue
-            rr = str(s.get("repo_root") or "").strip()
-            leases.append(
-                _lease_dict(
-                    sid,
-                    mkp(rr) if rr else root,
-                    str(s.get("holder") or ""),
-                    str(s.get("session_sha256") or ""),
-                    _slot_branch(s),
-                    _STATE_MAP.get(str(s.get("state") or "active").lower(), "active"),
+
+        def _collect(data: Mapping[str, Any]) -> list[dict[str, Any]]:
+            out: list[dict[str, Any]] = []
+            for s in data.get("slots") or ():
+                if not isinstance(s, Mapping):
+                    continue
+                sid = str(s.get("slot_id") or s.get("slot") or s.get("id") or "").strip()
+                if not sid or not _slot_match(sid, target_wid):
+                    continue
+                rr = str(s.get("repo_root") or "").strip()
+                out.append(
+                    _lease_dict(
+                        sid,
+                        mkp(rr) if rr else root,
+                        str(s.get("holder") or ""),
+                        str(s.get("session_sha256") or ""),
+                        _slot_branch(s),
+                        _STATE_MAP.get(str(s.get("state") or "active").lower(), "active"),
+                        repo=_slot_repo(s),
+                    )
                 )
-            )
+            return out
+
+        d = self._op(["status", "--project", root, "--json"])
+        leases = _collect(d)
+        if not leases and target_wid:
+            leases = _collect(self._op(["status", "--json"]))
         return {"leases": leases}
 
     def verify_session_lease(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -1397,13 +1481,44 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
 
     def commit_log(self, params: dict[str, Any]) -> dict[str, Any]:
         raw_base = params.get("base_ref")
-        rev = f"{_validate_git_arg(raw_base, 'base_ref')}..HEAD" if raw_base is not None else "HEAD"
+        base_ref = _validate_git_arg(raw_base, "base_ref") if raw_base is not None else None
+        payload: dict[str, Any] = {"base_ref": base_ref} if base_ref is not None else {}
+        try:
+            d = self._fs(
+                str(params["project_root"]),
+                "log",
+                str(params.get("workspace_id") or ""),
+                payload,
+            )
+            return {"commits": _normalize_fs_commits(d.get("commits"))}
+        except RuntimeError as err:
+            if "unsupported slotfs op" not in str(err).lower():
+                raise
+        rev = f"{base_ref}..HEAD" if base_ref is not None else "HEAD"
         res = self._git_exec(params, ["log", "--reverse", "--format=%x1e%H%x1f%P%x1f%B", rev, "--"])
         return {"commits": _parse_commit_log(str(res.get("stdout") or ""))}
 
     def compare_commits(self, params: dict[str, Any]) -> dict[str, Any]:
         base_oid = _validate_git_arg(params.get("base_oid"), "base_oid")
         head_oid = _validate_git_arg(params.get("head_oid"), "head_oid")
+        max_bytes = (
+            int(params["max_bytes"])
+            if params.get("max_bytes") is not None
+            else 4 * 1024 * 1024
+        )
+        try:
+            d = self._fs(
+                str(params["project_root"]),
+                "compare",
+                str(params.get("workspace_id") or ""),
+                {"base_oid": base_oid, "head_oid": head_oid, "max_bytes": max_bytes},
+            )
+            if bool(d.get("truncated")):
+                raise RuntimeError("compare_commits diff truncated (exceeded max_bytes)")
+            return {"files": _parse_unified_diff(str(d.get("diff") or ""))}
+        except RuntimeError as err:
+            if "unsupported slotfs op" not in str(err).lower():
+                raise
         res = self._git_exec(
             params,
             ["diff", "-M", "--no-color", "--no-ext-diff", base_oid, head_oid, "--"],

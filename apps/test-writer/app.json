@@ -31,6 +31,26 @@
   },
   "env_allowlist": [],
   "env_prefixes": [],
+  "guard": {
+    "trigger_tools": [
+      "slot_edit",
+      "slot_write",
+      "slot_put",
+      "slot_exec",
+      "write_file",
+      "edit_file",
+      "write_to_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "delete_file",
+      "move_file",
+      "create_file",
+      "notebook_edit"
+    ],
+    "trigger_commands": [
+      "git"
+    ]
+  },
   "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
   "tags": [
     "test-writer",

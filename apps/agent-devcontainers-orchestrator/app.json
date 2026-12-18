@@ -64,7 +64,29 @@
         "slot_id",
         "workspace_id"
       ]
-    }
+    },
+    "trigger_tools": [
+      "slot_acquire",
+      "slot_release",
+      "slot_status",
+      "slot_resume",
+      "slot_write",
+      "slot_edit",
+      "slot_exec",
+      "slot_read",
+      "slot_grep",
+      "slot_glob",
+      "slot_diff",
+      "slot_park",
+      "slot_put",
+      "acquire",
+      "release",
+      "resume",
+      "park"
+    ],
+    "trigger_commands": [
+      "devcontainer-orchestrator"
+    ]
   },
   "artifacts": {
     "windows-amd64": {
