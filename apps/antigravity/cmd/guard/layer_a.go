@@ -251,7 +251,7 @@ func unwrapShell(ps []shellTok) []shellTok {
 				}
 			}
 		case pwSet[ex]:
-			for i < n && strings.HasPrefix(strings.ToLower(ps[i].text), "-") {
+			for i < n && strings.HasPrefix(ps[i].text, "-") {
 				lo := strings.ToLower(ps[i].text)
 				if (lo == "-command" || lo == "-c") && i+1 < n {
 					parts := make([]string, 0, n-i-1)
@@ -270,13 +270,21 @@ func unwrapShell(ps []shellTok) []shellTok {
 				}
 				i++
 			}
+			if inl == nil && i+1 == n && (ps[i].quoted || strings.Contains(ps[i].text, " ")) {
+				inl = tokenizeShell(ps[i].text, false)
+			}
 		case ex == "cmd":
-			for i < n && strings.HasPrefix(strings.ToLower(ps[i].text), "/") {
-				if lo := strings.ToLower(ps[i].text); (lo == "/c" || lo == "/k") && i+1 < n {
+			for i < n && strings.HasPrefix(ps[i].text, "/") {
+				lo := strings.ToLower(ps[i].text)
+				if (lo == "/c" || lo == "/k") && i+1 < n {
 					inl = ps[i+1:]
 					if i+2 == n {
 						inl = tokenizeShell(ps[i+1].text, false)
 					}
+					break
+				}
+				if (strings.HasPrefix(lo, "/c") || strings.HasPrefix(lo, "/k")) && len(lo) > 2 {
+					inl = append(tokenizeShell(ps[i].text[2:], false), ps[i+1:]...)
 					break
 				}
 				i++
@@ -307,11 +315,9 @@ func isCmdMut(toks []string, redir bool) bool {
 	if mutCmds[c] {
 		return true
 	}
-	if c == "sed" || c == "perl" || c == "awk" {
-		for _, a := range toks[1:] {
-			if strings.HasPrefix(a, "-i") {
-				return true
-			}
+	for _, a := range toks[1:] {
+		if (c == "sed" || c == "perl" || c == "awk") && strings.HasPrefix(a, "-i") {
+			return true
 		}
 	}
 	if c == "git" {
@@ -417,13 +423,16 @@ func trustCLIReason(toks []string) string {
 			pos = append(pos, strings.ToLower(toks[i]))
 		}
 	}
-	get := func(idx int) string {
-		if idx < len(pos) {
-			return pos[idx]
-		}
-		return ""
+	var sub, act, act2 string
+	if len(pos) > 0 {
+		sub = pos[0]
 	}
-	sub, act, act2 := get(0), get(1), get(2)
+	if len(pos) > 1 {
+		act = pos[1]
+	}
+	if len(pos) > 2 {
+		act2 = pos[2]
+	}
 	switch {
 	case sub == "setup" && hasSource:
 		return "confirm trust-mutating delivery-gate setup --source"
@@ -447,13 +456,10 @@ func extractPaths(args map[string]any) []string {
 		}
 	}
 	for _, lk := range []string{"paths", "Includes", "includes"} {
-		switch v := args[lk].(type) {
-		case string:
-			if strings.TrimSpace(v) != "" {
-				out = append(out, v)
-			}
-		case []any:
-			for _, x := range v {
+		if s := strVal(args[lk]); s != "" {
+			out = append(out, s)
+		} else if arr, ok := args[lk].([]any); ok {
+			for _, x := range arr {
 				if s := strVal(x); s != "" {
 					out = append(out, s)
 				}
@@ -569,12 +575,7 @@ func evalLayerA(ts string, ea map[string]any, cwd, homeDir, stateDir string, has
 			toks[i] = t.text
 		}
 		mut := mutTools[ts] || (ts == "run_command" && isCmdMut(toks, hasRedir(kp) || hasRedir(sp)))
-		for _, tok := range toks {
-			if deny := checkPathToken(tok, cwd, sshHome, gh, homeDir, stateDir, mut, hasCfg); deny != nil {
-				return deny
-			}
-		}
-		for _, st := range sp {
+		for _, st := range append(append([]shellTok{}, kp...), sp...) {
 			if deny := checkPathToken(st.text, cwd, sshHome, gh, homeDir, stateDir, mut, hasCfg); deny != nil {
 				return deny
 			}

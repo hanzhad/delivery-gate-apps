@@ -77,6 +77,8 @@ func TestLayerAPluginAndDGHomeProtectedWrites(t *testing.T) {
 		`ruby -e "File.write('~/.gemini/config/plugins/delivery-gate/hooks.json','x')"`,
 		`perl -e "unlink('$DELIVERY_GATE_HOME/apps.lock.json')"`,
 		`perl -p -e "s/a/b/" ` + dghFile,
+		`pwsh "del ~/.gemini/config/plugins/delivery-gate/hooks.json"`,
+		`cmd /c"del ~/.gemini/config/plugins/delivery-gate/hooks.json"`,
 	} {
 		res := evalLayerA("run_command", map[string]any{"CommandLine": inlineMut}, tmp, homeDir, stateDir, false)
 		if res["decision"] != "deny" {
