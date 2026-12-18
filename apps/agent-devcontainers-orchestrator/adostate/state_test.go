@@ -47,6 +47,12 @@ func TestParseUnifiedDiffAndNormalizeCommits(t *testing.T) {
 	if len(commits) != 1 || commits[0]["sha"] != "abc123" || commits[0]["message"] != "feat: test" {
 		t.Fatalf("unexpected commits: %#v", commits)
 	}
+
+	noEOF := "diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n@@ -1 +1 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n"
+	noEOFFiles := ParseUnifiedDiff(noEOF)
+	if len(noEOFFiles) != 1 || noEOFFiles[0]["additions"] != 1 || noEOFFiles[0]["deletions"] != 1 || noEOFFiles[0]["added_bytes"] != 3 {
+		t.Fatalf("unexpected no-newline diff parse: %#v", noEOFFiles)
+	}
 }
 
 func TestCircuitBreakerAndGateReceipts(t *testing.T) {

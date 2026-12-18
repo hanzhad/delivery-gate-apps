@@ -305,7 +305,7 @@ func ParseUnifiedDiff(diffText string) []map[string]any {
 				cur.add, cur.addBytes, newRem = cur.add+1, cur.addBytes+len(line)-1, newRem-1
 			} else if strings.HasPrefix(line, "-") {
 				cur.del, oldRem = cur.del+1, oldRem-1
-			} else {
+			} else if strings.HasPrefix(line, " ") || line == "" {
 				oldRem, newRem = oldRem-1, newRem-1
 			}
 			inHunk = oldRem > 0 || newRem > 0
