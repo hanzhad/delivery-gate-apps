@@ -252,7 +252,7 @@ func TestGuardEvalV2ShortToolNamesAndManifest(t *testing.T) {
 		return map[string]any{"ok": true, "result": map[string]any{"commits": []any{map[string]any{"sha": strings.Repeat("c", 40), "message": "[test-writer] spec"}}}}
 	}
 
-	for _, tool := range []string{"slot_edit", "slot_write", "slot_put", "edit", "write", "put"} {
+	for _, tool := range []string{"slot_edit", "slot_write", "slot_put", "edit", "write", "put", "mcp_filesystem_write_file"} {
 		resp, _ := runInteractive(t, "guard.eval", map[string]any{
 			"tool_name": tool, "args": map[string]any{"path": "repo/src/app.py"}, "context": ctx,
 		}, emptyLog, nil)
@@ -260,6 +260,15 @@ func TestGuardEvalV2ShortToolNamesAndManifest(t *testing.T) {
 		if dec["action"] != "deny" {
 			t.Fatalf("expected deny for %s before commit, got %#v", tool, dec)
 		}
+	}
+
+	mcpResp, _ := runInteractive(t, "guard.eval", map[string]any{
+		"tool_name": "call_mcp_tool",
+		"args":      map[string]any{"ToolName": "edit", "Arguments": map[string]any{"path": "src/app.py"}},
+		"context":   ctx,
+	}, emptyLog, nil)
+	if mcpResp["result"].(map[string]any)["decision"].(map[string]any)["action"] != "deny" {
+		t.Fatalf("expected deny for call_mcp_tool(edit) before commit, got %#v", mcpResp)
 	}
 
 	okResp, _ := runInteractive(t, "guard.eval", map[string]any{

@@ -27,26 +27,27 @@ var (
 	executableTestExts = fieldSet(".py .sh .bash .zsh .bats .rb .pl .r .js .jsx .ts .tsx .mjs .cjs .rs .go .java .kt .c .cc .cpp .cs .swift .dart .php .scala .groovy .ex .exs .lua")
 	mutatingFileTools  = fieldSet("slot_edit slot_write slot_put edit write put write_file edit_file write_to_file replace_file_content multi_replace_file_content delete_file move_file create_file notebook_edit")
 	slotRelativeTools  = fieldSet("slot_edit slot_write slot_put edit write put")
+	knownMCPTools      = strings.Fields("multi_replace_file_content replace_file_content write_to_file notebook_edit delete_file create_file slot_write write_file slot_edit slot_exec edit_file move_file slot_put write edit exec put")
 	pathArgKeys        = strings.Fields("TargetFile target_file AbsolutePath Path path file_path target_path destination dest source src notebook_path remote_path")
 
-	assertionRe  = regexp.MustCompile(`(?:\bassert(?:_[A-Za-z0-9_]+|[A-Z][A-Za-z0-9_]*)?\b|\bexpect\s*\(|pytest\.raises\b|\bt\.(?:Fatal|Error)f?\b|\bshould(?:Be|Equal|Have|Match|Throw)\b|\.to(?:Be|Equal|Have|Match|Throw)\b)`)
-	skipMarkerRe = regexp.MustCompile(`(?:#\s*\[\s*ignore\b|\bpytest\.(?:mark\.)?skip(?:if)?\b|\bunittest\.skip(?:If|Unless)?\b|\bskipTest\s*\(|\bt\.Skip(?:f|Now)?\b|\b(?:xit|xdescribe|xtest)\b|(?:@|\.)skip(?:If|Unless)?\b|\bskip\s*\(|(?:^|[;&|]\s*)skip(?:\s|$))`)
-	pyTokRe      = regexp.MustCompile(`(""".*?"""|'''.*?'''|""".*$|'''.*$|#.*$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
-	hashTokRe    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(#.*)$`)
-	slashTokRe   = regexp.MustCompile(`"(?:\\.|[^"\\])*"|` + "`" + `(?:\\.|[^` + "`" + `\\])*` + "`" + `|'(?:\\.|[^'\\])*'|(//.*$|/\*.*?\*/|/\*.*$)`)
-	rustTokRe    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|(//.*$|/\*.*?\*/|/\*.*$)`)
-	mixedTokRe   = regexp.MustCompile(`"(?:\\.|[^"\\])*"|` + "`" + `(?:\\.|[^` + "`" + `\\])*` + "`" + `|'(?:\\.|[^'\\])*'|(//.*$|/\*.*?\*/|/\*.*$|#(?:[^\[].*|$))`)
-	globTokRe    = regexp.MustCompile(`\*\*/|\*\*|\*|\?|.`)
-	slashStarRe  = regexp.MustCompile(`^\s*\*(?:\s|$)`)
-	globCache    sync.Map
+	assertionRe   = regexp.MustCompile(`(?:\bassert(?:_[A-Za-z0-9_]+|[A-Z][A-Za-z0-9_]*)?\b|\bexpect\s*\(|pytest\.raises\b|\bt\.(?:Fatal|Error)f?\b|\bshould(?:Be|Equal|Have|Match|Throw)\b|\.to(?:Be|Equal|Have|Match|Throw)\b)`)
+	skipMarkerRe  = regexp.MustCompile(`(?:#\s*\[\s*ignore\b|\bpytest\.(?:mark\.)?skip(?:if)?\b|\bunittest\.skip(?:If|Unless)?\b|\bskipTest\s*\(|\bt\.Skip(?:f|Now)?\b|\b(?:xit|xdescribe|xtest)\b|(?:@|\.)skip(?:If|Unless)?\b|\bskip\s*\(|(?:^|[;&|]\s*)skip(?:\s|$))`)
+	pyTokRe       = regexp.MustCompile(`(""".*?"""|'''.*?'''|""".*$|'''.*$|#.*$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'`)
+	hashTokRe     = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(#.*)$`)
+	slashTokRe    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|` + "`" + `(?:\\.|[^` + "`" + `\\])*` + "`" + `|'(?:\\.|[^'\\])*'|(//.*$|/\*.*?\*/|/\*.*$)`)
+	rustTokRe     = regexp.MustCompile(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'|(//.*$|/\*.*?\*/|/\*.*$)`)
+	mixedTokRe    = regexp.MustCompile(`"(?:\\.|[^"\\])*"|` + "`" + `(?:\\.|[^` + "`" + `\\])*` + "`" + `|'(?:\\.|[^'\\])*'|(//.*$|/\*.*?\*/|/\*.*$|#(?:[^\[].*|$))`)
+	globTokRe     = regexp.MustCompile(`\*\*/|\*\*|\*|\?|.`)
+	slashStarRe   = regexp.MustCompile(`^\s*\*(?:\s|$)`)
+	globCache     sync.Map
+	verifyActions = map[string]map[string]any{"verify": {"read_only": true, "mutating": false, "description": "Validate existing [test-writer] commit and post-test-writer assertions."}}
+	healthPayload = map[string]any{"test_writer": map[string]any{"registered": true, "enabled": true}}
 )
 
 type SizePolicy struct{ TestGlobs, GeneratedGlobs, FixtureGlobs, NonProdGlobs []string }
 type ChangedFile struct {
 	Path         string `json:"path"`
 	Additions    int    `json:"additions"`
-	Deletions    int    `json:"deletions"`
-	AddedBytes   int    `json:"added_bytes"`
 	Status       string `json:"status"`
 	PreviousPath string `json:"previous_path"`
 	Patch        string `json:"patch"`
@@ -298,8 +299,7 @@ func decodeInto(raw, dst any) {
 		_ = json.Unmarshal(b, dst)
 	}
 }
-func sizePolicyFromCtx(ctx map[string]any) *SizePolicy {
-	rawOpt := asMap(ctx["options"])
+func sizePolicyFromOpts(rawOpt map[string]any) *SizePolicy {
 	opt := mergeMaps(asMap(rawOpt["options"]), rawOpt)
 	delete(opt, "options")
 	size := opt
@@ -338,14 +338,9 @@ func toChangedFiles(raw any) []ChangedFile {
 	return out
 }
 func tightenContract(reason string, details map[string]any) map[string]any {
-	return map[string]any{
-		"decision": "tighten", "reason": reason,
-		"verdict": map[string]any{"exit_code": 3, "status": "FIX_CONTRACT", "allow_admin": false, "reason": reason, "details": map[string]any{"test_writer": details}},
-	}
+	return map[string]any{"decision": "tighten", "reason": reason, "verdict": map[string]any{"exit_code": 3, "status": "FIX_CONTRACT", "allow_admin": false, "reason": reason, "details": map[string]any{"test_writer": details}}}
 }
-func comparePair(app *sdk.App, method string, baseParams map[string]any, baseOID, twSHA, headOID string, fallback any) ([]ChangedFile, []ChangedFile, error) {
-	var b2t, t2h []ChangedFile
-	var err error
+func comparePair(app *sdk.App, method string, baseParams map[string]any, baseOID, twSHA, headOID string, fallback any) (b2t, t2h []ChangedFile, err error) {
 	call := func(b, h string) ([]ChangedFile, error) {
 		raw, e := app.CallHost(method, mergeMaps(baseParams, map[string]any{"base_oid": b, "head_oid": h}))
 		return toChangedFiles(raw), e
@@ -371,9 +366,6 @@ func firstParentOf(commits []CommitInfo, tw *CommitInfo) string {
 	}
 	return ""
 }
-func actionsMetadata() map[string]map[string]any {
-	return map[string]map[string]any{"verify": {"read_only": true, "mutating": false, "description": "Validate existing [test-writer] commit and post-test-writer assertions."}}
-}
 func extractFilePaths(tokens []string, args any, ctx map[string]any, toolName string) []string {
 	var raw []string
 	if m, ok := args.(map[string]any); ok {
@@ -384,17 +376,15 @@ func extractFilePaths(tokens []string, args any, ctx map[string]any, toolName st
 		}
 		raw = append(raw, asStrSlice(m["paths"])...)
 	} else {
-		for _, t := range tokens {
-			if s := strings.TrimSpace(t); s != "" && !strings.HasPrefix(s, "-") {
-				raw = append(raw, s)
-			}
-		}
+		raw = tokens
 	}
 	pr := strings.TrimRight(strings.TrimSpace(strings.ReplaceAll(asStr(ctx["project_root"]), "\\", "/")), "/")
-	repoDir := pr[strings.LastIndex(pr, "/")+1:]
-	out := make([]string, 0, len(raw))
+	repoDir, out := pr[strings.LastIndex(pr, "/")+1:], make([]string, 0, len(raw))
 	for _, p := range raw {
 		s := strings.TrimSpace(strings.ReplaceAll(p, "\\", "/"))
+		if s == "" || strings.HasPrefix(s, "-") {
+			continue
+		}
 		if pr != "" && strings.HasPrefix(s, pr+"/") {
 			s = s[len(pr)+1:]
 		}
@@ -414,34 +404,32 @@ type twApp struct {
 
 func newApp() *sdk.App {
 	tw := &twApp{defaultOpts: map[string]any{}, defaultBranch: "main"}
-	tw.app = sdk.NewApp(sdk.AppMeta{Name: "test-writer", Version: "0.3.0", Provides: []string{"reviewer", "hooks", "guard"}, CountsTowardBreaker: true, Actions: actionsMetadata()})
+	tw.app = sdk.NewApp(sdk.AppMeta{Name: "test-writer", Version: "0.3.0", Provides: []string{"reviewer", "hooks", "guard"}, CountsTowardBreaker: true, Actions: verifyActions})
 	tw.app.OnInitialize = func(_ map[string]any) error {
 		tw.defaultRepo, tw.defaultBranch, tw.defaultRoot, tw.defaultOpts = asStr(tw.app.Config["repo"]), firstNonEmpty(asStr(tw.app.Config["default_branch"]), "main"), asStr(tw.app.Config["project_root"]), mergeMaps(asMap(tw.app.Config["options"]))
 		return nil
 	}
-	tw.app.Register("reviewer.health", func(_ map[string]any) (any, error) { return tw.health(), nil })
+	tw.app.Register("reviewer.health", func(_ map[string]any) (any, error) { return healthPayload, nil })
 	tw.app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) { return map[string]any{"marker": nil}, nil })
-	tw.app.Register("action.describe", func(_ map[string]any) (any, error) { return map[string]any{"actions": actionsMetadata()}, nil })
+	tw.app.Register("action.describe", func(_ map[string]any) (any, error) { return map[string]any{"actions": verifyActions}, nil })
 	tw.app.Register("reviewer.evaluate", tw.evaluate)
 	tw.app.Register("action.run", tw.actionRun)
 	tw.app.Register("guard.eval", tw.guardEval)
 	return tw.app
-}
-func (t *twApp) health() map[string]any {
-	return map[string]any{"test_writer": map[string]any{"registered": true, "enabled": true}}
 }
 func (t *twApp) evaluate(params map[string]any) (any, error) {
 	pr, ok := params["pr"].(map[string]any)
 	if !ok || pr == nil {
 		return nil, sdk.InvalidParamsError("missing pr", nil)
 	}
-	ctx, h := asMap(params["context"]), t.health()
+	ctx, h := asMap(params["context"]), healthPayload
 	opts := mergeMaps(t.defaultOpts, asMap(ctx["options"]))
-	if asBool(ctx["is_rollup"]) {
-		return map[string]any{"status": "CLEAN", "reason": "rollup", "finding_commits": []string{}, "health": h}, nil
-	}
-	if asBool(opts["skip_test_writer"]) {
-		return map[string]any{"status": "CLEAN", "reason": "skipped", "finding_commits": []string{}, "health": h}, nil
+	if asBool(ctx["is_rollup"]) || asBool(opts["skip_test_writer"]) {
+		reason := "skipped"
+		if asBool(ctx["is_rollup"]) {
+			reason = "rollup"
+		}
+		return map[string]any{"status": "CLEAN", "reason": reason, "finding_commits": []string{}, "health": h}, nil
 	}
 	commits, headSHA, fc := toCommits(pr["commits"]), firstNonEmpty(asStr(ctx["head_sha"]), asStr(pr["head_sha"])), []string{}
 	if headSHA != "" {
@@ -456,7 +444,7 @@ func (t *twApp) evaluate(params map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if res := validateTestWriter(commits, b2t, t2h, sizePolicyFromCtx(map[string]any{"options": opts})); !res.Valid {
+	if res := validateTestWriter(commits, b2t, t2h, sizePolicyFromOpts(opts)); !res.Valid {
 		return map[string]any{"status": "FINDINGS", "reason": res.Reason, "finding_commits": fc, "health": h}, nil
 	}
 	return map[string]any{"status": "CLEAN", "reason": "ok", "finding_commits": []string{}, "health": h}, nil
@@ -494,7 +482,7 @@ func (t *twApp) actionRun(params map[string]any) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		res := validateTestWriter(commits, b2t, t2h, sizePolicyFromCtx(map[string]any{"options": opts}))
+		res := validateTestWriter(commits, b2t, t2h, sizePolicyFromOpts(opts))
 		tf := res.TestFiles
 		if tf == nil {
 			tf = []string{}
@@ -520,19 +508,15 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 	if asBool(opts["skip_test_writer"]) {
 		return sdk.GuardAllowResult("test-writer skipped via option"), nil
 	}
-	toolName := strings.TrimSpace(asStr(params["tool_name"]))
-	toolName = toolName[strings.LastIndex(toolName, ":")+1:]
-	if i := strings.LastIndex(toolName, "__"); i >= 0 {
-		toolName = toolName[i+2:]
-	}
+	toolName, args := unwrapToolCall(asStr(params["tool_name"]), params["args"])
 	if !mutatingFileTools[toolName] {
 		return sdk.GuardAllowResult(""), nil
 	}
-	paths := extractFilePaths(asStrSlice(params["tokens"]), params["args"], ctx, toolName)
+	paths := extractFilePaths(asStrSlice(params["tokens"]), args, ctx, toolName)
 	if len(paths) == 0 {
 		return sdk.GuardAllowResult(""), nil
 	}
-	pol, hasProd := sizePolicyFromCtx(map[string]any{"options": opts}), false
+	pol, hasProd := sizePolicyFromOpts(opts), false
 	for _, p := range paths {
 		if classifyPath(p, pol) == "prod" {
 			hasProd = true
@@ -562,5 +546,44 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 		return sdk.GuardDenyResult("Production edit blocked: create a '[test-writer] ' commit before editing production files."), nil
 	}
 	return sdk.GuardAllowResult("ok"), nil
+}
+func stripToolPrefix(s string) string {
+	s = strings.TrimSpace(s)
+	s = s[strings.LastIndex(s, ":")+1:]
+	if i := strings.LastIndex(s, "__"); i >= 0 {
+		return s[i+2:]
+	}
+	return s
+}
+func unwrapToolCall(toolName string, args any) (string, any) {
+	tn, cur := stripToolPrefix(toolName), args
+	if tn == "call_mcp_tool" {
+		if m, ok := cur.(map[string]any); ok {
+			if inner := firstNonEmpty(asStr(m["ToolName"]), asStr(m["tool_name"]), asStr(m["name"])); inner != "" {
+				tn = stripToolPrefix(inner)
+			}
+			ra, ok := m["Arguments"]
+			if !ok {
+				ra = m["arguments"]
+			}
+			if s, ok := ra.(string); ok {
+				p := map[string]any{}
+				_ = json.Unmarshal([]byte(s), &p)
+				ra = p
+			}
+			cur = ra
+		}
+	}
+	if strings.HasPrefix(tn, "mcp_") {
+		for _, k := range knownMCPTools {
+			if strings.HasSuffix(tn, "_"+k) {
+				return k, cur
+			}
+		}
+		if parts := strings.SplitN(tn, "_", 3); len(parts) == 3 && parts[2] != "" {
+			return parts[2], cur
+		}
+	}
+	return tn, cur
 }
 func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
