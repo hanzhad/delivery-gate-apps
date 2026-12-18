@@ -59,7 +59,7 @@ _PROTECTED_TOKENS = (*_PROTECTED_PATH_TOKENS, "orchestrator.sock", "container_si
 _MAX_DC_FILES, _MAX_DC_BYTES = 256, 1 << 20
 _CONFIG_SOURCES = frozenset(("auto", "local", "remote"))
 _GENERIC_HOLDERS = frozenset("agent worker coordinator subagent user default owner main assistant".split())
-_RO_SEARCH_LIST_TOOLS = frozenset("read_file grep_search find_by_name list_dir slot_read slot_grep slot_glob".split())
+_RO_SEARCH_LIST_TOOLS = frozenset("read_file grep_search find_by_name list_dir slot_read slot_grep slot_glob read grep glob".split())
 _SLOT_MCP_BIND_TOOLS = frozenset((
     "acquire",
     "resume",
@@ -70,7 +70,8 @@ _SLOT_MCP_BIND_TOOLS = frozenset((
     "slot_park",
     "slot_release",
 ))
-_SLOT_COORD_MUT_TOOLS = frozenset(("slot_write", "slot_edit", "slot_put"))
+_SLOT_COORD_MUT_TOOLS = frozenset(("slot_write", "slot_edit", "slot_put", "write", "edit", "put"))
+_SLOT_EXEC_TOOLS = frozenset(("slot_exec", "exec"))
 _CMD_ARG_KEYS = ("CommandLine", "commandLine", "command", "cmd", "argv")
 _MUTATING_CMDS = frozenset(
     "rm mv cp tee chmod chown ln touch mkdir rmdir truncate dd install patch mktemp".split()
@@ -569,7 +570,9 @@ def _norm_tool_name(raw: Any) -> str:
         "slot_acquire", "slot_release", "slot_status", "slot_resume",
         "slot_write", "slot_edit", "slot_exec", "slot_read",
         "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_put",
-        "acquire", "release", "resume", "park",
+        "acquire", "release", "status", "resume",
+        "write", "edit", "exec", "read",
+        "grep", "glob", "diff", "park", "put",
     )
     for s in known:
         if c.endswith("_" + s):
@@ -1790,7 +1793,7 @@ class AgentDevcontainersOrchestratorApp(StdioApp):
             if hit:
                 return _dec("deny", "protected engine state")
 
-        if bool(ctx_map.get("is_coordinator")) and (ts in _SLOT_COORD_MUT_TOOLS or (ts == "slot_exec" and _is_slot_exec_mutating(tokens, args))):
+        if bool(ctx_map.get("is_coordinator")) and (ts in _SLOT_COORD_MUT_TOOLS or (ts in _SLOT_EXEC_TOOLS and _is_slot_exec_mutating(tokens, args))):
             return _dec("deny", "coordinator barrier")
 
         if ts in _SLOT_MCP_BIND_TOOLS and isinstance(args, Mapping):
