@@ -25,18 +25,19 @@ var (
 	homeVarRe    = regexp.MustCompile(`(?i)\$\{HOME\}|\$HOME(?:/|\\|$)|\$env:USERPROFILE(?:/|\\|$)|%USERPROFILE%`)
 	multiSlashRe = regexp.MustCompile(`/+`)
 
-	extList  = []string{".exe", ".cmd", ".bat", ".ps1", ".sh", ".py"}
-	shSet    = setOf("bash", "sh", "dash", "zsh")
-	pwSet    = setOf("pwsh", "powershell")
-	opsSet   = setOf("&&", "||", ";", "|", "&", "\n")
-	redirOps = setOf(">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>")
-	mutTools = setOf("write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "delete_file", "move_file", "create_file", "notebook_edit")
-	pathKeys = []string{"TargetFile", "target_file", "Path", "path", "file_path", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "target_path", "destination", "dest", "source", "src"}
-	mutCmds  = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp", "set-content", "add-content", "out-file", "remove-item", "move-item", "copy-item", "new-item", "rename-item", "clear-content", "del", "erase", "rd", "copy", "move", "ren", "rename")
-	mutGit   = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")
-	repCmds  = setOf("sudo", "winget", "choco")
-	envOK    = setOf(".env.example", ".env.sample", ".env.template")
-	decRank  = map[string]int{"allow": 0, "rewrite": 1, "ask": 2, "force_ask": 2, "deny": 3}
+	extList    = []string{".exe", ".cmd", ".bat", ".ps1", ".sh", ".py"}
+	shSet      = setOf("bash", "sh", "dash", "zsh")
+	pwSet      = setOf("pwsh", "powershell")
+	opsSet     = setOf("&&", "||", ";", "|", "&", "\n")
+	redirOps   = setOf(">", ">>", ">|", "&>", "1>", "2>", "1>>", "2>>")
+	mutTools   = setOf("write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "delete_file", "move_file", "create_file", "notebook_edit")
+	pathKeys   = []string{"TargetFile", "target_file", "Path", "path", "file_path", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "target_path", "destination", "dest", "source", "src"}
+	mutCmds    = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp", "set-content", "add-content", "out-file", "remove-item", "move-item", "copy-item", "new-item", "rename-item", "clear-content", "del", "erase", "rd", "copy", "move", "ren", "rename")
+	mutGit     = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")
+	repCmds    = setOf("sudo", "winget", "choco")
+	envOK      = setOf(".env.example", ".env.sample", ".env.template")
+	pwValFlags = setOf("-executionpolicy", "-ep", "-windowstyle", "-w", "-outputformat", "-of", "-inputformat", "-if", "-workingdirectory", "-wd", "-configurationname", "-settingsfile", "-custompipename")
+	decRank    = map[string]int{"allow": 0, "rewrite": 1, "ask": 2, "force_ask": 2, "deny": 3}
 )
 
 func setOf(items ...string) map[string]bool {
@@ -74,11 +75,8 @@ func cmdName(tok string) string {
 
 func expandHomeVars(raw string) string {
 	s := strings.Trim(strings.TrimSpace(raw), `"'`)
-	if s == "" {
-		return ""
-	}
 	home, _ := os.UserHomeDir()
-	if home == "" {
+	if s == "" || home == "" {
 		return s
 	}
 	s = homeVarRe.ReplaceAllStringFunc(s, func(match string) string {
@@ -270,6 +268,13 @@ func unwrapShell(ps []shellTok) []shellTok {
 					}
 					inl = tokenizeShell(strings.Join(parts, " "), false)
 					break
+				}
+				if lo == "-file" || lo == "-f" {
+					i++
+					break
+				}
+				if pwValFlags[lo] && i+1 < n {
+					i++
 				}
 				i++
 			}

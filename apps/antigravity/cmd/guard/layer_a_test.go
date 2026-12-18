@@ -82,6 +82,7 @@ func TestLayerAShellUnwrappingHostToolsAndTrustCLI(t *testing.T) {
 		`bash -c "sudo apt update"`,
 		`env FOO=1 sh -c "winget install foo"`,
 		`pwsh -Command "choco upgrade bar"`,
+		`pwsh -ExecutionPolicy Bypass -Command "sudo apt update"`,
 		`cmd /c sudo whoami`,
 		`delivery-gate app install demo`,
 		`delivery-gate app source add https://example.com/index.json --name corp`,
@@ -93,6 +94,13 @@ func TestLayerAShellUnwrappingHostToolsAndTrustCLI(t *testing.T) {
 		if res["decision"] != "force_ask" {
 			t.Fatalf("cmd %q: decision = %v, want force_ask", cmd, res["decision"])
 		}
+	}
+
+	pwDeny := evalLayerA("run_command", map[string]any{
+		"CommandLine": `pwsh -ep Bypass -Command "del ~/.gemini/config/plugins/delivery-gate/hooks.json"`,
+	}, tmp, homeDir, stateDir, false)
+	if pwDeny["decision"] != "deny" {
+		t.Fatalf("pwsh -ep Bypass protected write: decision = %v, want deny", pwDeny["decision"])
 	}
 
 	for _, safeCmd := range []string{
