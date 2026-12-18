@@ -1,0 +1,482 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+)
+
+var (
+	sha40Re     = regexp.MustCompile(`\b([0-9a-fA-F]{40})\b`)
+	fullSHA40Re = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)
+	driftHints  = []string{"409", "422", "match-head", "mismatch", "modified", "expected head"}
+)
+
+func requirePRNumber(params map[string]any) (int, error) {
+	raw, ok := params["pr_number"]
+	if !ok {
+		return 0, sdk.InvalidParamsError("missing pr_number", nil)
+	}
+	if _, isBool := raw.(bool); isBool {
+		return 0, sdk.InvalidParamsError("pr_number must be an integer", nil)
+	}
+	n := mapInt(params, "pr_number")
+	if n <= 0 {
+		return 0, sdk.InvalidParamsError("pr_number must be positive", nil)
+	}
+	return n, nil
+}
+
+func (g *githubApp) reviewDecision(repo string, prNum int, pr map[string]any) (string, error) {
+	for _, k := range []string{"reviewDecision", "review_decision"} {
+		if _, ok := pr[k]; ok {
+			return strings.ToUpper(strings.TrimSpace(mapStr(pr, k, ""))), nil
+		}
+	}
+	res, err := invokeRunner(g.runner, []string{"gh", "pr", "view", strconv.Itoa(prNum), "--repo", repo, "--json", "reviewDecision"}, nil)
+	if err != nil {
+		if sdk.IsBlockedInfra(err) {
+			return "", err
+		}
+		return "ERROR", nil
+	}
+	if res.ExitCode != 0 {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = strings.TrimSpace(res.Stdout)
+		}
+		if isInfraError(msg, res.ExitCode) {
+			if msg == "" {
+				msg = "gh pr view failed"
+			}
+			return "", sdk.BlockedInfraError(msg, nil)
+		}
+		return "ERROR", nil
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(res.Stdout)), &data); err != nil {
+		return "ERROR", nil
+	}
+	if _, ok := data["reviewDecision"]; !ok {
+		return "ERROR", nil
+	}
+	return strings.ToUpper(strings.TrimSpace(mapStr(data, "reviewDecision", ""))), nil
+}
+
+func (g *githubApp) collectChecks(repo, sha string) ([]any, error) {
+	if sha == "" {
+		return []any{}, nil
+	}
+	listFn := func(sub, key string) ([]any, error) { return ghList(g.runner, "repos/"+repo+"/"+sub, key) }
+	rawRuns, err := listFn("commits/"+sha+"/check-runs", "check_runs")
+	if err != nil {
+		return nil, err
+	}
+	var out []map[string]any
+	for _, item := range rawRuns {
+		c, _ := item.(map[string]any)
+		out = append(out, map[string]any{"name": mapStr(c, "name", ""), "status": mapStr(c, "status", ""), "conclusion": c["conclusion"], "steps": []any{}, "is_commit_status": false})
+	}
+	wfRuns, err := listFn("actions/runs?head_sha="+sha, "workflow_runs")
+	if err != nil {
+		return nil, err
+	}
+	for _, rItem := range wfRuns {
+		run, _ := rItem.(map[string]any)
+		rid := mapStr(run, "id", "")
+		if rid == "" {
+			continue
+		}
+		jobs, err := listFn("actions/runs/"+rid+"/jobs", "jobs")
+		if err != nil {
+			return nil, err
+		}
+		for _, jItem := range jobs {
+			job, _ := jItem.(map[string]any)
+			steps := []any{}
+			if rawSteps, ok := job["steps"].([]any); ok {
+				for _, sItem := range rawSteps {
+					sm, _ := sItem.(map[string]any)
+					steps = append(steps, map[string]any{"name": mapStr(sm, "name", ""), "status": mapStr(sm, "status", ""), "conclusion": sm["conclusion"]})
+				}
+			}
+			cr := map[string]any{"name": mapStr(job, "name", mapStr(run, "name", "")), "status": mapStr(job, "status", ""), "conclusion": job["conclusion"], "steps": steps, "is_commit_status": false}
+			replaced := false
+			for i, ex := range out {
+				if ex["is_commit_status"] == false && ex["name"] == cr["name"] && len(ex["steps"].([]any)) == 0 {
+					out[i], replaced = cr, true
+					break
+				}
+			}
+			if !replaced {
+				out = append(out, cr)
+			}
+		}
+	}
+	statuses, err := listFn("commits/"+sha+"/statuses", "")
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	for _, sItem := range statuses {
+		st, _ := sItem.(map[string]any)
+		ctx := mapStr(st, "context", "")
+		if seen[ctx] {
+			continue
+		}
+		seen[ctx] = true
+		rawState := strings.ToLower(mapStr(st, "state", ""))
+		status, concl := "completed", any("failure")
+		if rawState == "pending" {
+			status, concl = "in_progress", nil
+		} else if rawState == "success" {
+			concl = "success"
+		}
+		out = append(out, map[string]any{"name": ctx, "status": status, "conclusion": concl, "steps": []any{}, "is_commit_status": true})
+	}
+	res := make([]any, len(out))
+	for i, item := range out {
+		res[i] = item
+	}
+	return res, nil
+}
+
+func (g *githubApp) fetchPRSnapshot(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	prNum, err := requirePRNumber(params)
+	if err != nil {
+		return nil, err
+	}
+	base := fmt.Sprintf("pulls/%d", prNum)
+	rawPR, err := ghAPI(g.runner, "repos/"+repo+"/"+base, false, "GET", nil)
+	if err != nil {
+		return nil, err
+	}
+	pr, _ := rawPR.(map[string]any)
+	sha := mapStr(pr["head"], "sha", "")
+	files, filesStatus := []any{}, "ok"
+	if rawFiles, fErr := ghList(g.runner, "repos/"+repo+"/"+base+"/files", ""); fErr != nil {
+		if sdk.IsBlockedInfra(fErr) {
+			return nil, fErr
+		}
+		filesStatus = "error"
+	} else {
+		for _, f := range rawFiles {
+			if fm, ok := f.(map[string]any); ok {
+				files = append(files, changedFile(fm))
+			}
+		}
+	}
+	rawCommits, err := ghList(g.runner, "repos/"+repo+"/"+base+"/commits", "")
+	if err != nil {
+		return nil, err
+	}
+	commits := make([]any, 0, len(rawCommits))
+	for _, c := range rawCommits {
+		cm, _ := c.(map[string]any)
+		parents := []string{}
+		if rawP, ok := cm["parents"].([]any); ok {
+			for _, p := range rawP {
+				if ps := mapStr(p, "sha", ""); ps != "" {
+					parents = append(parents, ps)
+				}
+			}
+		}
+		commits = append(commits, map[string]any{"sha": mapStr(cm, "sha", ""), "message": mapStr(cm["commit"], "message", ""), "parents": parents})
+	}
+	rawReviews, err := ghList(g.runner, "repos/"+repo+"/"+base+"/reviews", "")
+	if err != nil {
+		return nil, err
+	}
+	reviews := make([]any, 0, len(rawReviews))
+	for _, rv := range rawReviews {
+		rm, _ := rv.(map[string]any)
+		u, _ := rm["user"].(map[string]any)
+		login := mapStr(u, "login", "")
+		reviews = append(reviews, map[string]any{
+			"author": login, "state": strings.ToUpper(mapStr(rm, "state", "")), "commit_oid": mapStr(rm, "commit_id", ""),
+			"is_bot": mapStr(u, "type", "") == "Bot" || strings.HasSuffix(login, "[bot]"),
+			"body":   mapStr(rm, "body", ""), "submitted_at": mapStr(rm, "submitted_at", mapStr(rm, "submittedAt", "")),
+		})
+	}
+	rawComments, err := ghList(g.runner, fmt.Sprintf("repos/%s/issues/%d/comments", repo, prNum), "")
+	if err != nil {
+		return nil, err
+	}
+	comments := make([]any, 0, len(rawComments))
+	for _, cm := range rawComments {
+		c, _ := cm.(map[string]any)
+		comments = append(comments, map[string]any{"id": mapStr(c, "id", ""), "author": mapStr(c["user"], "login", ""), "body": mapStr(c, "body", ""), "created_at": mapStr(c, "created_at", "")})
+	}
+	checks, err := g.collectChecks(repo, sha)
+	if err != nil {
+		return nil, err
+	}
+	rd, err := g.reviewDecision(repo, prNum, pr)
+	if err != nil {
+		return nil, err
+	}
+	return prSnapshot(repo, pr, map[string]any{
+		"files_status": filesStatus, "changed_files": files, "commits": commits,
+		"checks": checks, "reviews": reviews, "comments": comments, "review_decision": rd,
+	}), nil
+}
+
+func escapeGitRef(ref string) string {
+	parts := strings.Split(ref, "/")
+	for i, seg := range parts {
+		parts[i] = url.PathEscape(seg)
+	}
+	return strings.Join(parts, "/")
+}
+
+func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	branch, fromRef := strings.TrimSpace(mapStr(params, "branch", "")), strings.TrimSpace(mapStr(params, "from_ref", ""))
+	if branch == "" || fromRef == "" {
+		return nil, sdk.InvalidParamsError("missing branch or from_ref", nil)
+	}
+	rp := "repos/" + repo
+	lookup := func(ref string) (ExecResult, error) {
+		return invokeRunner(g.runner, []string{"gh", "api", rp + "/git/ref/heads/" + escapeGitRef(ref)}, nil)
+	}
+	res, err := lookup(branch)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode == 0 {
+		var d map[string]any
+		if err := json.Unmarshal([]byte(res.Stdout), &d); err == nil {
+			return map[string]any{"sha": mapStr(d["object"], "sha", "")}, nil
+		}
+	}
+	errMsg := strings.TrimSpace(res.Stderr)
+	if errMsg == "" {
+		errMsg = strings.TrimSpace(res.Stdout)
+	}
+	if isInfraError(errMsg, res.ExitCode) || !is404(errMsg) {
+		return nil, raiseGHError(res, "branch lookup failed")
+	}
+	fromRes, err := lookup(fromRef)
+	if err != nil {
+		return nil, err
+	}
+	var oid string
+	if fromRes.ExitCode == 0 {
+		var d map[string]any
+		_ = json.Unmarshal([]byte(fromRes.Stdout), &d)
+		oid = mapStr(d["object"], "sha", "")
+	} else {
+		fErr := strings.TrimSpace(fromRes.Stderr)
+		if fErr == "" {
+			fErr = strings.TrimSpace(fromRes.Stdout)
+		}
+		if isInfraError(fErr, fromRes.ExitCode) || !is404(fErr) {
+			return nil, raiseGHError(fromRes, "base branch lookup failed")
+		}
+		cRaw, err := ghAPI(g.runner, rp+"/commits/"+escapeGitRef(fromRef), false, "GET", nil)
+		if err != nil {
+			return nil, err
+		}
+		oid = mapStr(cRaw, "sha", "")
+	}
+	if _, err := ghAPI(g.runner, rp+"/git/refs", false, "POST", map[string]any{"ref": "refs/heads/" + branch, "sha": oid}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"sha": oid}, nil
+}
+
+func (g *githubApp) createPR(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	title, head, base := strings.TrimSpace(mapStr(params, "title", "")), strings.TrimSpace(mapStr(params, "head", "")), strings.TrimSpace(mapStr(params, "base", ""))
+	if title == "" || head == "" || base == "" {
+		return nil, sdk.InvalidParamsError("missing title, head, or base", nil)
+	}
+	raw, err := ghAPI(g.runner, "repos/"+repo+"/pulls", false, "POST", map[string]any{"title": title, "head": head, "base": base, "body": mapStr(params, "body", "")})
+	if err != nil {
+		return nil, err
+	}
+	m, _ := raw.(map[string]any)
+	num := mapInt(m, "number")
+	if num <= 0 {
+		return nil, sdk.NewError("FORGE_ERROR", "missing pull request number", nil)
+	}
+	return map[string]any{"number": num}, nil
+}
+
+func (g *githubApp) assignPR(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	prNum, err := requirePRNumber(params)
+	if err != nil {
+		return nil, err
+	}
+	rawList, ok := params["assignees"].([]any)
+	if !ok {
+		return nil, sdk.InvalidParamsError("assignees must be a sequence of logins", nil)
+	}
+	assignees, seen := []string{}, map[string]bool{}
+	for _, item := range rawList {
+		if item == nil {
+			continue
+		}
+		if _, isBool := item.(bool); isBool {
+			continue
+		}
+		if login := strings.TrimSpace(fmt.Sprint(item)); login != "" && !seen[login] {
+			seen[login] = true
+			assignees = append(assignees, login)
+		}
+	}
+	if len(assignees) == 0 {
+		return map[string]any{"ok": true, "assignees": []string{}}, nil
+	}
+	res, err := invokeRunner(g.runner, []string{"gh", "pr", "edit", strconv.Itoa(prNum), "--repo", repo, "--add-assignee", strings.Join(assignees, ",")}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 {
+		return nil, raiseGHError(res, "assign_pr failed")
+	}
+	return map[string]any{"ok": true, "assignees": assignees}, nil
+}
+
+func (g *githubApp) postComment(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	prNum, err := requirePRNumber(params)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/issues/%d/comments", repo, prNum), false, "POST", map[string]any{"body": mapStr(params, "body", "")}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (g *githubApp) currentActor(_ map[string]any) (any, error) {
+	if g.actor != nil {
+		return map[string]any{"actor": *g.actor}, nil
+	}
+	if res, err := invokeRunner(g.runner, []string{"gh", "api", "user", "--jq", ".login"}, nil); err == nil && res.ExitCode == 0 {
+		if login := strings.TrimSpace(res.Stdout); login != "" {
+			g.actor = &login
+			return map[string]any{"actor": login}, nil
+		}
+	}
+	return map[string]any{"actor": ""}, nil
+}
+
+func (g *githubApp) approvePR(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	prNum, err := requirePRNumber(params)
+	if err != nil {
+		return nil, err
+	}
+	headSHA := strings.TrimSpace(mapStr(params, "head_sha", ""))
+	if headSHA == "" {
+		return nil, sdk.InvalidParamsError("missing head_sha", nil)
+	}
+	msg := mapStr(params, "body", "")
+	if msg == "" {
+		short := headSHA
+		if len(short) > 12 {
+			short = short[:12]
+		}
+		msg = "delivery-gate: approved verified head " + short
+	}
+	res, err := invokeRunner(g.runner, []string{"gh", "api", fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, prNum), "-X", "POST", "-f", "event=APPROVE", "-f", "commit_id=" + headSHA, "-f", "body=" + msg}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode != 0 {
+		return nil, raiseGHError(res, "approve_pr failed")
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (g *githubApp) squashMerge(params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	prNum, err := requirePRNumber(params)
+	if err != nil {
+		return nil, err
+	}
+	expSHA := strings.TrimSpace(mapStr(params, "expected_head_sha", ""))
+	if expSHA == "" {
+		return nil, sdk.InvalidParamsError("missing expected_head_sha", nil)
+	}
+	res, err := invokeRunner(g.runner, []string{"gh", "pr", "merge", strconv.Itoa(prNum), "--repo", repo, "--squash", "--match-head-commit", expSHA}, nil)
+	if err != nil {
+		return nil, err
+	}
+	if res.ExitCode == 0 {
+		if m := sha40Re.FindStringSubmatch(res.Stdout); len(m) > 1 {
+			return map[string]any{"merged": true, "merge_commit_oid": m[1], "drifted": false, "error": nil}, nil
+		}
+		lastErr := ""
+		for idx := 0; idx < 3; idx++ {
+			if raw, pErr := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil); pErr != nil {
+				lastErr = pErr.Error()
+			} else if oid := mapStr(raw, "merge_commit_sha", ""); fullSHA40Re.MatchString(oid) {
+				return map[string]any{"merged": true, "merge_commit_oid": oid, "drifted": false, "error": nil}, nil
+			} else if oid != "" {
+				lastErr = "invalid merge_commit_sha: " + oid
+			} else {
+				lastErr = "missing merge_commit_sha"
+			}
+			if idx < 2 {
+				g.sleepFn(500 * time.Millisecond)
+			}
+		}
+		if lastErr == "" {
+			lastErr = "missing merge_commit_sha"
+		}
+		return map[string]any{"merged": true, "merge_commit_oid": "", "drifted": false, "error": lastErr}, nil
+	}
+	msg := strings.TrimSpace(res.Stderr)
+	if msg == "" {
+		msg = strings.TrimSpace(res.Stdout)
+	}
+	if isInfraError(msg, res.ExitCode) {
+		if msg == "" {
+			msg = fmt.Sprintf("squash_merge failed (exit %d)", res.ExitCode)
+		}
+		return nil, sdk.BlockedInfraError(msg, nil)
+	}
+	drifted, low := false, strings.ToLower(msg)
+	for _, kw := range driftHints {
+		if strings.Contains(low, kw) {
+			drifted = true
+			break
+		}
+	}
+	if msg == "" {
+		msg = strconv.Itoa(res.ExitCode)
+	}
+	return map[string]any{"merged": false, "merge_commit_oid": "", "drifted": drifted, "error": msg}, nil
+}

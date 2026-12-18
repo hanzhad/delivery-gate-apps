@@ -71,7 +71,10 @@ class DeclarativeManifestsAndIndexTests(unittest.TestCase):
                 self.assertTrue(item, f"{app_name} has empty env entry")
 
         gh = json.loads((REPO_ROOT / "apps" / "github" / "app.json").read_text(encoding="utf-8"))
-        self.assertEqual(gh["guard"], {"trigger_tools": [], "trigger_commands": ["gh"]})
+        self.assertEqual(
+            gh["guard"],
+            {"trigger_tools": [], "trigger_commands": ["gh"], "needs_tickets": False},
+        )
 
         lw = json.loads((REPO_ROOT / "apps" / "local-worktree" / "app.json").read_text(encoding="utf-8"))
         self.assertIsInstance(lw["guard"], dict)
