@@ -300,7 +300,7 @@ class TestCrossAppAndForeignDomainSegregation(unittest.TestCase):
                     continue
                 rel = path.relative_to(REPO_ROOT).as_posix()
                 for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                    cleaned = URL_REPO_RE.sub("", line).replace("github.com/hanzhad/delivery-gate-apps/internal/sdk", "<SDK>").replace(name, "<SELF>").replace(name.replace("-", "_"), "<SELF>")
+                    cleaned = URL_REPO_RE.sub("", line).replace("github.com/hanzhad/delivery-gate-apps/internal/sdk", "<SDK>").replace(f"github.com/hanzhad/delivery-gate-apps/apps/{name}/", "<SELF_PKG>/").replace(name, "<SELF>").replace(name.replace("-", "_"), "<SELF>")
                     if name == "linear":
                         cleaned = gql_cursor_re.sub("<GQL_CURSOR>", cleaned)
                     elif name == "test-writer":
