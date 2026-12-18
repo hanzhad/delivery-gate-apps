@@ -40,6 +40,13 @@ func anyLink(paths ...string) bool {
 	return false
 }
 
+func cloneMap(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return maps.Clone(m)
+}
+
 func pickStr(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if s := strVal(m[k]); s != "" {
@@ -84,25 +91,21 @@ func resolveDeliveryGateBin() string {
 }
 
 func readLine0(tp string) map[string]any {
-	readOne := func(p string) map[string]any {
-		data, err := os.ReadFile(p)
-		var m map[string]any
-		if p == "" || anyLink(p) || err != nil {
-			return nil
+	for _, p := range []string{tp, filepath.Join(filepath.Dir(tp), "transcript_full.jsonl")} {
+		if p == "" || anyLink(p) {
+			continue
 		}
-		if line := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]); line == "" || json.Unmarshal([]byte(line), &m) != nil || len(m) == 0 {
-			return nil
+		if data, err := os.ReadFile(p); err == nil {
+			var m map[string]any
+			if line := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]); line != "" && json.Unmarshal([]byte(line), &m) == nil && len(m) > 0 {
+				if idx, ok := m["step_index"].(float64); !ok || idx == 0 {
+					return m
+				}
+			}
 		}
-		if idx, ok := m["step_index"].(float64); ok && idx != 0 {
-			return nil
+		if filepath.Base(tp) != "transcript.jsonl" {
+			break
 		}
-		return m
-	}
-	if d := readOne(tp); d != nil {
-		return d
-	}
-	if filepath.Base(tp) == "transcript.jsonl" {
-		return readOne(filepath.Join(filepath.Dir(tp), "transcript_full.jsonl"))
 	}
 	return nil
 }
@@ -120,32 +123,33 @@ func msgSender(d map[string]any) string {
 	return ""
 }
 
-func readCachedRoot(stateDir, sid string) string {
+func rootCacheFile(stateDir, sid string) (string, string, string) {
 	sum := sha256.Sum256([]byte(sid))
-	rootDir := filepath.Join(stateDir, "session-roots")
-	p := filepath.Join(rootDir, hex.EncodeToString(sum[:])+".json")
-	if stateDir == "" || sid == "" || anyLink(stateDir, rootDir, p) {
-		return ""
-	}
+	h := hex.EncodeToString(sum[:])
+	dir := filepath.Join(stateDir, "session-roots")
+	return dir, filepath.Join(dir, h+".json"), h
+}
+
+func readCachedRoot(stateDir, sid string) string {
+	dir, p, _ := rootCacheFile(stateDir, sid)
 	var m map[string]any
-	if data, err := os.ReadFile(p); err == nil && json.Unmarshal(data, &m) == nil {
-		return strVal(m["root_session_id"])
+	if stateDir != "" && sid != "" && !anyLink(stateDir, dir, p) {
+		if data, err := os.ReadFile(p); err == nil && json.Unmarshal(data, &m) == nil {
+			return strVal(m["root_session_id"])
+		}
 	}
 	return ""
 }
 
 func saveCachedRoot(stateDir, sid, rootID string) {
-	sum := sha256.Sum256([]byte(sid))
-	hexSum := hex.EncodeToString(sum[:])
-	rootDir := filepath.Join(stateDir, "session-roots")
-	p := filepath.Join(rootDir, hexSum+".json")
-	if stateDir == "" || sid == "" || rootID == "" || anyLink(stateDir, rootDir, p) || os.MkdirAll(rootDir, 0o700) != nil {
+	dir, p, h := rootCacheFile(stateDir, sid)
+	if stateDir == "" || sid == "" || rootID == "" || anyLink(stateDir, dir, p) || os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
 	var rnd [6]byte
 	_, _ = rand.Read(rnd[:])
-	tmp := filepath.Join(rootDir, fmt.Sprintf(".sr-%d-%s", os.Getpid(), hex.EncodeToString(rnd[:])))
-	body, err := json.Marshal(map[string]any{"schema": 1, "session_sha256": hexSum, "root_session_id": rootID})
+	tmp := filepath.Join(dir, fmt.Sprintf(".sr-%d-%s", os.Getpid(), hex.EncodeToString(rnd[:])))
+	body, err := json.Marshal(map[string]any{"schema": 1, "session_sha256": h, "root_session_id": rootID})
 	if err != nil || os.WriteFile(tmp, append(body, '\n'), 0o600) != nil || os.Rename(tmp, p) != nil {
 		_ = os.Remove(tmp)
 	}
@@ -171,23 +175,27 @@ func resolveSessionLineage(tp, sid, stateDir string) (string, bool) {
 		convDir, brain := filepath.Dir(sysDir), filepath.Dir(filepath.Dir(sysDir))
 		if filepath.Base(logsDir) == "logs" && filepath.Base(sysDir) == ".system_generated" &&
 			!anyLink(tp, logsDir, sysDir, convDir) && (sid == "" || filepath.Base(convDir) == sid) {
-			seen, cur := map[string]bool{sid: true, filepath.Base(convDir): true}, d0
+			seen, cur := map[string]bool{filepath.Base(convDir): true}, d0
+			delete(seen, "")
+			if sid != "" {
+				seen[sid] = true
+			}
 			for range 8 {
 				pid := msgSender(cur)
-				if pid == "" || seen[pid] {
-					miss = pid == "" && anc != ""
-					if seen[pid] {
-						anc = ""
-					}
+				if pid == "" {
+					miss = anc != ""
+					break
+				}
+				if seen[pid] {
+					anc, miss = "", false
 					break
 				}
 				seen[pid] = true
 				sib := filepath.Join(brain, pid, ".system_generated", "logs", "transcript.jsonl")
-				if anyLink(sib, filepath.Dir(sib), filepath.Dir(filepath.Dir(sib)), filepath.Join(brain, pid)) {
-					miss = anc != ""
-					break
+				var nd map[string]any
+				if !anyLink(sib, filepath.Dir(sib), filepath.Dir(filepath.Dir(sib)), filepath.Join(brain, pid)) {
+					nd = readLine0(sib)
 				}
-				nd := readLine0(sib)
 				if nd == nil {
 					miss = anc != ""
 					break
@@ -277,16 +285,15 @@ func unwrapMCPCall(tn string, args map[string]any) (string, map[string]any, stri
 	case nil:
 		return normalizeMCPName(rn), map[string]any{}, ak, ""
 	case string:
-		var parsed map[string]any
+		parsed := map[string]any{}
 		if json.Unmarshal([]byte(v), &parsed) != nil {
 			return rn, map[string]any{}, ak, "malformed call_mcp_tool JSON"
 		}
-		return normalizeMCPName(rn), parsed, ak, ""
+		return normalizeMCPName(rn), cloneMap(parsed), ak, ""
 	case map[string]any:
-		return normalizeMCPName(rn), maps.Clone(v), ak, ""
-	default:
-		return rn, map[string]any{}, ak, "non-dict call_mcp_tool Arguments"
+		return normalizeMCPName(rn), cloneMap(v), ak, ""
 	}
+	return rn, map[string]any{}, ak, "non-dict call_mcp_tool Arguments"
 }
 
 func walkRepoRoot(start string) string {
@@ -388,34 +395,34 @@ func recoveryHint(text string) string {
 }
 
 func translateLayerB(decB map[string]any, tn string, ea map[string]any, ak string) map[string]any {
-	out := maps.Clone(decB)
+	out := cloneMap(decB)
 	rwArgs, _ := out["rewritten_args"].(map[string]any)
 	rwCmd, _ := out["rewritten_command"].(string)
 	delete(out, "rewritten_args")
 	delete(out, "rewritten_command")
 	ow := map[string]any{}
 	if existing, ok := out["overwrite"].(map[string]any); ok {
-		ow = maps.Clone(existing)
+		ow = cloneMap(existing)
 	}
 	wrapKey := ak
 	if wrapKey == "" {
 		wrapKey = "Arguments"
 	}
 	applyMut := func(mut func(map[string]any)) {
-		if tn == "call_mcp_tool" {
-			inner := maps.Clone(ea)
-			if prev, ok := ow[wrapKey].(map[string]any); ok {
-				inner = maps.Clone(prev)
-			}
-			mut(inner)
-			ow[wrapKey] = inner
-		} else {
+		if tn != "call_mcp_tool" {
 			mut(ow)
+			return
 		}
+		inner := cloneMap(ea)
+		if prev, ok := ow[wrapKey].(map[string]any); ok {
+			inner = cloneMap(prev)
+		}
+		mut(inner)
+		ow[wrapKey] = inner
 	}
 	if len(rwArgs) > 0 {
 		if tn != "call_mcp_tool" {
-			merged := maps.Clone(ea)
+			merged := cloneMap(ea)
 			maps.Copy(merged, ow)
 			ow = merged
 		}
@@ -535,9 +542,8 @@ func handlePreTool(payload map[string]any, runner guardRunner, dgBin string) map
 	if dgBin == "" {
 		return failPre("BLOCKED_INFRA: delivery-gate binary missing for Layer B")
 	}
-	layerB := maps.Clone(payload)
-	layerB["session_id"], layerB["root_session_id"], layerB["is_coordinator"] = sid, rootSID, isCoord
-	layerB["project_root"], layerB["home_dir"], layerB["state_dir"] = rt, homeDir, stateDir
+	layerB := cloneMap(payload)
+	layerB["session_id"], layerB["root_session_id"], layerB["is_coordinator"], layerB["project_root"], layerB["home_dir"], layerB["state_dir"] = sid, rootSID, isCoord, rt, homeDir, stateDir
 	decB, err := runner(dgBin, "check", layerB)
 	if err != nil {
 		return failPre(fmt.Sprintf("Layer B guard error: %v", err))
@@ -549,11 +555,11 @@ func handlePreTool(payload map[string]any, runner guardRunner, dgBin string) map
 }
 
 func handleStop(payload map[string]any, runner guardRunner, dgBin string) map[string]any {
-	if v, ok := payload["fullyIdle"].(bool); ok && !v {
+	sid := pickStr(payload, "conversationId", "sessionId", "session_id")
+	if v, ok := payload["fullyIdle"].(bool); (ok && !v) || sid == "" {
 		return map[string]any{}
 	}
-	sid := pickStr(payload, "conversationId", "sessionId", "session_id")
-	if v, ok := payload["continuationActive"].(bool); (ok && v) || sid == "" {
+	if v, ok := payload["continuationActive"].(bool); ok && v {
 		return map[string]any{}
 	}
 	homeDir, stateDir := resolveDGEnv()
@@ -585,11 +591,11 @@ func handleStop(payload map[string]any, runner guardRunner, dgBin string) map[st
 
 func main() {
 	raw, err := io.ReadAll(os.Stdin)
-	out := map[string]any{"decision": "deny", "reason": "empty stdin"}
+	out := denyRes("empty stdin")
 	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
 		var payload map[string]any
 		if uerr := json.Unmarshal(bytes.TrimSpace(raw), &payload); uerr != nil {
-			out["reason"] = fmt.Sprintf("guard failed closed: %v", uerr)
+			out = denyRes(fmt.Sprintf("guard failed closed: %v", uerr))
 		} else {
 			out = evaluateHook(payload, nil, "")
 		}

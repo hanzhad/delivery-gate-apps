@@ -256,3 +256,49 @@ func TestLayerBRewritesCallMCPToolArgumentsAndFailClosedBehavior(t *testing.T) {
 		t.Fatalf("non-idle stop = %#v, want empty map", skipStop)
 	}
 }
+
+func TestCallMCPToolNullStringArgumentsAndEmptySIDLineage(t *testing.T) {
+	repo := makeRepoWithConfig(t, `{"version": 3}`)
+	rewriteRunner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
+		return map[string]any{
+			"action":         "rewrite",
+			"rewritten_args": map[string]any{"session": "s1"},
+		}, nil
+	}
+	res := evaluateHook(map[string]any{
+		"conversationId": "s1",
+		"cwd":            repo,
+		"toolCall": map[string]any{
+			"name": "call_mcp_tool",
+			"args": map[string]any{"ToolName": "gate_merge", "Arguments": "null"},
+		},
+	}, rewriteRunner, "/fake/dg")
+	if res["decision"] != "allow" {
+		t.Fatalf("null-string Arguments rewrite decision = %#v, want allow", res)
+	}
+	ow, _ := res["overwrite"].(map[string]any)
+	inner, _ := ow["Arguments"].(map[string]any)
+	if inner["session"] != "s1" {
+		t.Fatalf("overwrite.Arguments = %#v, want session=s1", inner)
+	}
+
+	tmp := t.TempDir()
+	brain := filepath.Join(tmp, "brain")
+	workerLog := filepath.Join(brain, "worker-1", ".system_generated", "logs", "transcript.jsonl")
+	midLog := filepath.Join(brain, "mid-1", ".system_generated", "logs", "transcript.jsonl")
+	for _, p := range []string{workerLog, midLog} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", p, err)
+		}
+	}
+	if err := os.WriteFile(workerLog, []byte(`{"step_index":0,"source":"SYSTEM","sender":"mid-1","content":"step"}`+"\n"), 0o644); err != nil {
+		t.Fatalf("write workerLog: %v", err)
+	}
+	if err := os.WriteFile(midLog, []byte(`{"step_index":0,"source":"SYSTEM","content":"no sender"}`+"\n"), 0o644); err != nil {
+		t.Fatalf("write midLog: %v", err)
+	}
+	rootID, isCoord := resolveSessionLineage(workerLog, "", filepath.Join(tmp, "state"))
+	if rootID != "mid-1" || isCoord {
+		t.Fatalf("resolveSessionLineage(empty sid) = (%q, %v), want (\"mid-1\", false)", rootID, isCoord)
+	}
+}
