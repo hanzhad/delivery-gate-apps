@@ -1,0 +1,247 @@
+package adoguard
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+)
+
+func TestGuardCLIOperatorSubcommandsBlocked(t *testing.T) {
+	ctx := map[string]any{"session_id": "worker-1", "root_session_id": "coord-1"}
+	for _, cmd := range []string{
+		"devcontainer-orchestrator auth-unlock --key forge",
+		"ado auth-unlock --key forge",
+		"devcontainer-orchestrator daemon start",
+		"ado daemon",
+		"ado pause slot-1",
+		"devcontainer-orchestrator quota list",
+		"ado rescue purge slot-1",
+		"ado reap",
+	} {
+		res := Eval(map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": cmd},
+			"context":   ctx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			t.Fatalf("expected deny for operator cmd %q, got %#v", cmd, res.Decision)
+		}
+	}
+}
+
+func TestGuardCoordinatorBarrierMCPAndCLI(t *testing.T) {
+	coordCtx := map[string]any{
+		"is_coordinator":  true,
+		"session_id":      "coord-1",
+		"root_session_id": "coord-1",
+	}
+
+	// MCP v2 short names and legacy slot_* names must all be denied for coordinator.
+	for _, tool := range []string{"write", "edit", "put", "slot_write", "slot_edit", "slot_put"} {
+		res := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_id": "slot-1", "path": "a.go", "content": "x"},
+			"context":   coordCtx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			t.Fatalf("expected coordinator deny for MCP tool %s, got %#v", tool, res.Decision)
+		}
+	}
+
+	// MCP exec and slot_exec with mutating command must be denied for coordinator.
+	for _, tool := range []string{"exec", "slot_exec"} {
+		res := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_id": "slot-1", "command": []any{"git", "commit", "-m", "x"}},
+			"context":   coordCtx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			t.Fatalf("expected coordinator deny for MCP %s git commit, got %#v", tool, res.Decision)
+		}
+	}
+
+	// CLI write/edit/put and mutating exec must be denied for coordinator.
+	for _, cmd := range []string{
+		"ado write slot-1 --path a.go --content x",
+		"devcontainer-orchestrator edit slot-1 --path a.go",
+		"ado put slot-1 --path a.go",
+		"ado exec slot-1 -- git commit -m x",
+	} {
+		res := Eval(map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": cmd},
+			"context":   coordCtx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			t.Fatalf("expected coordinator deny for CLI %q, got %#v", cmd, res.Decision)
+		}
+	}
+
+	// Read-only CLI status with matching session is allowed.
+	res := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado status --session coord-1"},
+		"context":   coordCtx,
+	}, "")
+	if res.Decision != nil {
+		t.Fatalf("expected nil decision for coordinator status with session, got %#v", res.Decision)
+	}
+}
+
+func TestGuardCLIForceInjectsWorkerSession(t *testing.T) {
+	workerCtx := map[string]any{
+		"is_coordinator":  false,
+		"session_id":      "worker-42",
+		"root_session_id": "coord-99",
+	}
+
+	// Missing --session on exec with -- separator must inject --session BEFORE --.
+	res := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado exec slot-1 -- go test ./..."},
+		"context":   workerCtx,
+	}, "")
+	if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+		t.Fatalf("expected rewrite, got %#v", res.Decision)
+	}
+	want := "ado exec slot-1 --session worker-42 -- go test ./..."
+	if res.Decision.RewrittenCommand != want {
+		t.Fatalf("rewritten_command = %q, want %q", res.Decision.RewrittenCommand, want)
+	}
+
+	// Missing --session on devcontainer-orchestrator write must inject --session worker-42.
+	res2 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "devcontainer-orchestrator write slot-1 --path a.go"},
+		"context":   workerCtx,
+	}, "")
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardRewrite || !strings.Contains(res2.Decision.RewrittenCommand, "--session worker-42") {
+		t.Fatalf("expected --session worker-42 rewrite, got %#v", res2.Decision)
+	}
+
+	// Spoofed --session must be denied.
+	res3 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado write slot-1 --session evil-999 --path a.go"},
+		"context":   workerCtx,
+	}, "")
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for spoofed --session, got %#v", res3.Decision)
+	}
+
+	// Matching --session already present must pass through (decision == nil).
+	res4 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado write slot-1 --session worker-42 --path a.go"},
+		"context":   workerCtx,
+	}, "")
+	if res4.Decision != nil {
+		t.Fatalf("expected nil decision when matching --session present, got %#v", res4.Decision)
+	}
+
+	// Acquire rewrites generic --holder and injects --session.
+	res5 := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado acquire --project acme/demo --holder agent"},
+		"context":   workerCtx,
+	}, "")
+	if res5.Decision == nil || res5.Decision.Action != sdk.GuardRewrite {
+		t.Fatalf("expected rewrite on acquire generic holder, got %#v", res5.Decision)
+	}
+	if !strings.Contains(res5.Decision.RewrittenCommand, "--holder coord-99") || !strings.Contains(res5.Decision.RewrittenCommand, "--session worker-42") {
+		t.Fatalf("unexpected acquire rewrite: %q", res5.Decision.RewrittenCommand)
+	}
+}
+
+func TestGuardSecretsAndMCPSessionBinding(t *testing.T) {
+	// lease_token key in args denied.
+	res := Eval(map[string]any{
+		"tool_name": "exec",
+		"args":      map[string]any{"slot_id": "slot-1", "lease_token": "abc"},
+		"context":   map[string]any{"session_id": "w1"},
+	}, "/tmp/dg-state/agent-devcontainers-tokens")
+	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for lease_token, got %#v", res.Decision)
+	}
+
+	// Protected engine path denied.
+	res2 := Eval(map[string]any{
+		"tool_name": "read_file",
+		"args":      map[string]any{"Path": "/var/run/devcontainer-orchestrator/orchestrator.sock"},
+		"context":   map[string]any{"session_id": "w1"},
+	}, "")
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for orchestrator.sock, got %#v", res2.Decision)
+	}
+
+	// MCP acquire with generic holder rewrites to root_session_id.
+	res3 := Eval(map[string]any{
+		"tool_name": "acquire",
+		"args":      map[string]any{"project": "acme/demo", "holder": "agent"},
+		"context":   map[string]any{"session_id": "w1", "root_session_id": "root-1"},
+	}, "")
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardRewrite {
+		t.Fatalf("expected rewrite for generic holder, got %#v", res3.Decision)
+	}
+	if res3.Decision.RewrittenArgs["holder"] != "root-1" || res3.Decision.RewrittenArgs["session_id"] != "root-1" {
+		t.Fatalf("unexpected rewritten_args: %#v", res3.Decision.RewrittenArgs)
+	}
+
+	// Foreign holder denied.
+	res4 := Eval(map[string]any{
+		"tool_name": "acquire",
+		"args":      map[string]any{"project": "acme/demo", "holder": "foreign-id"},
+		"context":   map[string]any{"session_id": "w1", "root_session_id": "root-1"},
+	}, "")
+	if res4.Decision == nil || res4.Decision.Action != sdk.GuardDeny {
+		t.Fatalf("expected deny for foreign holder, got %#v", res4.Decision)
+	}
+}
+
+func TestManifestAndManagedDocsSwarmCLIContract(t *testing.T) {
+	appDir := filepath.Dir(".")
+	parentDir := filepath.Join(appDir, "..")
+	rawManifest, err := os.ReadFile(filepath.Join(parentDir, "app.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(rawManifest, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	guard := manifest["guard"].(map[string]any)
+	if guard["needs_tickets"] != false {
+		t.Fatalf("expected guard.needs_tickets=false, got %#v", guard["needs_tickets"])
+	}
+	cmds := guard["trigger_commands"].([]any)
+	hasADO, hasDO := false, false
+	for _, c := range cmds {
+		if c == "ado" {
+			hasADO = true
+		}
+		if c == "devcontainer-orchestrator" {
+			hasDO = true
+		}
+	}
+	if !hasADO || !hasDO {
+		t.Fatalf("expected both ado and devcontainer-orchestrator in trigger_commands: %#v", cmds)
+	}
+
+	for _, doc := range []string{"AGENTS.md", "SKILL.md"} {
+		body, err := os.ReadFile(filepath.Join(parentDir, doc))
+		if err != nil {
+			t.Fatal(err)
+		}
+		txt := string(body)
+		if !strings.Contains(txt, "agent-devcontainers-orchestrator_mcp") {
+			t.Fatalf("%s must reference agent-devcontainers-orchestrator_mcp", doc)
+		}
+		if !strings.Contains(txt, "/swarm") || !strings.Contains(txt, "ado") {
+			t.Fatalf("%s must document CLI usage for /swarm", doc)
+		}
+	}
+}
