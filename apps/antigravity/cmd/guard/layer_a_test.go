@@ -65,6 +65,13 @@ func TestLayerAPluginAndDGHomeProtectedWrites(t *testing.T) {
 		t.Fatalf("dgh write with cfg: decision = %v, want allow (delegate to Layer B)", delegateWithCfg["decision"])
 	}
 
+	flagDghRes := evalLayerA("run_command", map[string]any{
+		"CommandLine": "cp src --target-directory=" + dghFile,
+	}, tmp, homeDir, stateDir, false)
+	if flagDghRes["decision"] != "deny" {
+		t.Fatalf("dgh flag=value write without cfg: decision = %v, want deny", flagDghRes["decision"])
+	}
+
 	redirRes := evalLayerA("run_command", map[string]any{
 		"CommandLine": "echo hi > ~/.gemini/config/plugins/delivery-gate/hooks.json",
 	}, tmp, homeDir, stateDir, false)

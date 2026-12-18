@@ -370,32 +370,33 @@ func secHit(raw, sshHome string) string {
 	return ""
 }
 
-func isPluginProtected(raw, cwd, gh string) bool {
+func anyPathVal(raw string, pred func(string) bool) bool {
 	s := strings.Trim(strings.TrimSpace(raw), `"'`)
 	if s == "" || (strings.HasPrefix(s, "-") && !strings.Contains(s, "=")) {
 		return false
 	}
 	for _, it := range splitFlagVals(s) {
-		if it == "" || strings.HasPrefix(it, "-") {
-			continue
-		}
-		slash := multiSlashRe.ReplaceAllString(normSlash(expandHomeVars(it)), "/")
-		if gcRe.MatchString(strings.TrimRight(path.Clean(slash), "/")) || gcRe.MatchString(strings.ToLower(absPath(slash, cwd))) || inDir(strings.ToLower(absPath(slash, cwd)), gh) {
+		if it != "" && !strings.HasPrefix(it, "-") && pred(it) {
 			return true
 		}
 	}
 	return false
 }
 
+func isPluginProtected(raw, cwd, gh string) bool {
+	return anyPathVal(raw, func(it string) bool {
+		slash := multiSlashRe.ReplaceAllString(normSlash(expandHomeVars(it)), "/")
+		ap := strings.ToLower(absPath(slash, cwd))
+		return gcRe.MatchString(strings.TrimRight(path.Clean(slash), "/")) || gcRe.MatchString(ap) || inDir(ap, gh)
+	})
+}
+
 func isDGHomeProtected(raw, cwd, homeDir, stateDir string) bool {
-	s := strings.Trim(strings.TrimSpace(raw), `"'`)
-	if s == "" || strings.HasPrefix(s, "-") {
-		return false
-	}
-	lo := normSlash(s)
-	hd, sd, ap := strings.ToLower(absPath(homeDir, "")), strings.ToLower(absPath(stateDir, "")), strings.ToLower(absPath(s, cwd))
-	return strings.Contains(lo, "delivery_gate_home") || strings.Contains(lo, "pr_gate_state_dir") ||
-		inDir(ap, hd) || inDir(ap, sd)
+	hd, sd := strings.ToLower(absPath(homeDir, "")), strings.ToLower(absPath(stateDir, ""))
+	return anyPathVal(raw, func(it string) bool {
+		lo, ap := normSlash(it), strings.ToLower(absPath(it, cwd))
+		return strings.Contains(lo, "delivery_gate_home") || strings.Contains(lo, "pr_gate_state_dir") || inDir(ap, hd) || inDir(ap, sd)
+	})
 }
 
 func trustCLIReason(toks []string) string {
