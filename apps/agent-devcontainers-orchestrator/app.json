@@ -39,21 +39,37 @@
       "slot_put",
       "acquire",
       "release",
+      "status",
       "resume",
-      "park"
+      "write",
+      "edit",
+      "exec",
+      "read",
+      "grep",
+      "glob",
+      "diff",
+      "park",
+      "put"
     ],
     "mutating_tools": [
       "slot_write",
       "slot_edit",
-      "slot_put"
+      "slot_put",
+      "write",
+      "edit",
+      "put"
     ],
     "coordinator_blocked_tools": [
       "slot_write",
       "slot_edit",
-      "slot_put"
+      "slot_put",
+      "write",
+      "edit",
+      "put"
     ],
     "exec_tools": [
-      "slot_exec"
+      "slot_exec",
+      "exec"
     ],
     "sensitive_keys": [
       "lease_token"
@@ -81,8 +97,17 @@
       "slot_put",
       "acquire",
       "release",
+      "status",
       "resume",
-      "park"
+      "write",
+      "edit",
+      "exec",
+      "read",
+      "grep",
+      "glob",
+      "diff",
+      "park",
+      "put"
     ],
     "trigger_commands": [
       "devcontainer-orchestrator"
