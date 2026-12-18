@@ -326,3 +326,34 @@ func TestExecFSGitAndErrorMapping(t *testing.T) {
 		t.Fatalf("expected ERR_RAM_LOCKED auth-unlock hint, got %#v", perr)
 	}
 }
+
+func TestFSEditPreservesWhitespaceOnlyValues(t *testing.T) {
+	var payloads []map[string]any
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		var body map[string]any
+		if err := json.Unmarshal([]byte(stdin), &body); err == nil {
+			payloads = append(payloads, body)
+		}
+		return 0, `{"path":"a.go","sha256":"` + strings.Repeat("e", 64) + `","replacements":1}`, "", nil
+	})
+	initApp(t, app, map[string]any{"repo": "acme/demo", "options": map[string]any{"transport": "local"}}, map[string]any{})
+
+	if _, perr := rpc(t, app, "workspace.fs_edit", map[string]any{
+		"project_root": "acme/demo", "workspace_id": "slot-1", "path": "a.go",
+		"edits": []any{
+			map[string]any{"target": "  ", "replacement": "\t"},
+			map[string]any{"target": "foo", "replacement": " "},
+		},
+	}); perr != nil {
+		t.Fatalf("fs_edit failed: %v", perr)
+	}
+	if len(payloads) != 2 {
+		t.Fatalf("expected 2 edit calls, got %d", len(payloads))
+	}
+	if payloads[0]["old_text"] != "  " || payloads[0]["new_text"] != "\t" {
+		t.Fatalf("expected exact whitespace edit[0], got %#v", payloads[0])
+	}
+	if payloads[1]["old_text"] != "foo" || payloads[1]["new_text"] != " " {
+		t.Fatalf("expected exact whitespace edit[1], got %#v", payloads[1])
+	}
+}

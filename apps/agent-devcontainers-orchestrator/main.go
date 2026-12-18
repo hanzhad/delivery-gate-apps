@@ -329,7 +329,7 @@ func (a *adoApp) fsEdit(p map[string]any) (any, error) {
 	rel, sha, total := strVal(p["path"]), strVal(p["expected_sha256"]), 0
 	for _, item := range edits {
 		em, _ := item.(map[string]any)
-		pl := map[string]any{"path": rel, "old_text": firstNonEmpty(strVal(em["old_string"]), strVal(em["old"]), strVal(em["target"])), "new_text": firstNonEmpty(strVal(em["new_string"]), strVal(em["new"]), strVal(em["replacement"])), "replace_all": boolVal(em["replace_all"])}
+		pl := map[string]any{"path": rel, "old_text": firstKey(em, "old_string", "old", "target"), "new_text": firstKey(em, "new_string", "new", "replacement"), "replace_all": boolVal(em["replace_all"])}
 		setNonEmpty(pl, [][2]string{{"expected_sha256", sha}})
 		d, err := a.fs(p, "edit", pl, true)
 		if err != nil {
@@ -545,6 +545,15 @@ func firstErr(a, b error) error {
 }
 func strVal(v any) string { s, _ := v.(string); return s }
 func boolVal(v any) bool  { b, _ := v.(bool); return b }
+func firstKey(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if v, ok := m[k]; ok && v != nil {
+			return strVal(v)
+		}
+	}
+	return ""
+}
+
 func firstNonEmpty(ss ...string) string {
 	for _, s := range ss {
 		if strings.TrimSpace(s) != "" {
