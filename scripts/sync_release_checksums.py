@@ -82,6 +82,7 @@ def sync_release_checksums(
     tag: str,
     checksums_path: Path,
     repo: str = DEFAULT_REPO,
+    incremental: bool = False,
 ) -> list[Path]:
     """Validate checksums, update apps/*/app.json with LF endings, and rebuild index.json."""
     norm_tag, clean_ver = normalize_tag(tag)
@@ -91,9 +92,20 @@ def sync_release_checksums(
     if not app_paths:
         raise ValueError(f"No app manifests found under {root / 'apps'}")
 
+    known_apps = {p.parent.name for p in app_paths}
+    checksum_apps = {app_name for app_name, _plat in checksums}
+    unknown = sorted(checksum_apps - known_apps)
+    if unknown:
+        raise ValueError(f"Unknown apps in checksums file: {', '.join(unknown)}")
+
+    target_paths = (
+        [p for p in app_paths if p.parent.name in checksum_apps]
+        if incremental
+        else app_paths
+    )
     manifests: list[tuple[Path, dict[str, object]]] = []
     missing: list[str] = []
-    for app_json_path in app_paths:
+    for app_json_path in target_paths:
         app_name = app_json_path.parent.name
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
         artifacts = manifest.get("artifacts", {})
@@ -137,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub owner/repo.")
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="Repository root directory.")
+    parser.add_argument(
+        "--incremental",
+        action="store_true",
+        help="Update only apps present in SHA256SUMS.txt and preserve unchanged apps.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -145,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
             tag=args.tag,
             checksums_path=args.checksums,
             repo=args.repo,
+            incremental=args.incremental,
         )
     except (FileNotFoundError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)
