@@ -218,19 +218,25 @@ segLoop:
 			exe, i := baseExe(cur[0]), 1
 			switch {
 			case exe == "env":
+				resplit := false
 				for i < len(cur) && (strings.HasPrefix(cur[i], "-") || (strings.Contains(cur[i], "=") && !strings.HasPrefix(cur[i], "="))) {
 					if cur[i] == "-u" || cur[i] == "--unset" || cur[i] == "-C" || cur[i] == "--chdir" {
 						i += 2
 					} else if (cur[i] == "-S" || cur[i] == "--split-string") && i+1 < len(cur) {
-						if hasTestWriterCommitSeg(tokenizeShellSegs(cur[i+1]), depth+1) {
-							return true
+						next := []string{"env"}
+						for _, seg := range tokenizeShellSegs(cur[i+1]) {
+							next = append(next, seg...)
 						}
-						continue segLoop
+						cur = append(next, cur[i+2:]...)
+						resplit = true
+						break
 					} else {
 						i++
 					}
 				}
-				cur = cur[min(i, len(cur)):]
+				if !resplit {
+					cur = cur[min(i, len(cur)):]
+				}
 			case shellBins[exe]:
 				for i < len(cur) && cur[i] != "--" {
 					if cur[i] == "-o" || cur[i] == "+o" {

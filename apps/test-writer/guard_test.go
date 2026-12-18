@@ -151,6 +151,8 @@ func TestGuardSameSessionIsolationAndPreToolSafety(t *testing.T) {
 func TestGuardNestedShellWrapperUnwrapping(t *testing.T) {
 	positives := []string{
 		`env FOO=1 git -C /repo commit -am "[test-writer] env"`,
+		`env -S "FOO=1 git commit -m '[test-writer] env-split'"`,
+		`env -S "FOO=1 git" commit -m "[test-writer] env-trailing"`,
 		`sh -c 'echo ok && git commit --message="[test-writer] sh"'`,
 		`sh -c "echo ok" && git commit -m "[test-writer] chained"`,
 		`env -S "echo ok" && git commit -m "[test-writer] env-chained"`,
