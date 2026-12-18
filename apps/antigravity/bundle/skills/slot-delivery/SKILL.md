@@ -19,11 +19,13 @@ Inspect `.delivery-gate/config.json` on demand with `gate_config_get` or `delive
 - **Config edits:** Never modify `.delivery-gate/config.json` with file-write tools; use `gate_config_set` or `delivery-gate config set`.
 - **Self-discovery:** Run `delivery-gate app list` for installed apps and `delivery-gate diff-check` to check diff budgets.
 
-## 2. Coordinate Workers via `swarm` (`inherit`) and `run_workflow`
+## 2. Coordinate Workers via `/swarm` (`inherit`) + Slot CLI
 
 Pass only a boundary contract (`problem`, `boundaries`, `acceptance_criteria`) when delegating work.
 
-- **Workspace inheritance:** Dispatch workers on `swarm` with `workspace: "inherit"` only (`share` and `branch` are blocked).
+- **Swarm workflow:** Dispatch parallel workers with `/swarm` using `workspace: "inherit"` and isolate each worker's file edits, tests, commits, and pushes through the configured slot CLI.
+- **Forbidden command:** Never use `/teamwork`; it bypasses `delivery-gate` workspace isolation and session lineage tracking.
+- **Workspace inheritance:** Always set `workspace: "inherit"` on `swarm` and `invoke_subagent` (`share` and `branch` are blocked).
 - **Staging flow:** For multi-slice features, initialize a staging ledger with `delivery-gate staging init feat/<slug> --repo <owner>/<repo>`.
 - **Child and rollup merges:** Merge child PRs via `gate_merge` or `delivery-gate <PR> --repo <owner>/<repo> --staging-base feat/<slug> --merge`. Merge the final rollup PR via `gate_merge` or `delivery-gate --merge`.
 - **Slice size:** Keep each slice small and verify against configured size limits with `delivery-gate diff-check`.
