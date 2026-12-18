@@ -152,6 +152,8 @@ func TestGuardNestedShellWrapperUnwrapping(t *testing.T) {
 	positives := []string{
 		`env FOO=1 git -C /repo commit -am "[test-writer] env"`,
 		`sh -c 'echo ok && git commit --message="[test-writer] sh"'`,
+		`sh -c "echo ok" && git commit -m "[test-writer] chained"`,
+		`env -S "echo ok" && git commit -m "[test-writer] env-chained"`,
 		`bash -lc "git commit -m '[test-writer] bash'"`,
 		`pwsh -NoProfile -Command 'git commit -m "[test-writer] pwsh"'`,
 		`cmd /c "git commit -m \"[test-writer] cmd\""`,

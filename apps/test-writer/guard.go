@@ -212,6 +212,7 @@ func splitToks(toks []string) [][]string {
 }
 
 func hasTestWriterCommitSeg(segs [][]string, depth int) bool {
+segLoop:
 	for _, cur := range segs {
 		for d := 0; depth < 8 && d < 8 && len(cur) > 0; d++ {
 			exe, i := baseExe(cur[0]), 1
@@ -221,7 +222,10 @@ func hasTestWriterCommitSeg(segs [][]string, depth int) bool {
 					if cur[i] == "-u" || cur[i] == "--unset" || cur[i] == "-C" || cur[i] == "--chdir" {
 						i += 2
 					} else if (cur[i] == "-S" || cur[i] == "--split-string") && i+1 < len(cur) {
-						return hasTestWriterCommitSeg(tokenizeShellSegs(cur[i+1]), depth+1)
+						if hasTestWriterCommitSeg(tokenizeShellSegs(cur[i+1]), depth+1) {
+							return true
+						}
+						continue segLoop
 					} else {
 						i++
 					}
@@ -232,7 +236,10 @@ func hasTestWriterCommitSeg(segs [][]string, depth int) bool {
 					if cur[i] == "-o" || cur[i] == "+o" {
 						i += 2
 					} else if strings.HasPrefix(cur[i], "-") && !strings.HasPrefix(cur[i], "--") && strings.Contains(cur[i][1:], "c") && i+1 < len(cur) {
-						return hasTestWriterCommitSeg(tokenizeShellSegs(cur[i+1]), depth+1)
+						if hasTestWriterCommitSeg(tokenizeShellSegs(cur[i+1]), depth+1) {
+							return true
+						}
+						continue segLoop
 					} else if len(cur[i]) > 1 && (cur[i][0] == '-' || cur[i][0] == '+') {
 						i++
 					} else {
@@ -247,7 +254,10 @@ func hasTestWriterCommitSeg(segs [][]string, depth int) bool {
 				for i < len(cur) {
 					lo := strings.ToLower(cur[i])
 					if (lo == "-command" || lo == "-c") && i+1 < len(cur) {
-						return hasTestWriterCommitSeg(tokenizeShellSegs(strings.Join(cur[i+1:], " ")), depth+1)
+						if hasTestWriterCommitSeg(tokenizeShellSegs(strings.Join(cur[i+1:], " ")), depth+1) {
+							return true
+						}
+						continue segLoop
 					}
 					if lo == "-file" || lo == "-f" {
 						i++
@@ -265,7 +275,10 @@ func hasTestWriterCommitSeg(segs [][]string, depth int) bool {
 			case exe == "cmd":
 				for i < len(cur) && strings.HasPrefix(cur[i], "/") {
 					if lo := strings.ToLower(cur[i]); (lo == "/c" || lo == "/k") && i+1 < len(cur) {
-						return hasTestWriterCommitSeg(tokenizeShellSegs(strings.Join(cur[i+1:], " ")), depth+1)
+						if hasTestWriterCommitSeg(tokenizeShellSegs(strings.Join(cur[i+1:], " ")), depth+1) {
+							return true
+						}
+						continue segLoop
 					}
 					i++
 				}
