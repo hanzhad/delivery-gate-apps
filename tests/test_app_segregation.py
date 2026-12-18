@@ -898,6 +898,11 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
         "no_override_weakening": lambda tc: tc.assertEqual(_manifest("diff-budget")["option_weakening"]["max_prod_lines"], "increase"),
     },
     "downstream-remind": {
+        "options_schema_defines_globs_and_message": lambda tc: tc.assertTrue(
+            {"when_any_files_match", "message"}.issubset(
+                _manifest("downstream-remind")["agent"]["options_schema"]["properties"]
+            )
+        ),
         "advisory_reminder_on_match": lambda tc: tc.assertEqual(
             _rpc_stdio(
                 REPO_ROOT,
@@ -905,6 +910,18 @@ AGENTS_BARRIERS: dict[str, dict[str, Callable[[unittest.TestCase], None]]] = {
                 [
                     {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "downstream-remind"}},
                     {"api_version": 1, "id": 2, "method": "action.run", "params": {"action": "remind", "event": {"changed_files": ["api/v1.json"], "options": {"when_any_files_match": ["api/**"], "message": "check dependents"}}}},
+                    {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
+                ],
+            )[1]["result"]["reason"],
+            "reminder",
+        ),
+        "never_blocks_on_no_match": lambda tc: tc.assertEqual(
+            _rpc_stdio(
+                REPO_ROOT,
+                APPS_DIR / "downstream-remind" / "main.go",
+                [
+                    {"api_version": 1, "id": 1, "method": "initialize", "params": {"app": "downstream-remind"}},
+                    {"api_version": 1, "id": 2, "method": "action.run", "params": {"action": "remind", "event": {"changed_files": ["docs/notes.md"], "options": {"when_any_files_match": ["api/**"], "message": "check dependents"}}}},
                     {"api_version": 1, "id": 3, "method": "shutdown", "params": {}},
                 ],
             )[1]["result"]["decision"],
