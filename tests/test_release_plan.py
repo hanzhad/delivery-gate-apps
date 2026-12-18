@@ -1,0 +1,365 @@
+"""Tests for incremental release planning, Go packaging, and checksum sync."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT / "scripts"))
+
+import build_index  # noqa: E402
+import release_plan  # noqa: E402
+import sync_release_checksums  # noqa: E402
+
+
+def _write_app(root: Path, name: str, *, runtime: str = "python", extra_cmd: str = "") -> Path:
+    app_dir = root / "apps" / name
+    app_dir.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "schema": 1,
+        "name": name,
+        "version": "0.5.3",
+        "api_version": 1,
+        "kind": "hooks",
+        "provides": ["hooks"],
+        "summary": f"Test app {name}.",
+        "tags": [name],
+        "artifacts": {
+            "windows-amd64": {
+                "url": f"https://github.com/acme/apps/releases/download/v0.5.3/{name}-0.5.3-windows-amd64.zip",
+                "sha256": "a" * 64,
+                "entrypoint": f"{name}.exe",
+            },
+            "linux-amd64": {
+                "url": f"https://github.com/acme/apps/releases/download/v0.5.3/{name}-0.5.3-linux-amd64.tar.gz",
+                "sha256": "b" * 64,
+                "entrypoint": name,
+            },
+            "darwin-arm64": {
+                "url": f"https://github.com/acme/apps/releases/download/v0.5.3/{name}-0.5.3-darwin-arm64.tar.gz",
+                "sha256": "c" * 64,
+                "entrypoint": name,
+            },
+        },
+    }
+    (app_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+    (app_dir / "README.md").write_text(f"# {name}\n", encoding="utf-8")
+    if runtime == "go":
+        if extra_cmd:
+            cmd_dir = app_dir / "cmd" / extra_cmd
+            cmd_dir.mkdir(parents=True, exist_ok=True)
+            (cmd_dir / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+        else:
+            (app_dir / "main.go").write_text("package main\nfunc main() {}\n", encoding="utf-8")
+    else:
+        (app_dir / f"{name.replace('-', '_')}.py").write_text("print('ok')\n", encoding="utf-8")
+    return app_dir
+
+
+class ReleasePlanTests(unittest.TestCase):
+    def test_detect_app_runtime_and_discover_apps(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_app(root, "alpha-go", runtime="go")
+            _write_app(root, "beta-cmd", runtime="go", extra_cmd="beta-cmd")
+            _write_app(root, "gamma-py", runtime="python")
+
+            self.assertEqual(release_plan.detect_app_runtime(root / "apps" / "alpha-go"), "go")
+            self.assertEqual(release_plan.detect_app_runtime(root / "apps" / "beta-cmd"), "go")
+            self.assertEqual(release_plan.detect_app_runtime(root / "apps" / "gamma-py"), "python")
+            self.assertEqual(
+                release_plan.discover_apps(root),
+                {"alpha-go": "go", "beta-cmd": "go", "gamma-py": "python"},
+            )
+
+    def test_plan_release_filters_changed_and_shared_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_app(root, "alpha-go", runtime="go")
+            _write_app(root, "beta-go", runtime="go", extra_cmd="beta-go")
+            _write_app(root, "gamma-py", runtime="python")
+            _write_app(root, "delta-py", runtime="python")
+
+            single = release_plan.plan_release(root, ["apps/alpha-go/main.go", "README.md"])
+            self.assertEqual(single["go_apps"], ["alpha-go"])
+            self.assertEqual(single["python_apps"], [])
+            self.assertTrue(single["has_go"])
+            self.assertFalse(single["has_python"])
+            self.assertTrue(single["has_changes"])
+
+            go_shared = release_plan.plan_release(root, ["internal/sdk/protocol.go"])
+            self.assertEqual(go_shared["go_apps"], ["alpha-go", "beta-go"])
+            self.assertEqual(go_shared["python_apps"], [])
+
+            gomod = release_plan.plan_release(root, ["go.mod"])
+            self.assertEqual(gomod["go_apps"], ["alpha-go", "beta-go"])
+            self.assertEqual(gomod["python_apps"], [])
+
+            py_shared = release_plan.plan_release(root, ["shared/dg_proto.py"])
+            self.assertEqual(py_shared["go_apps"], [])
+            self.assertEqual(py_shared["python_apps"], ["delta-py", "gamma-py"])
+
+            none_changed = release_plan.plan_release(
+                root, ["README.md", "presets/github-default/preset.json", "apps/ghost/main.go"]
+            )
+            self.assertEqual(none_changed["changed_apps"], [])
+            self.assertFalse(none_changed["has_changes"])
+
+            forced = release_plan.plan_release(root, [], force_all=True)
+            self.assertEqual(forced["go_apps"], ["alpha-go", "beta-go"])
+            self.assertEqual(forced["python_apps"], ["delta-py", "gamma-py"])
+            self.assertTrue(forced["has_changes"])
+
+    def test_merge_index_preserves_unchanged_apps(self) -> None:
+        previous = {
+            "schema": 1,
+            "name": "official",
+            "apps": {
+                "alpha": {
+                    "version": "0.5.3",
+                    "artifacts": {
+                        "linux-amd64": {
+                            "url": "https://example.invalid/v0.5.3/alpha-0.5.3-linux-amd64.tar.gz",
+                            "sha256": "1" * 64,
+                            "entrypoint": "alpha",
+                        }
+                    },
+                },
+                "beta": {
+                    "version": "0.5.3",
+                    "artifacts": {
+                        "linux-amd64": {
+                            "url": "https://example.invalid/v0.5.3/beta-0.5.3-linux-amd64.tar.gz",
+                            "sha256": "2" * 64,
+                            "entrypoint": "beta",
+                        }
+                    },
+                },
+            },
+            "presets": {"github-default": {"version": 3}},
+        }
+        snapshot = copy.deepcopy(previous)
+        updated_beta = {
+            "version": "0.6.0",
+            "artifacts": {
+                "linux-amd64": {
+                    "url": "https://example.invalid/v0.6.0/beta-0.6.0-linux-amd64.tar.gz",
+                    "sha256": "9" * 64,
+                    "entrypoint": "beta",
+                }
+            },
+        }
+        merged = release_plan.merge_index(previous, {"beta": updated_beta})
+        self.assertEqual(previous, snapshot)
+        self.assertEqual(merged["apps"]["alpha"], snapshot["apps"]["alpha"])
+        self.assertEqual(merged["apps"]["beta"]["version"], "0.6.0")
+        self.assertEqual(merged["apps"]["beta"]["artifacts"]["linux-amd64"]["sha256"], "9" * 64)
+        self.assertEqual(merged["presets"], snapshot["presets"])
+
+    def test_go_build_targets_and_cross_compile_packaging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            app_dir = _write_app(root, "starter", runtime="go")
+            (app_dir / "AGENTS.md").write_text("# starter\n", encoding="utf-8")
+            out_dir = Path(tmp) / "dist"
+
+            self.assertEqual(
+                release_plan.go_build_targets(app_dir, "starter"),
+                [("starter", "./apps/starter")],
+            )
+
+            calls: list[tuple[list[str], dict[str, str]]] = []
+
+            def fake_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> None:
+                calls.append((cmd, {"CGO_ENABLED": env["CGO_ENABLED"], "GOOS": env["GOOS"], "GOARCH": env["GOARCH"]}))
+                out_flag_idx = cmd.index("-o") + 1
+                target = Path(cmd[out_flag_idx])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(f"binary:{env['GOOS']}:{env['GOARCH']}".encode("utf-8"))
+
+            results = release_plan.build_go_app(
+                root, "starter", "0.6.0", out_dir, runner=fake_runner
+            )
+            self.assertEqual(len(results), 3)
+            self.assertEqual(len(calls), 3)
+            for _cmd, env_info in calls:
+                self.assertEqual(env_info["CGO_ENABLED"], "0")
+            combos = {(env_info["GOOS"], env_info["GOARCH"]) for _cmd, env_info in calls}
+            self.assertEqual(
+                combos,
+                {("linux", "amd64"), ("windows", "amd64"), ("darwin", "arm64")},
+            )
+
+            by_name = {p.name: (p, digest) for p, digest in results}
+            win_path, win_digest = by_name["starter-0.6.0-windows-amd64.zip"]
+            self.assertEqual(hashlib.sha256(win_path.read_bytes()).hexdigest(), win_digest)
+            with zipfile.ZipFile(win_path) as zf:
+                names = set(zf.namelist())
+                self.assertIn("starter.exe", names)
+                self.assertIn("app.json", names)
+                self.assertIn("AGENTS.md", names)
+
+            lin_path, lin_digest = by_name["starter-0.6.0-linux-amd64.tar.gz"]
+            self.assertEqual(hashlib.sha256(lin_path.read_bytes()).hexdigest(), lin_digest)
+            with tarfile.open(lin_path, "r:gz") as tf:
+                names = set(tf.getnames())
+                self.assertIn("starter", names)
+                self.assertIn("app.json", names)
+                self.assertIn("AGENTS.md", names)
+
+    def test_git_previous_tag_and_cli_github_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+
+            def git(*args: str) -> None:
+                subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+
+            git("init")
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.com")
+            _write_app(repo, "alpha-go", runtime="go")
+            _write_app(repo, "gamma-py", runtime="python")
+            git("add", ".")
+            git("commit", "-m", "initial")
+            git("tag", "v0.1.0")
+
+            (repo / "apps" / "alpha-go" / "main.go").write_text(
+                "package main\nfunc main() { println(1) }\n", encoding="utf-8"
+            )
+            git("add", ".")
+            git("commit", "-m", "update alpha-go")
+            git("tag", "v0.2.0")
+
+            self.assertEqual(release_plan.find_previous_tag(repo, current_tag="v0.2.0"), "v0.1.0")
+            changed = release_plan.git_changed_files(repo, "v0.1.0", "HEAD")
+            self.assertEqual(changed, ["apps/alpha-go/main.go"])
+
+            gh_out = Path(tmp) / "github_output.txt"
+            rc = release_plan.main(
+                [
+                    "plan",
+                    "--root",
+                    str(repo),
+                    "--tag",
+                    "v0.2.0",
+                    "--github-output",
+                    str(gh_out),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            lines = dict(
+                line.split("=", 1)
+                for line in gh_out.read_text(encoding="utf-8").splitlines()
+                if "=" in line
+            )
+            self.assertEqual(lines["prev_tag"], "v0.1.0")
+            self.assertEqual(lines["go_apps"], "alpha-go")
+            self.assertEqual(lines["python_apps"], "")
+            self.assertEqual(lines["has_go"], "true")
+            self.assertEqual(lines["has_python"], "false")
+            self.assertEqual(lines["has_changes"], "true")
+
+    def test_incremental_sync_preserves_unchanged_manifests_and_index(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            github_before = (copy_root / "apps" / "github" / "app.json").read_bytes()
+            github_manifest_before = json.loads(github_before.decode("utf-8"))
+
+            d_win = "1" * 64
+            d_lin = "2" * 64
+            d_mac = "3" * 64
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            sums_file.write_text(
+                f"{d_win}  starter-0.9.5-windows-amd64.zip\n"
+                f"{d_lin}  starter-0.9.5-linux-amd64.tar.gz\n"
+                f"{d_mac}  starter-0.9.5-darwin-arm64.tar.gz\n",
+                encoding="utf-8",
+            )
+
+            updated = sync_release_checksums.sync_release_checksums(
+                copy_root,
+                tag="v0.9.5",
+                checksums_path=sums_file,
+                repo="acme/apps",
+                incremental=True,
+            )
+            self.assertEqual(
+                updated,
+                [copy_root / "apps" / "starter" / "app.json", copy_root / "index.json"],
+            )
+            self.assertEqual((copy_root / "apps" / "github" / "app.json").read_bytes(), github_before)
+
+            starter_after = json.loads(
+                (copy_root / "apps" / "starter" / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(starter_after["version"], "0.9.5")
+            self.assertEqual(starter_after["artifacts"]["linux-amd64"]["sha256"], d_lin)
+
+            ok, msg = build_index.check_index(copy_root, repo="acme/apps")
+            self.assertTrue(ok, msg)
+            index = json.loads((copy_root / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(index["apps"]["starter"]["version"], "0.9.5")
+            self.assertEqual(index["apps"]["github"]["version"], github_manifest_before["version"])
+            self.assertEqual(
+                index["apps"]["github"]["artifacts"], github_manifest_before["artifacts"]
+            )
+
+    def test_incremental_sync_rejects_partial_platforms_atomically(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            starter_before = (copy_root / "apps" / "starter" / "app.json").read_bytes()
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            sums_file.write_text(
+                f"{'1' * 64}  starter-0.9.5-linux-amd64.tar.gz\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                sync_release_checksums.sync_release_checksums(
+                    copy_root,
+                    tag="v0.9.5",
+                    checksums_path=sums_file,
+                    repo="acme/apps",
+                    incremental=True,
+                )
+            self.assertEqual(
+                (copy_root / "apps" / "starter" / "app.json").read_bytes(), starter_before
+            )
+
+    def test_release_workflow_supports_incremental_go_and_python_builds(self) -> None:
+        workflow = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        self.assertIn("force_all:", workflow)
+        self.assertIn("\n  plan:\n", workflow)
+        self.assertIn("\n  build-go:\n", workflow)
+        self.assertIn("\n  build-python:\n", workflow)
+        self.assertIn("scripts/release_plan.py plan", workflow)
+        self.assertIn("scripts/release_plan.py build-go", workflow)
+        self.assertIn("scripts/build_nuitka.py", workflow)
+        self.assertIn("--incremental", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()
