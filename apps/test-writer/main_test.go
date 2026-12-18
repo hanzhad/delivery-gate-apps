@@ -241,7 +241,7 @@ func TestCommentStrippingAndActionRun(t *testing.T) {
 }
 
 func TestGuardEvalV2ShortToolNamesAndManifest(t *testing.T) {
-	ctx := map[string]any{"project_root": "/repo", "workspace_id": "ws-1", "branch": "feat/54-demo"}
+	ctx := map[string]any{"project_root": "/repo", "workspace_id": "ws-1", "branch": "feat/54-demo", "state_dir": t.TempDir()}
 	emptyLog := func(method string, _ map[string]any) map[string]any {
 		if method != "host.workspace_commit_log" {
 			t.Fatalf("unexpected callback %s", method)
