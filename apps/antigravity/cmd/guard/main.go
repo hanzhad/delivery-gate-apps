@@ -90,15 +90,12 @@ func resolveDeliveryGateBin() string {
 	return ""
 }
 
-func resolveLine0Path(tp string) []string {
-	if filepath.Base(tp) == "transcript.jsonl" {
-		return []string{tp, filepath.Join(filepath.Dir(tp), "transcript_full.jsonl")}
-	}
-	return []string{tp}
-}
-
 func readLine0(tp string) map[string]any {
-	for _, p := range resolveLine0Path(tp) {
+	cands := []string{tp}
+	if filepath.Base(tp) == "transcript.jsonl" {
+		cands = append(cands, filepath.Join(filepath.Dir(tp), "transcript_full.jsonl"))
+	}
+	for _, p := range cands {
 		if data, err := os.ReadFile(p); p != "" && !anyLink(p) && err == nil {
 			var m map[string]any
 			if line := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]); line != "" && json.Unmarshal([]byte(line), &m) == nil && len(m) > 0 {
