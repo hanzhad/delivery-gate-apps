@@ -72,6 +72,18 @@ func TestLayerAPluginAndDGHomeProtectedWrites(t *testing.T) {
 		t.Fatalf("dgh flag=value write without cfg: decision = %v, want deny", flagDghRes["decision"])
 	}
 
+	for _, inlineMut := range []string{
+		`node -e "require('fs').writeFileSync('~/.gemini/config/plugins/delivery-gate/hooks.json','x')"`,
+		`ruby -e "File.write('~/.gemini/config/plugins/delivery-gate/hooks.json','x')"`,
+		`perl -e "unlink('$DELIVERY_GATE_HOME/apps.lock.json')"`,
+		`perl -p -e "s/a/b/" ` + dghFile,
+	} {
+		res := evalLayerA("run_command", map[string]any{"CommandLine": inlineMut}, tmp, homeDir, stateDir, false)
+		if res["decision"] != "deny" {
+			t.Fatalf("inline script %q: decision = %v, want deny", inlineMut, res["decision"])
+		}
+	}
+
 	redirRes := evalLayerA("run_command", map[string]any{
 		"CommandLine": "echo hi > ~/.gemini/config/plugins/delivery-gate/hooks.json",
 	}, tmp, homeDir, stateDir, false)

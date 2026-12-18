@@ -48,10 +48,7 @@ func setOf(items ...string) map[string]bool {
 	return m
 }
 
-func strVal(v any) string {
-	s, _ := v.(string)
-	return strings.TrimSpace(s)
-}
+func strVal(v any) string { s, _ := v.(string); return strings.TrimSpace(s) }
 
 func normSlash(s string) string { return strings.ToLower(strings.ReplaceAll(s, "\\", "/")) }
 
@@ -326,7 +323,11 @@ func isCmdMut(toks []string, redir bool) bool {
 			}
 		}
 	}
-	return pyRe.MatchString(c) && strings.Contains(" "+strings.Join(toks[1:], " ")+" ", " -c ")
+	joined := " " + strings.Join(toks[1:], " ") + " "
+	if c == "node" || c == "ruby" || c == "perl" {
+		return strings.Contains(joined, " -e ") || strings.Contains(joined, " -p ") || strings.Contains(joined, " -pe ") || strings.Contains(joined, " -ep ")
+	}
+	return pyRe.MatchString(c) && strings.Contains(joined, " -c ")
 }
 
 func splitFlagVals(raw string) []string {
@@ -395,7 +396,7 @@ func isDGHomeProtected(raw, cwd, homeDir, stateDir string) bool {
 	hd, sd := strings.ToLower(absPath(homeDir, "")), strings.ToLower(absPath(stateDir, ""))
 	return anyPathVal(raw, func(it string) bool {
 		lo, ap := normSlash(it), strings.ToLower(absPath(it, cwd))
-		return strings.Contains(lo, "delivery_gate_home") || strings.Contains(lo, "pr_gate_state_dir") || inDir(ap, hd) || inDir(ap, sd)
+		return strings.Contains(lo, "delivery_gate_home") || strings.Contains(lo, "pr_gate_state_dir") || inDir(ap, hd) || inDir(ap, sd) || (len(hd) > 3 && strings.Contains(lo, hd)) || (len(sd) > 3 && strings.Contains(lo, sd))
 	})
 }
 
