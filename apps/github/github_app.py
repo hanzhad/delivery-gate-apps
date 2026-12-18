@@ -309,6 +309,159 @@ def _strip_gh_flags(args: Sequence[str]) -> tuple[str, str, list[str]]:
     return sub, act, rest
 
 
+_FORGED_MARKER_RE = re.compile(r"<!--\s*[A-Za-z0-9_-]+\s*:", re.I)
+_PR_MERGE_VALUE_FLAGS = frozenset(
+    ("-t", "--subject", "-b", "--body", "-F", "--body-file", "--match-head-commit", "--author-email", "-R", "--repo")
+)
+_PR_REVIEW_VALUE_FLAGS = frozenset(("-b", "--body", "-F", "--body-file", "-R", "--repo"))
+_API_OTHER_VALUE_FLAGS = frozenset(
+    ("-H", "--header", "-q", "--jq", "-t", "--template", "--cache", "--hostname", "-p", "--preview")
+)
+
+
+def _has_help_before_ddash(rest: Sequence[str], value_flags: frozenset[str]) -> bool:
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok == "--":
+            return False
+        if tok in value_flags:
+            i += 2
+            continue
+        if tok in ("-h", "--help"):
+            return True
+        i += 1
+    return False
+
+
+def _eval_gh_review_comment(rest: Sequence[str]) -> str:
+    """Return 'forged', 'allow_comment', or 'policy'."""
+    if any(_FORGED_MARKER_RE.search(tok) for tok in rest):
+        return "forged"
+    has_comment = False
+    has_approve_or_req = False
+    has_body_file = False
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if tok == "--":
+            break
+        if tok in ("-F", "--body-file") or tok.startswith("--body-file=") or (tok.startswith("-F") and len(tok) > 2):
+            has_body_file = True
+        if tok in _PR_REVIEW_VALUE_FLAGS:
+            i += 2
+            continue
+        if tok in ("--comment", "-c"):
+            has_comment = True
+        elif tok in ("--approve", "-a", "--request-changes", "-r"):
+            has_approve_or_req = True
+        i += 1
+    if has_comment and not has_approve_or_req and not has_body_file:
+        return "allow_comment"
+    return "policy"
+
+
+def _eval_gh_api_guard(rest: Sequence[str], joined: str) -> dict[str, Any] | None:
+    deny = lambda reason="blocked": _guard_decision("deny", reason)
+    method: str | None = None
+    has_body_flags = False
+    has_input_flag = False
+    has_at_file = False
+    fields: list[str] = []
+    positionals: list[str] = []
+    after_ddash = False
+    i = 0
+    while i < len(rest):
+        tok = rest[i]
+        if not after_ddash and tok == "--":
+            after_ddash = True
+            i += 1
+            continue
+        if not after_ddash:
+            if tok in ("-X", "--method") and i + 1 < len(rest):
+                method = rest[i + 1]
+                i += 2
+                continue
+            if tok.startswith("--method="):
+                method = tok.split("=", 1)[1]
+                i += 1
+                continue
+            if tok.startswith("-X") and len(tok) > 2:
+                method = tok[2:]
+                i += 1
+                continue
+            if tok == "--input":
+                has_input_flag = True
+                has_body_flags = True
+                i += 2
+                continue
+            if tok.startswith("--input="):
+                has_input_flag = True
+                has_body_flags = True
+                i += 1
+                continue
+            if tok in ("-f", "--raw-field", "-F", "--field") and i + 1 < len(rest):
+                val = rest[i + 1]
+                has_body_flags = True
+                fields.append(val)
+                if tok in ("-F", "--field") and (val.startswith("@") or "=@" in val):
+                    has_at_file = True
+                i += 2
+                continue
+            if tok.startswith(("--raw-field=", "--field=")):
+                is_typed = tok.startswith("--field=")
+                val = tok.split("=", 1)[1]
+                has_body_flags = True
+                fields.append(val)
+                if is_typed and (val.startswith("@") or "=@" in val):
+                    has_at_file = True
+                i += 1
+                continue
+            if len(tok) > 2 and tok[:2] in ("-f", "-F"):
+                is_typed = tok.startswith("-F")
+                val = tok[2:]
+                has_body_flags = True
+                fields.append(val)
+                if is_typed and (val.startswith("@") or "=@" in val):
+                    has_at_file = True
+                i += 1
+                continue
+            if tok in _API_OTHER_VALUE_FLAGS:
+                i += 2
+                continue
+            if tok.startswith("-") and tok != "-":
+                i += 1
+                continue
+        positionals.append(tok.lstrip("/"))
+        i += 1
+
+    is_graphql = any(p.split("?", 1)[0].lower() == "graphql" for p in positionals)
+    if is_graphql or re.search(r"(?:merge|close)PullRequest|enablePullRequestAutoMerge", joined, re.I):
+        if has_input_flag or has_at_file:
+            return deny("gh api graphql file/input query is blocked")
+        query_vals = [v.split("=", 1)[1] for v in fields if v.lower().startswith("query=")]
+        if not query_vals:
+            return deny("gh api graphql requires an inline query")
+        if any(
+            re.search(r"\bmutation\b|(?:merge|close)PullRequest|enablePullRequestAutoMerge", v, re.I)
+            for v in fields
+        ):
+            return deny("gh api graphql mutation is blocked")
+        return None
+
+    methods = ("POST", "PUT", "PATCH", "DELETE")
+    eff_method = method.upper() if method else ("POST" if has_body_flags else "GET")
+    check_paths = positionals or [a.lstrip("/") for a in rest]
+    for path in check_paths:
+        if re.search(r"/merge(?:$|\?)", path):
+            if eff_method == "GET" and not has_body_flags and re.search(r"/pulls/\d+/merge(?:$|\?)", path):
+                continue
+            return deny("gh api merge/auto-merge mutation is blocked")
+    if eff_method in methods and any(API_MUT_RE.search(a.lstrip("/")) for a in rest):
+        return deny("gh api check/status/review mutation is blocked")
+    return None
+
+
 def _eval_gh_guard(
     policy: Mapping[str, str], tool_name: str, tokens: Sequence[str]
 ) -> dict[str, Any] | None:
@@ -337,34 +490,22 @@ def _eval_gh_guard(
             else "pr_create"
         )
         return _guard_decision(policy[key], f"gh pr create ({key})")
-    if sub == "pr" and act in ("close", "reopen", "review"):
+    if sub == "pr" and act == "review":
+        verdict = _eval_gh_review_comment(rest)
+        if verdict == "forged":
+            return deny("forged review/gate marker is blocked")
+        if verdict == "allow_comment":
+            return None
+        return _guard_decision(policy["pr_review"], "gh pr review")
+    if sub == "pr" and act in ("close", "reopen"):
         return _guard_decision(policy[f"pr_{act}"], f"gh pr {act}")
     if (sub, act) == ("pr", "merge"):
+        if _has_help_before_ddash(rest, _PR_MERGE_VALUE_FLAGS):
+            return None
         return deny("gh pr merge is blocked; use gate_merge or delivery-gate <PR> --merge")
     if sub != "api":
         return None
-    if re.search(
-        r"(?:^|\s)graphql(?:\s|$)|(?:merge|close)PullRequest|enablePullRequestAutoMerge",
-        joined,
-        re.I,
-    ) or any(re.search(r"/merge(?:$|\?)", a) for a in rest):
-        return deny("gh api merge/auto-merge mutation is blocked")
-    has_input = bool(
-        re.search(r"(?:^|\s)(?:-[fF]|--(?:raw-)?field|--input)(?:=|\s|$)", joined)
-    )
-    mr = re.search(r"(?:^|\s)(?:-X\s*|--method(?:=|\s+))([A-Za-z]+)", joined)
-    methods = ("POST", "PUT", "PATCH", "DELETE")
-    method = (
-        mr.group(1).upper()
-        if mr
-        else next(
-            (a.upper() for a in rest if a.upper() in methods),
-            "POST" if has_input else "GET",
-        )
-    )
-    if method in methods and any(API_MUT_RE.search(a) for a in rest):
-        return deny("gh api check/status/review mutation is blocked")
-    return None
+    return _eval_gh_api_guard(rest, joined)
 
 
 class GitHubApp(StdioApp):

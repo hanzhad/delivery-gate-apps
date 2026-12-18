@@ -36,8 +36,8 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
       "manifest_sha256": "e62295cef24fb6eff951aa308855e2b782701963c02eb131bd28a11dc680fc49",
       "files": {
-        "AGENTS.md": "7d1ec44e113932a5d0c655dacf0e3b8a019669851c540b0633309a54ca5f3ad7",
-        "SKILL.md": "bc2911e3d15ce1f13a245da3bb90f3e1065379f1613f29926ff972e34bae3b76"
+        "AGENTS.md": "d2d7885d906d12777f99b65f51d48b1992d682171077409582a8b4f9974a27d7",
+        "SKILL.md": "76990f7609b5f8a70329e0abd2361cfbc4c8e8689277782d3b327fc83d5d16a4"
       },
       "artifacts": {
         "windows-amd64": {
@@ -298,9 +298,9 @@
       "readme": "apps/diff-budget/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/diff-budget/app.json",
-      "manifest_sha256": "5e4a294d8dca93987509e56d2d3a3591f4e0a1944e25dccadac0ac5b04fb5bae",
+      "manifest_sha256": "2143149d63f7b68cc461122aac31255a9a6e18d4fca244ca9fff4c685fa0fb72",
       "files": {
-        "AGENTS.md": "cb7f1bf280aeeac8ce69e8bbadf475b7bbef53c501f93f5078236a19b6809303"
+        "AGENTS.md": "84c0726af72185bab86f2ab532ff1944e15137679739e1d5e0ca87db0f869773"
       },
       "artifacts": {
         "windows-amd64": {
@@ -720,7 +720,7 @@
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "5a125197b0f2abe2b5e4ecc954c162512ff594bf198a8422b2637559a20a439a",
+      "manifest_sha256": "86da4856d711b4c20b4673b1a5d019ae2b4f0d0a04ae6347865a7ec3eac5a26e",
       "files": {
         "AGENTS.md": "a2427629e66da249325cdcc17f950188b378d634eda4fd154be28a6856950230"
       },

@@ -338,9 +338,13 @@ class AntigravityTests(unittest.TestCase):
                 })
                 self.assertEqual(res_wrap["decision"], "force_ask")
 
-                # swarm workspace=share -> denied
+                # swarm workspace=share -> denied when pr_gate_required is active
+                repo_with_cfg = Path(tmp) / "repo_cfg"
+                (repo_with_cfg / ".delivery-gate").mkdir(parents=True)
+                (repo_with_cfg / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
                 res_swarm = guard.evaluate_hook({
                     "conversationId": "conv-1",
+                    "cwd": str(repo_with_cfg),
                     "toolCall": {"name": "swarm", "args": {"action": "add", "workspace": "share"}},
                 })
                 self.assertEqual(res_swarm["decision"], "deny")
@@ -710,15 +714,20 @@ class AntigravityTests(unittest.TestCase):
             ],
         )
 
-        for ws in ("branch", "share"):
-            res = guard.evaluate_hook({
-                "conversationId": "conv-1",
-                "toolCall": {
-                    "name": "invoke_subagent",
-                    "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": ws},
-                },
-            })
-            self.assertEqual(res["decision"], "deny", ws)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / ".delivery-gate").mkdir(parents=True)
+            (repo / ".delivery-gate" / "config.json").write_text('{"version": 3}', encoding="utf-8")
+            for ws in ("branch", "share"):
+                res = guard.evaluate_hook({
+                    "conversationId": "conv-1",
+                    "cwd": str(repo),
+                    "toolCall": {
+                        "name": "invoke_subagent",
+                        "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": ws},
+                    },
+                })
+                self.assertEqual(res["decision"], "deny", ws)
 
         for args in (
             {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": "inherit"},
@@ -1099,6 +1108,64 @@ class AntigravityTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {"DELIVERY_GATE_GUARD_TIMEOUT": raw}, clear=False):
                 guard._run_dg_guard("delivery-gate", "pre-tool", {}, runner=fake_runner)
                 self.assertEqual(seen_timeouts[-1], expected, raw)
+
+    def test_a16_workspace_share_branch_denied_only_when_pr_gate_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            unrelated = tmp_path / "unrelated"
+            unrelated.mkdir()
+            repo_off = tmp_path / "repo_off"
+            (repo_off / ".delivery-gate").mkdir(parents=True)
+            (repo_off / ".delivery-gate" / "config.json").write_text(
+                '{"version": 3, "pr_gate_required": false}', encoding="utf-8"
+            )
+            repo_on = tmp_path / "repo_on"
+            (repo_on / ".delivery-gate").mkdir(parents=True)
+            (repo_on / ".delivery-gate" / "config.json").write_text(
+                '{"version": 3, "pr_gate_required": true}', encoding="utf-8"
+            )
+
+            calls: list[dict] = []
+
+            def allow_dg(cmd, **kwargs):
+                calls.append(json.loads(kwargs["input"]))
+                return subprocess.CompletedProcess(cmd, 0, json.dumps({"decision": "allow"}), "")
+
+            with mock.patch.dict(os.environ, {"PR_GATE_STATE_DIR": str(tmp_path / "state")}):
+                for ws in ("share", "branch"):
+                    for tc in (
+                        {"name": "swarm", "args": {"action": "add", "workspace": ws, "brief": "work"}},
+                        {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "Worker", "Prompt": "work", "Workspace": ws}},
+                    ):
+                        # No config -> allow without Layer B
+                        calls.clear()
+                        res_none = guard.handle_pre_tool(
+                            {"conversationId": "conv-1", "cwd": str(unrelated), "toolCall": tc},
+                            dg_runner=allow_dg,
+                            dg_bin="delivery-gate",
+                        )
+                        self.assertEqual(res_none["decision"], "allow", (ws, tc["name"], "no_cfg"))
+                        self.assertEqual(calls, [])
+
+                        # pr_gate_required: false -> not denied by Layer A
+                        calls.clear()
+                        res_off = guard.handle_pre_tool(
+                            {"conversationId": "conv-1", "cwd": str(repo_off), "toolCall": tc},
+                            dg_runner=allow_dg,
+                            dg_bin="delivery-gate",
+                        )
+                        self.assertEqual(res_off["decision"], "allow", (ws, tc["name"], "gate_off"))
+                        self.assertEqual(len(calls), 1)
+
+                        # pr_gate_required: true -> denied by Layer A before Layer B
+                        calls.clear()
+                        res_on = guard.handle_pre_tool(
+                            {"conversationId": "conv-1", "cwd": str(repo_on), "toolCall": tc},
+                            dg_runner=allow_dg,
+                            dg_bin="delivery-gate",
+                        )
+                        self.assertEqual(res_on["decision"], "deny", (ws, tc["name"], "gate_on"))
+                        self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

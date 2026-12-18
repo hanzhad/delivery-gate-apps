@@ -7,6 +7,12 @@
   "provides": [
     "hooks"
   ],
+  "option_weakening": {
+    "require_clean": "false",
+    "max_files": "increase",
+    "ignore_paths": "subset_of_base",
+    "disabled_rules": "subset_of_base"
+  },
   "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
   "tags": [
     "self-review",
@@ -56,6 +62,27 @@
           "type": "integer",
           "minimum": 1,
           "description": "Optional maximum number of changed files allowed."
+        },
+        "ignore_paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Glob patterns for file paths excluded from self-review scanning."
+        },
+        "disabled_rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "debug_leftover",
+              "empty_assertion",
+              "max_files"
+            ]
+          },
+          "default": [],
+          "description": "Rule IDs disabled during self-review scanning."
         }
       },
       "additionalProperties": false

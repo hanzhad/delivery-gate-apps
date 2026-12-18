@@ -24,6 +24,8 @@
 | `diff_ref` | `string` | `origin/<base_branch>` | Base ref used when running `git diff`. |
 | `require_clean` | `boolean` | `true` | Return `tighten` (`FIX_FINDINGS`) when findings exist. |
 | `max_files` | `integer` | `null` | Report a finding when changed files exceed this limit. |
+| `ignore_paths` | `string[]` | `[]` | Glob patterns for paths excluded from self-review scanning. |
+| `disabled_rules` | `string[]` | `[]` | Rule IDs (`debug_leftover`, `empty_assertion`, `max_files`) to disable. |
 
 ## Configuration Example
 
