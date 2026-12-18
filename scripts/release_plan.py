@@ -246,6 +246,13 @@ def main(argv: list[str] | None = None) -> int:
     build_cmd.add_argument("--out-dir", default="dist")
     build_cmd.add_argument("--apps", nargs="+", required=True)
 
+    merge_cmd = sub.add_parser(
+        "merge-index", help="Merge updated app metadata into previous index.json."
+    )
+    merge_cmd.add_argument("--previous", type=Path, required=True)
+    merge_cmd.add_argument("--updated", type=Path, required=True)
+    merge_cmd.add_argument("--out", type=Path, required=True)
+
     args = parser.parse_args(argv)
     if args.command == "plan":
         prev_tag = args.prev_tag or find_previous_tag(args.root, current_tag=args.tag)
@@ -268,6 +275,18 @@ def main(argv: list[str] | None = None) -> int:
                 },
             )
         print(json.dumps(plan, indent=2))
+        return 0
+
+    if args.command == "merge-index":
+        previous = json.loads(args.previous.read_text(encoding="utf-8"))
+        updated_doc = json.loads(args.updated.read_text(encoding="utf-8"))
+        updated_apps = (
+            updated_doc["apps"]
+            if isinstance(updated_doc, dict) and isinstance(updated_doc.get("apps"), dict)
+            else updated_doc
+        )
+        merged = merge_index(previous, updated_apps)
+        args.out.write_bytes((json.dumps(merged, indent=2) + "\n").encode("utf-8"))
         return 0
 
     out_dir = (

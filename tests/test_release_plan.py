@@ -167,6 +167,26 @@ class ReleasePlanTests(unittest.TestCase):
         self.assertEqual(merged["apps"]["beta"]["artifacts"]["linux-amd64"]["sha256"], "9" * 64)
         self.assertEqual(merged["presets"], snapshot["presets"])
 
+        with tempfile.TemporaryDirectory() as tmp:
+            prev_path = Path(tmp) / "prev.json"
+            upd_path = Path(tmp) / "upd.json"
+            out_path = Path(tmp) / "out.json"
+            prev_path.write_text(json.dumps(previous), encoding="utf-8")
+            upd_path.write_text(json.dumps({"apps": {"beta": updated_beta}}), encoding="utf-8")
+            rc = release_plan.main(
+                [
+                    "merge-index",
+                    "--previous",
+                    str(prev_path),
+                    "--updated",
+                    str(upd_path),
+                    "--out",
+                    str(out_path),
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out_path.read_text(encoding="utf-8")), merged)
+
     def test_go_build_targets_and_cross_compile_packaging(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
