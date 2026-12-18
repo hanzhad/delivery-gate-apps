@@ -57,15 +57,15 @@ func pickStr(m map[string]any, keys ...string) string {
 }
 
 func resolveDGEnv() (string, string) {
-	homeDir := expandHomeVars(os.Getenv("DELIVERY_GATE_HOME"))
+	homeDir, stateDir := expandHomeVars(os.Getenv("DELIVERY_GATE_HOME")), expandHomeVars(os.Getenv("PR_GATE_STATE_DIR"))
 	if homeDir == "" {
 		h, _ := os.UserHomeDir()
 		homeDir = filepath.Join(h, ".delivery-gate")
 	}
-	if stateDir := expandHomeVars(os.Getenv("PR_GATE_STATE_DIR")); stateDir != "" {
-		return homeDir, stateDir
+	if stateDir == "" {
+		stateDir = filepath.Join(homeDir, "state")
 	}
-	return homeDir, filepath.Join(homeDir, "state")
+	return homeDir, stateDir
 }
 
 func resolveDeliveryGateBin() string {
@@ -90,21 +90,22 @@ func resolveDeliveryGateBin() string {
 	return ""
 }
 
+func resolveLine0Path(tp string) []string {
+	if filepath.Base(tp) == "transcript.jsonl" {
+		return []string{tp, filepath.Join(filepath.Dir(tp), "transcript_full.jsonl")}
+	}
+	return []string{tp}
+}
+
 func readLine0(tp string) map[string]any {
-	for _, p := range []string{tp, filepath.Join(filepath.Dir(tp), "transcript_full.jsonl")} {
-		if p == "" || anyLink(p) {
-			continue
-		}
-		if data, err := os.ReadFile(p); err == nil {
+	for _, p := range resolveLine0Path(tp) {
+		if data, err := os.ReadFile(p); p != "" && !anyLink(p) && err == nil {
 			var m map[string]any
 			if line := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]); line != "" && json.Unmarshal([]byte(line), &m) == nil && len(m) > 0 {
 				if idx, ok := m["step_index"].(float64); !ok || idx == 0 {
 					return m
 				}
 			}
-		}
-		if filepath.Base(tp) != "transcript.jsonl" {
-			break
 		}
 	}
 	return nil
@@ -369,11 +370,9 @@ func isPRGateRequired(rt string) bool {
 	}
 	dg, cfg := filepath.Join(rt, ".delivery-gate"), filepath.Join(rt, ".delivery-gate", "config.json")
 	var m map[string]any
-	if !anyLink(dg, cfg) {
-		if data, err := os.ReadFile(cfg); err == nil && json.Unmarshal(data, &m) == nil {
-			if v, ok := m["pr_gate_required"].(bool); ok && !v {
-				return false
-			}
+	if data, err := os.ReadFile(cfg); !anyLink(dg, cfg) && err == nil && json.Unmarshal(data, &m) == nil {
+		if v, ok := m["pr_gate_required"].(bool); ok && !v {
+			return false
 		}
 	}
 	return true
@@ -463,10 +462,11 @@ func defaultGuardRunner(bin, subcmd string, payload map[string]any) (map[string]
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		for _, s := range []string{stderr.String(), stdout.String()} {
-			if msg := strings.TrimSpace(s); msg != "" {
-				return nil, fmt.Errorf("%s", msg)
-			}
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return nil, fmt.Errorf("%s", msg)
+		}
+		if msg := strings.TrimSpace(stdout.String()); msg != "" {
+			return nil, fmt.Errorf("%s", msg)
 		}
 		return nil, err
 	}
@@ -515,14 +515,12 @@ func handlePreTool(payload map[string]any, runner guardRunner, dgBin string) map
 	hasCfg := hasDGCfg(rt)
 
 	if isPRGateRequired(rt) {
-		if tn == "swarm" && strings.ToLower(pickStr(args, "action", "Action")) == "add" {
-			if ws := strings.ToLower(pickStr(args, "workspace", "Workspace")); ws == "share" || ws == "branch" {
-				return denyRes("swarm workspace must be 'inherit'")
-			}
-		} else if tn == "invoke_subagent" {
-			if ws := strings.ToLower(pickStr(args, "Workspace", "workspace")); ws == "share" || ws == "branch" {
-				return denyRes("invoke_subagent Workspace must be 'inherit'")
-			}
+		ws := strings.ToLower(pickStr(args, "Workspace", "workspace"))
+		if tn == "swarm" && strings.ToLower(pickStr(args, "action", "Action")) == "add" && (ws == "share" || ws == "branch") {
+			return denyRes("swarm workspace must be 'inherit'")
+		}
+		if tn == "invoke_subagent" && (ws == "share" || ws == "branch") {
+			return denyRes("invoke_subagent Workspace must be 'inherit'")
 		}
 	}
 
