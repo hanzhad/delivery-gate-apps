@@ -1,0 +1,77 @@
+package main
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func callAppRPC(t *testing.T, app *githubApp, id int, method string, params map[string]any) map[string]any {
+	t.Helper()
+	req, _ := json.Marshal(map[string]any{"api_version": 1, "id": id, "method": method, "params": params})
+	raw, _, err := app.HandleLine(req)
+	if err != nil {
+		t.Fatalf("HandleLine(%s) err: %v", method, err)
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		t.Fatalf("unmarshal(%s) err: %v (%s)", method, err, string(raw))
+	}
+	return resp
+}
+
+func TestGitHubApp_InitializeAndGuardEval(t *testing.T) {
+	app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+		return ExecResult{}, nil
+	})
+	initResp := callAppRPC(t, app, 1, "initialize", map[string]any{
+		"app": "github",
+		"config": map[string]any{
+			"repo": "acme/demo",
+			"options": map[string]any{
+				"protect_workflows": false,
+				"gh_guard":          map[string]any{"pr_create": "deny"},
+			},
+		},
+	})
+	if initResp["ok"] != true {
+		t.Fatalf("initialize failed: %#v", initResp)
+	}
+	if len(app.Meta.ProtectedPathGlobs) != 0 {
+		t.Fatalf("expected empty protected globs when protect_workflows=false, got %v", app.Meta.ProtectedPathGlobs)
+	}
+
+	gResp := callAppRPC(t, app, 2, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"tokens":    []any{"gh", "pr", "create", "--title", "x"},
+	})
+	res, _ := gResp["result"].(map[string]any)
+	dec, _ := res["decision"].(map[string]any)
+	if dec == nil || dec["action"] != "deny" {
+		t.Fatalf("expected deny from custom gh_guard, got %#v", gResp)
+	}
+}
+
+func TestGitHubApp_WiredForgeHandlers(t *testing.T) {
+	runner := func(cmd []string, _ *string) (ExecResult, error) {
+		joined := strings.Join(cmd, " ")
+		switch {
+		case strings.Contains(joined, "pulls?state=open"):
+			return ExecResult{Stdout: `[{"number":7,"state":"open","head":{"ref":"feat/a","sha":"aaa"},"base":{"ref":"main","sha":"bbb"}}]`}, nil
+		case strings.Contains(joined, "/compare/"):
+			return ExecResult{Stdout: `{"files":[{"filename":"a.go","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@\n+hi"}]}`}, nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected cmd: " + joined}, nil
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	r1 := callAppRPC(t, app, 2, "forge.find_open_prs_by_head", map[string]any{"head_ref": "feat/a"})
+	if r1["ok"] != true {
+		t.Fatalf("find_open_prs_by_head failed: %#v", r1)
+	}
+	r2 := callAppRPC(t, app, 3, "forge.compare_commits", map[string]any{"base_oid": "aaa", "head_oid": "bbb"})
+	if r2["ok"] != true {
+		t.Fatalf("compare_commits failed: %#v", r2)
+	}
+}
