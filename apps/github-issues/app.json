@@ -50,17 +50,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/github-issues-0.5.2-windows-amd64.zip",
-      "sha256": "eeb4dce7c583c46886cb7104dc74bda795c6cba12786a3abc1b958cb79ca8d96",
+      "sha256": "ed80b001268615d155f051d5727ecbeb133cac2f9cd2cb234182b807dd6c9519",
       "entrypoint": "github-issues.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/github-issues-0.5.2-linux-amd64.tar.gz",
-      "sha256": "e868be2cc831a19df062531fe883ef8bae935f39631381257ae4eefa60e45e39",
+      "sha256": "bc312d7d600483be041534baf0532b9d11bdefc90020c30968250232686c0434",
       "entrypoint": "github-issues"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/github-issues-0.5.2-darwin-arm64.tar.gz",
-      "sha256": "3596ce95b1716ebdc891c53879a2fe204452e6aed76513795bdb621a40d4eaee",
+      "sha256": "f7d2be2c473cf8113c91c89442f020554311a6a2a71d7d6dd3bada9e7685e7e5",
       "entrypoint": "github-issues"
     }
   },

@@ -77,17 +77,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/claude-code-0.5.2-windows-amd64.zip",
-      "sha256": "de22a996559cc30045460d50f7fbf9724f89957fa8041d1497061d74bbaf4cc4",
+      "sha256": "8d82a4362516f109954404bf76adefb5d483cd0ed8b6712591e59569a9058d22",
       "entrypoint": "claude-code.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/claude-code-0.5.2-linux-amd64.tar.gz",
-      "sha256": "3b470d8c21923a57ff33e73ecb19e99be3026f4d44ec657d69113e3b087b3a8c",
+      "sha256": "44200c7a6224b72978b603ec877d417348f696eac6b4392524700f4f66ccd2d1",
       "entrypoint": "claude-code"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/claude-code-0.5.2-darwin-arm64.tar.gz",
-      "sha256": "fd90ee1e7bb7344897f839910436aad3dc9bf67cab3f471645fcf325580ace2b",
+      "sha256": "0409f666854fcdc63bfc31610be12e0a0923e59efad6eb5a9906ba566e833324",
       "entrypoint": "claude-code"
     }
   },

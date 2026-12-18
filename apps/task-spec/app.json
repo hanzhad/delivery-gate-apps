@@ -43,17 +43,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/task-spec-0.5.2-windows-amd64.zip",
-      "sha256": "61f2a88f58f2b2904083fb4ce916e04b83049a01f66a7b17f9a09ca26f444320",
+      "sha256": "7617aa577a0f939d8f9f941f5a27d6df97fbbf1aabe72c858eef16b21c8451d1",
       "entrypoint": "task-spec.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/task-spec-0.5.2-linux-amd64.tar.gz",
-      "sha256": "ec95ddf409b7913982f20fff1407a215744ccd6f81cb4b3018129cd828fa3cb5",
+      "sha256": "f7e6c1780ae794aeb28945f29e79192c9e06c81708118ebbd8db58c435cd5d02",
       "entrypoint": "task-spec"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/task-spec-0.5.2-darwin-arm64.tar.gz",
-      "sha256": "9e565ae989e18ab6cf0b812e6ce860ebc8a80e2c64578254c8a912f033d9706e",
+      "sha256": "479deb406a8107c641cce1c53ea6588dc2951571b1649b56825f412c5b27063f",
       "entrypoint": "task-spec"
     }
   },

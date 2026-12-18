@@ -50,17 +50,17 @@
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/pr-policy-0.5.2-windows-amd64.zip",
-      "sha256": "8070134b66effcfde4342709b667d3a83240938650f1cc23a39419423d505e62",
+      "sha256": "5c5564623694bb0149d07e5763e05ec5cde8eb446142cf552cc2b85bd428817e",
       "entrypoint": "pr-policy.exe"
     },
     "linux-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/pr-policy-0.5.2-linux-amd64.tar.gz",
-      "sha256": "0d1d703cdcb3971b555abe9dd4558f12d21deae577329c4b04f7d7c233d9b34c",
+      "sha256": "b0b4a956e6db656a7774da5a2a3505c2d332da81eb206432af1524258f9bf35d",
       "entrypoint": "pr-policy"
     },
     "darwin-arm64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.5.2/pr-policy-0.5.2-darwin-arm64.tar.gz",
-      "sha256": "c3f65acf70169c4a9d4f796340c4db77276ece56945c445fc399604b2ae767fb",
+      "sha256": "c757c5a1deef043b5ba378f06fb3af4e1e81f045b28601502854d1a210cfaa59",
       "entrypoint": "pr-policy"
     }
   },
