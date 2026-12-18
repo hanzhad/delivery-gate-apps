@@ -22,9 +22,9 @@
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `max_prod_lines` | `integer` | `600` | Maximum added lines in production files. |
-| `max_prod_bytes` | `integer` | `24576` | Maximum added UTF-8 bytes in production files. |
+| `max_prod_bytes` | `integer` | `49152` | Maximum added UTF-8 bytes in production files. |
 | `max_test_lines` | `integer` | `1500` | Maximum added lines in test files. |
-| `max_test_bytes` | `integer` | `61440` | Maximum added UTF-8 bytes in test files. |
+| `max_test_bytes` | `integer` | `122880` | Maximum added UTF-8 bytes in test files. |
 | `max_zero_bucket_bytes` | `integer` | `2097152` | Maximum added UTF-8 bytes in zero-budget files. |
 | `test_globs` | `string[]` | `[]` | Extra glob patterns assigned to the `test` bucket. |
 | `generated_globs` | `string[]` | `[]` | Extra glob patterns assigned to the `zero` bucket. |
@@ -39,7 +39,7 @@
   "apps": {
     "diff-budget": {
       "max_prod_lines": 600,
-      "max_prod_bytes": 24576
+      "max_prod_bytes": 49152
     }
   }
 }

@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import ast
+import io
 import re
 import subprocess
 import sys
+import textwrap
+import tokenize
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping, Sequence
 
@@ -156,7 +161,40 @@ def _git_diff(project_root: str, explicit_ref: str | None, base_branch: str) -> 
     return proc.stdout
 
 
-def _strip_comments(line: str, ext: str, state: list[str | None]) -> str:
+_PY_EXTS = frozenset((".py", ".pyi"))
+_VALID_RULES = frozenset(("debug_leftover", "empty_assertion", "max_files"))
+_SKIP_PY_TOKS = frozenset(
+    tok
+    for name in ("COMMENT", "STRING", "FSTRING_START", "FSTRING_MIDDLE", "FSTRING_END")
+    if (tok := getattr(tokenize, name, None)) is not None
+)
+
+
+@lru_cache(maxsize=256)
+def _glob_re(pat: str) -> re.Pattern[str]:
+    tok = {"**/": "(?:.+/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    return re.compile("^" + re.sub(r"\*\*/|\*\*|\*|\?|.", lambda m: tok.get(m.group(0), re.escape(m.group(0))), pat) + "$")
+
+
+def _match_glob(path: str, pattern: str) -> bool:
+    norm, pat = _norm_path(path), _norm_path(pattern)
+    return bool(_glob_re(pat).match(norm if "/" in pat else norm.rsplit("/", 1)[-1]))
+
+
+def _parse_str_list(raw: Any, name: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+        raise ValueError(f"{name} must be a list of strings")
+    items: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError(f"{name} entries must be non-empty strings")
+        items.append(entry.strip())
+    return tuple(items)
+
+
+def _strip_comments_and_strings(line: str, ext: str, state: list[str | None]) -> str:
     if state[0] is not None:
         close = "*/" if state[0] == "/*" else state[0]
         if (end := line.find(close)) < 0:
@@ -169,14 +207,140 @@ def _strip_comments(line: str, ext: str, state: list[str | None]) -> str:
     def _repl(m: re.Match[str]) -> str:
         c = m.group(1)
         if c is None:
-            return m.group(0)
+            return " "
         if c.startswith("/*") and not c.endswith("*/"):
             state[0] = "/*"
         elif c[:3] in ('"""', "'''") and (len(c) < 6 or not c.endswith(c[:3])):
             state[0] = c[:3]
-        return ""
+        return " "
 
     return tok_re.sub(_repl, line)
+
+
+def _scan_text_lines(
+    path: str, lines: Sequence[str], ext: str, disabled: frozenset[str]
+) -> list[str]:
+    out: list[str] = []
+    state: list[str | None] = [None]
+    for line in lines:
+        cleaned = _strip_comments_and_strings(line, ext, state)
+        if "debug_leftover" not in disabled and _DBG_RE.search(cleaned):
+            out.append(f"{path}: debug leftover")
+        elif "empty_assertion" not in disabled and _EMPTY_ASSERT_RE.search(cleaned):
+            out.append(f"{path}: empty assertion")
+    return out
+
+
+def _scan_python_hunk(path: str, added_lines: Sequence[str], disabled: frozenset[str]) -> list[str]:
+    if not added_lines:
+        return []
+    py_lines = ["" if ln.lstrip().startswith("//") else ln for ln in added_lines]
+    src = textwrap.dedent("\n".join(py_lines))
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        tree = None
+    if tree is not None:
+        hits: list[tuple[int, str]] = []
+        seen_dbg: set[int] = set()
+        seen_assert: set[int] = set()
+        for node in ast.walk(tree):
+            lineno = getattr(node, "lineno", 0)
+            if "debug_leftover" not in disabled:
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "breakpoint":
+                    if lineno not in seen_dbg:
+                        seen_dbg.add(lineno)
+                        hits.append((lineno, f"{path}: debug leftover"))
+                elif (
+                    isinstance(node, ast.Attribute)
+                    and node.attr == "set_trace"
+                    and isinstance(node.value, ast.Name)
+                    and node.value.id in ("pdb", "ipdb")
+                ):
+                    if lineno not in seen_dbg:
+                        seen_dbg.add(lineno)
+                        hits.append((lineno, f"{path}: debug leftover"))
+            if "empty_assertion" not in disabled:
+                if isinstance(node, ast.Assert):
+                    is_empty = (
+                        (isinstance(node.test, ast.Constant) and node.test.value is True)
+                        or (
+                            isinstance(node.test, ast.Compare)
+                            and len(node.test.ops) == 1
+                            and isinstance(node.test.ops[0], ast.Eq)
+                            and len(node.test.comparators) == 1
+                            and isinstance(node.test.left, ast.Constant)
+                            and isinstance(node.test.comparators[0], ast.Constant)
+                            and node.test.left.value == node.test.comparators[0].value
+                            and node.test.left.value in (0, 1)
+                        )
+                    )
+                    if is_empty and lineno not in seen_assert:
+                        seen_assert.add(lineno)
+                        hits.append((lineno, f"{path}: empty assertion"))
+                elif (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "assertTrue"
+                    and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "self"
+                    and len(node.args) >= 1
+                    and isinstance(node.args[0], ast.Constant)
+                    and node.args[0].value is True
+                ):
+                    if lineno not in seen_assert:
+                        seen_assert.add(lineno)
+                        hits.append((lineno, f"{path}: empty assertion"))
+        hits.sort(key=lambda item: item[0])
+        return [msg for _, msg in hits]
+
+    # Partial Python hunk fallback: tokenize to exclude STRING/COMMENT tokens
+    line_bufs: dict[int, list[str]] = {}
+    last_ok = 0
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO("\n".join(py_lines) + "\n").readline):
+            last_ok = max(last_ok, tok.end[0])
+            if tok.type in _SKIP_PY_TOKS or tok.type in (
+                tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENDMARKER,
+            ):
+                continue
+            line_bufs.setdefault(tok.start[0], []).append(tok.string)
+    except (tokenize.TokenError, IndentationError):
+        pass
+    out: list[str] = []
+    for idx in range(1, len(py_lines) + 1):
+        if idx <= last_ok:
+            code = " ".join(line_bufs.get(idx, ()))
+            if "debug_leftover" not in disabled and _DBG_RE.search(code):
+                out.append(f"{path}: debug leftover")
+            elif "empty_assertion" not in disabled and _EMPTY_ASSERT_RE.search(code):
+                out.append(f"{path}: empty assertion")
+        else:
+            out.extend(_scan_text_lines(path, [py_lines[idx - 1]], ".py", disabled))
+    return out
+
+
+def _scan_patch(path: str, patch: str, disabled: frozenset[str]) -> list[str]:
+    ext = PurePosixPath(path).suffix.lower()
+    hunks: list[list[str]] = []
+    cur: list[str] = []
+    for line in patch.splitlines():
+        if line.startswith("@@ "):
+            if cur:
+                hunks.append(cur)
+                cur = []
+            continue
+        if line.startswith("+") and not line.startswith("+++"):
+            cur.append(line[1:])
+    if cur:
+        hunks.append(cur)
+    findings: list[str] = []
+    for added in hunks:
+        if ext in _PY_EXTS:
+            findings.extend(_scan_python_hunk(path, added, disabled))
+        else:
+            findings.extend(_scan_text_lines(path, added, ext, disabled))
+    return findings
 
 
 class SelfReviewApp(StdioApp):
@@ -216,6 +380,12 @@ class SelfReviewApp(StdioApp):
         explicit_ref = str(opts["diff_ref"]) if opts.get("diff_ref") else None
         req_clean = bool(opts.get("require_clean", True))
         max_files = None if opts.get("max_files") is None else int(opts["max_files"])
+        ignore_paths = _parse_str_list(opts.get("ignore_paths"), "ignore_paths")
+        raw_disabled = _parse_str_list(opts.get("disabled_rules"), "disabled_rules")
+        unknown_rules = sorted(set(raw_disabled) - _VALID_RULES)
+        if unknown_rules:
+            raise ValueError(f"unknown disabled_rules: {', '.join(unknown_rules)}")
+        disabled_rules = frozenset(raw_disabled)
 
         raw_diff = params.get("diff_text")
         if raw_diff is None:
@@ -237,21 +407,12 @@ class SelfReviewApp(StdioApp):
             files = parse_unified_diff(str(raw_diff))
 
         findings: list[str] = []
-        if max_files is not None and len(files) > max_files:
+        if "max_files" not in disabled_rules and max_files is not None and len(files) > max_files:
             findings.append(f"changed files {len(files)} exceeds max_files={max_files}")
         for path, patch in files:
-            ext = PurePosixPath(path).suffix.lower()
-            comment_state: list[str | None] = [None]
-            for line in patch.splitlines():
-                if line.startswith("@@ "):
-                    comment_state[0] = None
-                    continue
-                if line.startswith("+") and not line.startswith("+++"):
-                    added = _strip_comments(line[1:], ext, comment_state)
-                    if _DBG_RE.search(added):
-                        findings.append(f"{path}: debug leftover")
-                    elif _EMPTY_ASSERT_RE.search(added):
-                        findings.append(f"{path}: empty assertion")
+            if any(_match_glob(path, pat) for pat in ignore_paths):
+                continue
+            findings.extend(_scan_patch(path, patch, disabled_rules))
         reason = "; ".join(findings[:5])
         if findings and req_clean:
             return {

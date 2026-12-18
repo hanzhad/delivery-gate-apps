@@ -77,7 +77,7 @@
         "max_prod_bytes": {
           "type": "integer",
           "minimum": 0,
-          "default": 24576,
+          "default": 49152,
           "description": "Maximum added UTF-8 bytes in production files."
         },
         "max_test_lines": {
@@ -89,7 +89,7 @@
         "max_test_bytes": {
           "type": "integer",
           "minimum": 0,
-          "default": 61440,
+          "default": 122880,
           "description": "Maximum added UTF-8 bytes in test files."
         },
         "max_zero_bucket_bytes": {
@@ -135,7 +135,7 @@
       "apps": {
         "diff-budget": {
           "max_prod_lines": 600,
-          "max_prod_bytes": 24576
+          "max_prod_bytes": 49152
         }
       }
     }

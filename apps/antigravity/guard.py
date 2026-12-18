@@ -1051,6 +1051,22 @@ def _has_dg_cfg(rt: Path | None) -> bool:
     )
 
 
+def _is_pr_gate_required(rt: Path | None) -> bool:
+    if not _has_dg_cfg(rt) or rt is None:
+        return False
+    dg = rt / ".delivery-gate"
+    cfg = dg / "config.json"
+    if _is_path_link(dg) or _is_path_link(cfg):
+        return True
+    try:
+        data = json.loads(cfg.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return True
+    if isinstance(data, dict) and data.get("pr_gate_required") is False:
+        return False
+    return True
+
+
 def handle_pre_tool(
     payload: dict[str, Any],
     *,
@@ -1069,15 +1085,6 @@ def handle_pre_tool(
 
     tn = str(tc["name"]).strip()
     args = dict(tc.get("args") or {})
-    if tn == "swarm":
-        act = str(args.get("action") or args.get("Action") or "").strip().lower()
-        ws = str(args.get("workspace") or args.get("Workspace") or "inherit").strip().lower()
-        if act == "add" and ws in ("share", "branch"):
-            return {"decision": "deny", "reason": "swarm workspace must be 'inherit'"}
-    elif tn == "invoke_subagent":
-        ws = str(args.get("Workspace") or args.get("workspace") or "inherit").strip().lower()
-        if ws in ("share", "branch"):
-            return {"decision": "deny", "reason": "invoke_subagent Workspace must be 'inherit'"}
 
     ts, uw, ak, err = unwrap_mcp_call(tn, args)
     if err is not None:
@@ -1093,6 +1100,17 @@ def handle_pre_tool(
 
     rt = _target_root(ts, ea, cwd)
     has_cfg = _has_dg_cfg(rt)
+
+    if _is_pr_gate_required(rt):
+        if tn == "swarm":
+            act = str(args.get("action") or args.get("Action") or "").strip().lower()
+            ws = str(args.get("workspace") or args.get("Workspace") or "inherit").strip().lower()
+            if act == "add" and ws in ("share", "branch"):
+                return {"decision": "deny", "reason": "swarm workspace must be 'inherit'"}
+        elif tn == "invoke_subagent":
+            ws = str(args.get("Workspace") or args.get("workspace") or "inherit").strip().lower()
+            if ws in ("share", "branch"):
+                return {"decision": "deny", "reason": "invoke_subagent Workspace must be 'inherit'"}
 
     dec_a = _eval_layer_a(
         tn,

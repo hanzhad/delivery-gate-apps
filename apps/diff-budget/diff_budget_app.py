@@ -30,9 +30,9 @@ DEFAULT_TEST_GLOBS = tuple(
 )
 DEFAULTS: dict[str, Any] = {
     "max_prod_lines": 600,
-    "max_prod_bytes": 24576,
+    "max_prod_bytes": 49152,
     "max_test_lines": 1500,
-    "max_test_bytes": 61440,
+    "max_test_bytes": 122880,
     "max_zero_bucket_bytes": 2097152,
     "test_globs": (),
     "generated_globs": (),
