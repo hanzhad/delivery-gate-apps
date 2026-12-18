@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adoguard"
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
@@ -26,12 +25,13 @@ import (
 const DefaultEngine = "devcontainer-orchestrator"
 
 var (
-	ownerRepoRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-	containerRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
-	winDriveRe    = regexp.MustCompile(`^[a-zA-Z]:`)
-	badPrefixRe   = regexp.MustCompile(`(?i)^(?://wsl(?:\.localhost|\$)|/mnt/[a-zA-Z]/)`)
-	rootMarkers   = []string{"/ideaprojects/", "/projects/", "/repos/", "/workspace/", "/workspaces/"}
-	wslErrMarkers = []string{"dockerdesktoplinuxengine", "cannot connect to the docker daemon", "the system cannot find the file specified"}
+	ownerRepoRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	containerRe    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+	winDriveRe     = regexp.MustCompile(`^[a-zA-Z]:`)
+	badPrefixRe    = regexp.MustCompile(`(?i)^(?://wsl(?:\.localhost|\$)|/mnt/[a-zA-Z]/)`)
+	safeShellArgRe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+	rootMarkers    = []string{"/ideaprojects/", "/projects/", "/repos/", "/workspace/", "/workspaces/"}
+	wslErrMarkers  = []string{"dockerdesktoplinuxengine", "cannot connect to the docker daemon", "the system cannot find the file specified"}
 )
 
 // Runner executes a transport command and returns exit code, stdout, stderr, and spawn error.
@@ -99,6 +99,9 @@ func (c *Client) Configure(opts map[string]any, env map[string]string) error {
 			c.ProjectsRoot = firstNonEmpty(env["projects_root_override"], "/projects")
 		}
 	}
+	if tr == "local" {
+		c.ProjectsRoot = expandHome(c.ProjectsRoot)
+	}
 	c.StateDir = firstNonEmpty(env["state_dir"], os.Getenv("PR_GATE_STATE_DIR"))
 	if c.StateDir == "" {
 		if home := firstNonEmpty(env["home_dir"], os.Getenv("DELIVERY_GATE_HOME")); home != "" {
@@ -147,8 +150,11 @@ func (c *Client) ResolveRoot(raw string) (string, error) {
 		}
 	}
 	if !remote {
-		if !strings.HasPrefix(norm, "/") && !strings.HasPrefix(norm, "~") && !winDriveRe.MatchString(norm) {
-			return filepath.Join(c.ProjectsRoot, strings.Trim(norm, "/")), nil
+		if strings.HasPrefix(norm, "~") {
+			return expandHome(norm), nil
+		}
+		if !strings.HasPrefix(norm, "/") && !winDriveRe.MatchString(norm) {
+			return filepath.Join(expandHome(c.ProjectsRoot), strings.Trim(norm, "/")), nil
 		}
 		return norm, nil
 	}
@@ -176,7 +182,7 @@ func (c *Client) Exec(devArgs []string, stdin string, timeoutSec int) (int, stri
 	case "wsl":
 		cmd = append([]string{"wsl.exe", "-e", "docker", "exec", "-i", c.EngineContainer, c.EngineBin}, devArgs...)
 	case "ssh":
-		cmd = []string{"ssh", "-T", "-o", "BatchMode=yes", c.SSHTarget, "docker exec -i " + adoguard.JoinShell([]string{c.EngineContainer}) + " " + adoguard.JoinShell(append([]string{c.EngineBin}, devArgs...))}
+		cmd = []string{"ssh", "-T", "-o", "BatchMode=yes", c.SSHTarget, "docker exec -i " + posixQuote(c.EngineContainer) + " " + joinPOSIX(append([]string{c.EngineBin}, devArgs...))}
 	default:
 		base := []string{"docker", "exec", "-i", c.EngineContainer, c.EngineBin}
 		if c.useWSLFallback {
@@ -201,6 +207,9 @@ func (c *Client) Exec(devArgs []string, stdin string, timeoutSec int) (int, stri
 		var outBuf, errBuf bytes.Buffer
 		p.Stdout, p.Stderr = &outBuf, &errBuf
 		err := p.Run()
+		if ctx.Err() != nil {
+			return 1, outBuf.String(), errBuf.String(), ctx.Err()
+		}
 		var ee *exec.ExitError
 		if errors.As(err, &ee) {
 			return ee.ExitCode(), outBuf.String(), errBuf.String(), nil
@@ -258,6 +267,38 @@ func (c *Client) IPC(method string, payload map[string]any, timeoutSec int) (map
 		return pl, nil
 	}
 	return data, nil
+}
+
+func posixQuote(arg string) string {
+	if arg == "" {
+		return "''"
+	}
+	if safeShellArgRe.MatchString(arg) {
+		return arg
+	}
+	return "'" + strings.ReplaceAll(arg, "'", `'\''`) + "'"
+}
+
+func joinPOSIX(args []string) string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = posixQuote(a)
+	}
+	return strings.Join(out, " ")
+}
+
+func expandHome(p string) string {
+	if p != "~" && !strings.HasPrefix(p, "~/") && !strings.HasPrefix(p, `~\`) {
+		return p
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return p
+	}
+	if p == "~" {
+		return home
+	}
+	return filepath.Join(home, p[2:])
 }
 
 func strVal(v any) string { s, _ := v.(string); return s }
