@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -308,15 +306,7 @@ func TestCallMCPToolNullStringArgumentsAndEmptySIDLineage(t *testing.T) {
 }
 
 func runGuardBridgeRaw(raw []byte, runner guardRunner, dgBin string) map[string]any {
-	cleaned := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
-	if len(cleaned) == 0 {
-		return denyRes("empty stdin")
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(cleaned, &payload); err != nil {
-		return denyRes(fmt.Sprintf("guard failed closed: %v", err))
-	}
-	return evaluateHook(payload, runner, dgBin)
+	return runGuardStdin(raw, runner, dgBin)
 }
 
 func TestGuardBridgeGoldenManifestMappingAndBOM(t *testing.T) {

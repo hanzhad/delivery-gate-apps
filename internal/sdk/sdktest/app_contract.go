@@ -229,7 +229,7 @@ func RunGuardBridgeContract(t *testing.T, manifestPath string, runBridge GuardBr
 	// 2. Nested response_mapping: stop.deny -> continue (mapped response and runner error).
 	stopBytes := mustMarshal(t, map[string]any{"conversationId": "s-stop", "cwd": repo, "fullyIdle": true})
 	stopDenyRunner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
-		return map[string]any{"decision": wantStopDeny, "reason": "active slot"}, nil
+		return map[string]any{"decision": "deny", "reason": "active slot"}, nil
 	}
 	if res := runBridge(stopBytes, stopDenyRunner, "/fake/dg"); res["decision"] != wantStopDeny {
 		t.Fatalf("stop.deny decision = %#v, want %q", res, wantStopDeny)

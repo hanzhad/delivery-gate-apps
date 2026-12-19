@@ -581,19 +581,30 @@ func handleStop(payload map[string]any, runner guardRunner, dgBin string) map[st
 	if err != nil {
 		return failStop(fmt.Sprintf("Layer B guard error: %v", err))
 	}
-	return res
+	out := cloneMap(res)
+	if strVal(out["decision"]) == "deny" || (strVal(out["decision"]) == "" && strVal(out["action"]) == "deny") {
+		out["decision"] = "continue"
+	}
+	return out
+}
+
+func runGuardStdin(raw []byte, runner guardRunner, dgBin string) map[string]any {
+	cleaned := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
+	if len(cleaned) == 0 {
+		return denyRes("empty stdin")
+	}
+	var payload map[string]any
+	if uerr := json.Unmarshal(cleaned, &payload); uerr != nil {
+		return denyRes(fmt.Sprintf("guard failed closed: %v", uerr))
+	}
+	return evaluateHook(payload, runner, dgBin)
 }
 
 func main() {
 	raw, err := io.ReadAll(os.Stdin)
 	out := denyRes("empty stdin")
-	if err == nil && len(bytes.TrimSpace(raw)) > 0 {
-		var payload map[string]any
-		if uerr := json.Unmarshal(bytes.TrimSpace(raw), &payload); uerr != nil {
-			out = denyRes(fmt.Sprintf("guard failed closed: %v", uerr))
-		} else {
-			out = evaluateHook(payload, nil, "")
-		}
+	if err == nil {
+		out = runGuardStdin(raw, nil, "")
 	}
 	encoded, _ := json.Marshal(out)
 	_, _ = os.Stdout.Write(append(encoded, '\n'))
