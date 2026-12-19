@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "payload": {
+    "slot_id": "slot-abc123",
+    "project_key": "cb5c0e0b",
+    "holder": "worker-1",
+    "state": "active",
+    "repos": [
+      {
+        "name": "demo",
+        "path": "/workspaces/demo",
+        "mode": "rw",
+        "branch": "main",
+        "head_sha": "1111111111111111111111111111111111111111"
+      }
+    ]
+  }
+}

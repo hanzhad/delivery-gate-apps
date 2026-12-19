@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "ERR_CALLER_CANCELLED",
+    "message": "caller disconnected (stdin EOF)"
+  }
+}

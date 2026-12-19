@@ -1,0 +1,15 @@
+[
+  [
+    {
+      "id": 301,
+      "user": {
+        "login": "auto-review[bot]",
+        "type": "Bot"
+      },
+      "state": "COMMENTED",
+      "commit_id": "abc123def4567890abc123def4567890abc12345",
+      "body": "ok",
+      "submitted_at": "2026-01-01T00:00:00Z"
+    }
+  ]
+]

@@ -1,0 +1,9 @@
+{
+  "id": 2001,
+  "state": "APPROVED",
+  "commit_id": "0123456789abcdef0123456789abcdef01234567",
+  "user": {
+    "login": "octocat",
+    "type": "User"
+  }
+}

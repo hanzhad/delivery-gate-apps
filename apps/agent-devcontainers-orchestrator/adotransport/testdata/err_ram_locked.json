@@ -1,0 +1,8 @@
+{
+  "ok": false,
+  "error": {
+    "code": "ERR_RAM_LOCKED",
+    "message": "RAM vault is locked",
+    "key": "github-token"
+  }
+}

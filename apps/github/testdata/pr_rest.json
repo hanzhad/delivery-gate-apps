@@ -1,0 +1,29 @@
+{
+  "number": 12,
+  "state": "open",
+  "draft": false,
+  "mergeable": true,
+  "mergeable_state": "clean",
+  "title": "feat: add wire fixtures",
+  "body": "Refs #91",
+  "html_url": "https://github.com/acme/demo/pull/12",
+  "head": {
+    "ref": "feat/x",
+    "sha": "abc123def4567890abc123def4567890abc12345"
+  },
+  "base": {
+    "ref": "main",
+    "sha": "000111222333444555666777888999aaabbbcccd"
+  },
+  "user": {
+    "login": "dev",
+    "type": "User"
+  },
+  "labels": [
+    {
+      "name": "go"
+    }
+  ],
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T01:00:00Z"
+}

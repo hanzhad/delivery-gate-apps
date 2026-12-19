@@ -1,0 +1,22 @@
+{
+  "slots": [
+    {
+      "slot_id": "slot-abc123",
+      "project_key": "cb5c0e0b",
+      "holder": "worker-1",
+      "session_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "active",
+      "repo": "acme/demo",
+      "repos": [
+        {
+          "name": "demo",
+          "path": "/workspaces/demo",
+          "mode": "rw",
+          "branch": "main",
+          "head_sha": "1111111111111111111111111111111111111111",
+          "dirty": false
+        }
+      ]
+    }
+  ]
+}
