@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "github-issues",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "api_version": 1,
   "kind": "tracker",
   "provides": [
@@ -53,18 +53,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/github-issues-0.6.2-windows-amd64.zip",
-      "sha256": "d70a4a62d82b953f21ae5207f06bb2d0400c2280aefba0af476cd411eb33a5e5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/github-issues-0.7.0-windows-amd64.zip",
+      "sha256": "e1799fd44bf1336e5929ab72d0a0d120edf140d8392e74f8c4598d6d805832b3",
       "entrypoint": "github-issues.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/github-issues-0.6.2-linux-amd64.tar.gz",
-      "sha256": "07b6b57098b843c4ba66245d8b329fca1d9089adf58b8b9e1b7b526e8a492b5c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/github-issues-0.7.0-linux-amd64.tar.gz",
+      "sha256": "c02486948b600beac5e2ee1e6753d4924b7ac6a131a0eee38fd11dd3d879149a",
       "entrypoint": "github-issues"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/github-issues-0.6.2-darwin-arm64.tar.gz",
-      "sha256": "4e54ddee95de07a9e1f44369556277752cf2a40eb0854520bf0efcbdb8aa1d56",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/github-issues-0.7.0-darwin-arm64.tar.gz",
+      "sha256": "5e5d917f6db7b78182b07d779ab93631c2b3895f67f1a1f7c7ec04a16d368913",
       "entrypoint": "github-issues"
     }
   },

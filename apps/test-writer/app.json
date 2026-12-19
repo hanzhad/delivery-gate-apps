@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "test-writer",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -67,18 +67,18 @@
   "license": "MIT",
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/test-writer-0.6.2-windows-amd64.zip",
-      "sha256": "60afc1e1e8f5eaa20db70ec3127519d2a94e3ff9ac26b59fa70d375b9b0f2c31",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/test-writer-0.7.0-windows-amd64.zip",
+      "sha256": "a742a9ab6724872b543409b8fc0b5ecfa604ca17ed8518941a7e938233c60cb3",
       "entrypoint": "test-writer.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/test-writer-0.6.2-linux-amd64.tar.gz",
-      "sha256": "e0e6189e9f6e51b4490d4b731a043b9b6178d927ec82e32da562c48c12022543",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/test-writer-0.7.0-linux-amd64.tar.gz",
+      "sha256": "3155d447f0d0270c84ea086e25525e218d162f7eddb1dadca08ae168295495fc",
       "entrypoint": "test-writer"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/test-writer-0.6.2-darwin-arm64.tar.gz",
-      "sha256": "7e4477335b2c0a9f84e104682e410ac9dea9499fe136f87e0bdfc740acce342a",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/test-writer-0.7.0-darwin-arm64.tar.gz",
+      "sha256": "9a0f071704b7457dd98d797feacdf0f1de6915064a0a33e3dbef5649595e4564",
       "entrypoint": "test-writer"
     }
   },
