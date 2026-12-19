@@ -13,9 +13,38 @@ import (
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
-type recordedCall struct {
-	cmd   []string
-	stdin string
+type recordedIPC struct {
+	cmd     []string
+	method  string
+	payload map[string]any
+}
+
+func decodeIPC(t *testing.T, cmd []string, stdin string) (string, map[string]any) {
+	t.Helper()
+	joined := strings.Join(cmd, " ")
+	if strings.Contains(joined, "operator") {
+		t.Fatalf("forbidden operator CLI invocation: %v", cmd)
+	}
+	if len(cmd) == 0 || cmd[len(cmd)-1] != "ipc" {
+		t.Fatalf("expected ipc subcommand, got %v", cmd)
+	}
+	var env struct {
+		Method    string         `json:"method"`
+		RequestID string         `json:"request_id"`
+		Payload   map[string]any `json:"payload"`
+	}
+	if err := json.Unmarshal([]byte(stdin), &env); err != nil {
+		t.Fatalf("decode ipc stdin failed: %v (stdin=%q)", err, stdin)
+	}
+	if env.Method == "" {
+		t.Fatalf("empty ipc method in stdin=%q", stdin)
+	}
+	return env.Method, env.Payload
+}
+
+func ipcOK(payload map[string]any) string {
+	b, _ := json.Marshal(map[string]any{"ok": true, "payload": payload})
+	return string(b)
 }
 
 func makeApp(t *testing.T, fn func(cmd []string, stdin string) (int, string, string, error)) (*adoApp, *sdk.App) {
@@ -104,23 +133,39 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var calls []recordedCall
+	var calls []recordedIPC
+	emptyProjectStatus := false
+	truncateCompare := false
 	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
-		calls = append(calls, recordedCall{cmd: cmd, stdin: stdin})
-		joined := strings.Join(cmd, " ")
-		switch {
-		case strings.Contains(joined, "operator status"):
-			return 0, `{"slots":[{"slot_id":"slot-9","holder":"root-1","session_sha256":"deadbeef","branch":"feat/x","state":"active","head_sha":"` + headSHA + `","repo":"` + repo + `"}]}`, "", nil
-		case strings.Contains(joined, "operator fs log"):
-			return 0, `{"commits":[{"sha":"` + headSHA + `","message":"feat: demo\n","parents":["` + baseSHA + `"]}]}`, "", nil
-		case strings.Contains(joined, "operator fs compare"):
-			diff := "diff --git a/a.go b/a.go\nnew file mode 100644\n--- /dev/null\n+++ b/a.go\n@@ -0,0 +1,2 @@\n+package main\n+func f() {}\n"
-			out, _ := json.Marshal(map[string]any{"diff": diff, "truncated": false})
-			return 0, string(out), "", nil
-		case strings.Contains(joined, "operator release"):
-			return 0, `{"ok":true,"released":true}`, "", nil
+		method, pl := decodeIPC(t, cmd, stdin)
+		calls = append(calls, recordedIPC{cmd: cmd, method: method, payload: pl})
+		switch method {
+		case "status":
+			if emptyProjectStatus && pl["project"] != nil {
+				return 0, ipcOK(map[string]any{"slots": []any{}}), "", nil
+			}
+			return 0, ipcOK(map[string]any{
+				"slots": []any{map[string]any{
+					"slot_id": "slot-9", "holder": "root-1", "session_sha256": "deadbeef",
+					"branch": "feat/x", "state": "active", "head_sha": headSHA, "repo": repo,
+				}},
+			}), "", nil
+		case "fs":
+			switch pl["op"] {
+			case "log":
+				return 0, ipcOK(map[string]any{
+					"commits": []any{map[string]any{"sha": headSHA, "message": "feat: demo\n", "parents": []any{baseSHA}}},
+				}), "", nil
+			case "compare":
+				diff := "diff --git a/a.go b/a.go\nnew file mode 100644\n--- /dev/null\n+++ b/a.go\n@@ -0,0 +1,2 @@\n+package main\n+func f() {}\n"
+				return 0, ipcOK(map[string]any{"diff": diff, "truncated": truncateCompare}), "", nil
+			default:
+				return 1, "", "unexpected fs op", nil
+			}
+		case "release":
+			return 0, ipcOK(map[string]any{"slot_id": "slot-9", "state": "released", "released": true}), "", nil
 		default:
-			return 1, "", "unexpected cmd: " + joined, nil
+			return 1, "", "unexpected ipc method: " + method, nil
 		}
 	})
 	initApp(t, app, map[string]any{"repo": repo, "options": map[string]any{"transport": "local"}}, map[string]any{"state_dir": stateDir})
@@ -135,15 +180,33 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	if len(leases) != 1 || leases[0].(map[string]any)["workspace_id"] != "slot-9" {
 		t.Fatalf("unexpected leases: %#v", leases)
 	}
-	if !strings.Contains(strings.Join(calls[len(calls)-1].cmd, " "), "--session worker-9") {
-		t.Fatalf("expected --session worker-9 in status cmd: %v", calls[len(calls)-1].cmd)
+	last := calls[len(calls)-1]
+	if last.method != "status" || last.payload["project"] != repo || last.payload["slot_id"] != nil || last.payload["session_id"] != nil {
+		t.Fatalf("unexpected status ipc payload: %#v", last.payload)
+	}
+
+	// Fallback to unscoped status {} when project-scoped status returns no matching slot.
+	emptyProjectStatus = true
+	before := len(calls)
+	stFallback, perr := rpc(t, app, "workspace.status", map[string]any{
+		"project_root": repo, "workspace_id": "slot-9",
+	})
+	emptyProjectStatus = false
+	if perr != nil || len(stFallback["leases"].([]any)) != 1 {
+		t.Fatalf("fallback status failed: %#v err=%v", stFallback, perr)
+	}
+	if len(calls)-before != 2 || len(calls[len(calls)-1].payload) != 0 {
+		t.Fatalf("expected 2 status calls with empty fallback payload, got %#v", calls[before:])
 	}
 
 	logRes, perr := rpc(t, app, "workspace.commit_log", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9", "session_id": "worker-9", "base_ref": "main",
 	})
-	if perr != nil || len(logRes["commits"].([]any)) != 1 || !strings.Contains(calls[len(calls)-1].stdin, `"session_id":"worker-9"`) {
-		t.Fatalf("unexpected commit_log: %#v err=%v stdin=%s", logRes, perr, calls[len(calls)-1].stdin)
+	last = calls[len(calls)-1]
+	if perr != nil || len(logRes["commits"].([]any)) != 1 || last.method != "fs" ||
+		last.payload["op"] != "log" || last.payload["slot_id"] != "slot-9" ||
+		last.payload["session_id"] != "worker-9" || last.payload["base_ref"] != "main" || last.payload["target"] != nil {
+		t.Fatalf("unexpected commit_log: %#v err=%v payload=%#v", logRes, perr, last.payload)
 	}
 
 	cmpRes, perr := rpc(t, app, "workspace.compare_commits", map[string]any{
@@ -158,14 +221,25 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		t.Fatalf("unexpected compare_commits files: %#v", files)
 	}
 
+	// Fail closed when compare diff is truncated.
+	truncateCompare = true
+	if _, perr := rpc(t, app, "workspace.compare_commits", map[string]any{
+		"project_root": repo, "workspace_id": "slot-9", "session_id": "worker-9",
+		"base_oid": baseSHA, "head_oid": headSHA,
+	}); perr == nil || !strings.Contains(perr.Message, "truncated") {
+		t.Fatalf("expected truncated error, got %#v", perr)
+	}
+	truncateCompare = false
+
 	relRes, perr := rpc(t, app, "workspace.release", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9", "holder": "root-1", "session_id": "worker-9", "repo": repo,
 	})
 	if perr != nil || relRes["released"] != true {
 		t.Fatalf("release failed: %#v err=%v", relRes, perr)
 	}
-	if !strings.Contains(strings.Join(calls[len(calls)-1].cmd, " "), "--session worker-9") {
-		t.Fatalf("expected --session worker-9 in release cmd: %v", calls[len(calls)-1].cmd)
+	last = calls[len(calls)-1]
+	if last.method != "release" || last.payload["slot_id"] != "slot-9" || last.payload["session_id"] != "worker-9" {
+		t.Fatalf("unexpected release ipc payload: %#v", last.payload)
 	}
 
 	// Circuit breaker blocks non-discard release; discard bypasses it.
@@ -187,26 +261,34 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	}); perr != nil || relDisc["released"] != true {
 		t.Fatalf("discard release failed: %#v err=%v", relDisc, perr)
 	}
+	if calls[len(calls)-1].payload["discard"] != true {
+		t.Fatalf("expected discard=true in release ipc payload: %#v", calls[len(calls)-1].payload)
+	}
 }
 
 func TestAcquireResumeParkAndProjectClone(t *testing.T) {
+	var calls []recordedIPC
 	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
-		joined := strings.Join(cmd, " ")
-		switch {
-		case strings.Contains(joined, "operator acquire"):
-			return 0, `{"slot_id":"slot-1","holder":"root-1","state":"active","branch":"main"}`, "", nil
-		case strings.Contains(joined, "ipc"):
-			return 0, `{"ok":true,"payload":{"slot_id":"slot-ipc","holder":"root-1","state":"active","devcontainer_source":"files"}}`, "", nil
-		case strings.Contains(joined, "operator resume"):
-			return 0, `{"slot_id":"slot-1","holder":"root-1","state":"active","branch":"feat/a"}`, "", nil
-		case strings.Contains(joined, "operator park"):
-			return 0, `{"slot_id":"slot-1","state":"parked"}`, "", nil
-		case strings.Contains(joined, "project clone"):
-			return 0, `{"cloned":true}`, "", nil
-		case strings.Contains(joined, "operator status"):
-			return 0, `{"slots":[{"slot_id":"slot-1","state":"active","branch":"main","session_sha256":"` + adostate.SHA256Hex("worker-1") + `"}]}`, "", nil
+		method, pl := decodeIPC(t, cmd, stdin)
+		calls = append(calls, recordedIPC{cmd: cmd, method: method, payload: pl})
+		switch method {
+		case "acquire":
+			if pl["devcontainer_files"] != nil {
+				return 0, ipcOK(map[string]any{"slot_id": "slot-ipc", "holder": "root-1", "state": "active", "devcontainer_source": "files"}), "", nil
+			}
+			return 0, ipcOK(map[string]any{"slot_id": "slot-1", "holder": "root-1", "state": "active", "branch": "main"}), "", nil
+		case "resume":
+			return 0, ipcOK(map[string]any{"slot_id": "slot-1", "holder": "root-1", "state": "active", "branch": "feat/a"}), "", nil
+		case "park":
+			return 0, ipcOK(map[string]any{"slot_id": "slot-1", "state": "parked"}), "", nil
+		case "project_clone":
+			return 0, ipcOK(map[string]any{"cloned": true, "repo_root": "/projects/demo"}), "", nil
+		case "status":
+			return 0, ipcOK(map[string]any{
+				"slots": []any{map[string]any{"slot_id": "slot-1", "state": "active", "branch": "main", "session_sha256": adostate.SHA256Hex("worker-1")}},
+			}), "", nil
 		default:
-			return 1, "", "unexpected: " + joined, nil
+			return 1, "", "unexpected ipc method: " + method, nil
 		}
 	})
 	initApp(t, app, map[string]any{"repo": "acme/demo", "options": map[string]any{"transport": "docker"}}, map[string]any{})
@@ -217,10 +299,16 @@ func TestAcquireResumeParkAndProjectClone(t *testing.T) {
 	if _, perr := rpc(t, app, "workspace.project_clone", map[string]any{"repo": "acme/demo"}); perr != nil {
 		t.Fatalf("project_clone failed: %v", perr)
 	}
+	if last := calls[len(calls)-1]; last.method != "project_clone" || last.payload["repo"] != "acme/demo" {
+		t.Fatalf("unexpected project_clone ipc payload: %#v", last)
+	}
 	if acq, perr := rpc(t, app, "workspace.acquire", map[string]any{
-		"holder": "root-1", "session_id": "worker-1", "inline_json": `{"image":"golang:1.24"}`,
+		"holder": "root-1", "session_id": "worker-1", "inline_json": `{"image":"golang:1.24"}`, "ephemeral": true,
 	}); perr != nil || acq["workspace_id"] != "slot-1" {
 		t.Fatalf("inline acquire failed: %#v err=%v", acq, perr)
+	}
+	if last := calls[len(calls)-1]; last.method != "acquire" || last.payload["ephemeral"] != true || last.payload["inline_json"] != `{"image":"golang:1.24"}` {
+		t.Fatalf("unexpected inline acquire ipc payload: %#v", last)
 	}
 	if ipcRes, perr := rpc(t, app, "workspace.acquire", map[string]any{
 		"project_root": "acme/demo", "holder": "root-1",
@@ -239,41 +327,55 @@ func TestAcquireResumeParkAndProjectClone(t *testing.T) {
 	}); perr != nil {
 		t.Fatalf("resume failed: %v", perr)
 	}
+	if last := calls[len(calls)-1]; last.method != "resume" || last.payload["slot_id"] != "slot-1" || last.payload["session_id"] != "worker-1" {
+		t.Fatalf("unexpected resume ipc payload: %#v", last)
+	}
 	if pk, perr := rpc(t, app, "workspace.park", map[string]any{
 		"project_root": "acme/demo", "workspace_id": "slot-1", "holder": "root-1", "reason": "pause",
 	}); perr != nil || pk["state"] != "parked" {
 		t.Fatalf("park failed: %#v err=%v", pk, perr)
+	}
+	if last := calls[len(calls)-1]; last.method != "park" || last.payload["slot_id"] != "slot-1" || last.payload["reason"] != "pause" {
+		t.Fatalf("unexpected park ipc payload: %#v", last)
 	}
 	if vl, perr := rpc(t, app, "workspace.verify_session_lease", map[string]any{
 		"project_root": "acme/demo", "session_id": "worker-1", "head_ref": "main",
 	}); perr != nil || vl["valid"] != true {
 		t.Fatalf("verify_session_lease failed: %#v err=%v", vl, perr)
 	}
+	if last := calls[len(calls)-1]; last.method != "status" || last.payload["project"] != "acme/demo" || last.payload["session_id"] != nil {
+		t.Fatalf("unexpected verify_session_lease ipc payload: %#v", last)
+	}
 }
 
 func TestExecFSGitAndErrorMapping(t *testing.T) {
 	secret := strings.Repeat("f", 64)
 	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
-		joined := strings.Join(cmd, " ")
-		switch {
-		case strings.Contains(joined, "operator exec"):
-			return 0, `{"exit_code":0,"stdout":"tok=` + secret + `","stderr":""}`, "", nil
-		case strings.Contains(joined, "operator fs read"):
-			return 0, `{"path":"a.go","content":"hi\n","sha256":"` + strings.Repeat("c", 64) + `","total_lines":1}`, "", nil
-		case strings.Contains(joined, "operator fs write"):
-			return 0, `{"path":"a.go","sha256":"` + strings.Repeat("d", 64) + `","bytes":2}`, "", nil
-		case strings.Contains(joined, "operator fs edit"):
-			return 0, `{"path":"a.go","sha256":"` + strings.Repeat("e", 64) + `","replacements":1}`, "", nil
-		case strings.Contains(joined, "operator fs grep"):
-			return 0, `{"matches":[{"path":"a.go","line":1,"text":"hi"}],"truncated":false}`, "", nil
-		case strings.Contains(joined, "operator fs glob"):
-			return 0, `{"paths":["a.go"],"truncated":false}`, "", nil
-		case strings.Contains(joined, "operator fs diff"):
-			return 0, `{"diff":"+hi","truncated":false}`, "", nil
-		case strings.Contains(joined, "project clone"):
+		method, pl := decodeIPC(t, cmd, stdin)
+		switch method {
+		case "exec":
+			return 0, ipcOK(map[string]any{"exit_code": 0, "stdout": "tok=" + secret, "stderr": ""}), "", nil
+		case "fs":
+			switch pl["op"] {
+			case "read":
+				return 0, ipcOK(map[string]any{"path": "a.go", "content": "hi\n", "sha256": strings.Repeat("c", 64), "total_lines": 1, "lease_token": secret}), "", nil
+			case "write":
+				return 0, ipcOK(map[string]any{"path": "a.go", "sha256": strings.Repeat("d", 64), "size_bytes": 2}), "", nil
+			case "edit":
+				return 0, ipcOK(map[string]any{"path": "a.go", "sha256": strings.Repeat("e", 64), "replacements": 1}), "", nil
+			case "grep":
+				return 0, ipcOK(map[string]any{"matches": []any{"a.go:1:hi"}, "truncated": false}), "", nil
+			case "glob":
+				return 0, ipcOK(map[string]any{"matches": []any{"a.go"}, "truncated": false}), "", nil
+			case "diff":
+				return 0, ipcOK(map[string]any{"diff": "+hi", "truncated": false}), "", nil
+			default:
+				return 1, "", "unexpected fs op", nil
+			}
+		case "project_clone":
 			return 1, `{"ok":false,"error":{"code":"ERR_RAM_LOCKED","message":"locked","key":"forge"}}`, "", nil
 		default:
-			return 1, "", "unexpected: " + joined, nil
+			return 1, "", "unexpected ipc method: " + method, nil
 		}
 	})
 	initApp(t, app, map[string]any{"repo": "acme/demo", "options": map[string]any{"transport": "local"}}, map[string]any{})
@@ -283,8 +385,8 @@ func TestExecFSGitAndErrorMapping(t *testing.T) {
 	}); perr != nil || strings.Contains(ex["stdout"].(string), secret) || !strings.Contains(ex["stdout"].(string), "[REDACTED]") {
 		t.Fatalf("exec redaction failed: %#v err=%v", ex, perr)
 	}
-	if _, perr := rpc(t, app, "workspace.fs_read", map[string]any{"project_root": "acme/demo", "workspace_id": "@main", "path": "a.go"}); perr != nil {
-		t.Fatalf("fs_read failed: %v", perr)
+	if rd, perr := rpc(t, app, "workspace.fs_read", map[string]any{"project_root": "acme/demo", "workspace_id": "@main", "path": "a.go"}); perr != nil || rd["lease_token"] != nil {
+		t.Fatalf("fs_read failed: %#v err=%v", rd, perr)
 	}
 	if _, perr := rpc(t, app, "workspace.fs_write", map[string]any{"project_root": "acme/demo", "workspace_id": "@main", "path": "a.go", "content": "x"}); perr == nil || perr.Code != sdk.ErrCodePermissionDenied {
 		t.Fatalf("expected PERMISSION_DENIED on @main write, got %#v", perr)
@@ -330,11 +432,12 @@ func TestExecFSGitAndErrorMapping(t *testing.T) {
 func TestFSEditPreservesWhitespaceOnlyValues(t *testing.T) {
 	var payloads []map[string]any
 	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
-		var body map[string]any
-		if err := json.Unmarshal([]byte(stdin), &body); err == nil {
-			payloads = append(payloads, body)
+		method, pl := decodeIPC(t, cmd, stdin)
+		if method != "fs" || pl["op"] != "edit" {
+			t.Fatalf("expected fs edit ipc call, got method=%q payload=%#v", method, pl)
 		}
-		return 0, `{"path":"a.go","sha256":"` + strings.Repeat("e", 64) + `","replacements":1}`, "", nil
+		payloads = append(payloads, pl)
+		return 0, ipcOK(map[string]any{"path": "a.go", "sha256": strings.Repeat("e", 64), "replacements": 2}), "", nil
 	})
 	initApp(t, app, map[string]any{"repo": "acme/demo", "options": map[string]any{"transport": "local"}}, map[string]any{})
 
@@ -347,13 +450,22 @@ func TestFSEditPreservesWhitespaceOnlyValues(t *testing.T) {
 	}); perr != nil {
 		t.Fatalf("fs_edit failed: %v", perr)
 	}
-	if len(payloads) != 2 {
-		t.Fatalf("expected 2 edit calls, got %d", len(payloads))
+	if len(payloads) != 1 {
+		t.Fatalf("expected 1 atomic edit call, got %d", len(payloads))
 	}
-	if payloads[0]["old_text"] != "  " || payloads[0]["new_text"] != "\t" {
-		t.Fatalf("expected exact whitespace edit[0], got %#v", payloads[0])
+	if payloads[0]["target"] != nil {
+		t.Fatalf("unexpected top-level target colliding with SlotFSRequest.EditTarget: %#v", payloads[0])
 	}
-	if payloads[1]["old_text"] != "foo" || payloads[1]["new_text"] != " " {
-		t.Fatalf("expected exact whitespace edit[1], got %#v", payloads[1])
+	edits, ok := payloads[0]["edits"].([]any)
+	if !ok || len(edits) != 2 {
+		t.Fatalf("expected 2 edits in SlotFSRequest.edits, got %#v", payloads[0]["edits"])
+	}
+	e0 := edits[0].(map[string]any)
+	e1 := edits[1].(map[string]any)
+	if e0["target"] != "  " || e0["replacement"] != "\t" {
+		t.Fatalf("expected exact whitespace edit[0], got %#v", e0)
+	}
+	if e1["target"] != "foo" || e1["replacement"] != " " {
+		t.Fatalf("expected exact whitespace edit[1], got %#v", e1)
 	}
 }
