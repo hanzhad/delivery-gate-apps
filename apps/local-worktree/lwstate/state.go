@@ -115,7 +115,8 @@ func Parts(rel string) ([]string, error) {
 	}
 	return ps, nil
 }
-func realPathBestEffort(p string) (string, error) {
+// RealPathBestEffort resolves symlinks for the deepest existing ancestor of p.
+func RealPathBestEffort(p string) (string, error) {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err
@@ -137,7 +138,7 @@ func SafePath(base, rel string, allowDir bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	baseReal, err := realPathBestEffort(base)
+	baseReal, err := RealPathBestEffort(base)
 	if err != nil {
 		return "", err
 	}
@@ -147,7 +148,7 @@ func SafePath(base, rel string, allowDir bool) (string, error) {
 			return "", permErr(fmt.Sprintf("symlink disallowed: %s", cur))
 		}
 	}
-	targetReal, err := realPathBestEffort(cur)
+	targetReal, err := RealPathBestEffort(cur)
 	if err != nil {
 		return "", err
 	}
