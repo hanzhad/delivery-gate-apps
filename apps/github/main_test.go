@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func callAppRPC(t *testing.T, app *githubApp, id int, method string, params map[string]any) map[string]any {
@@ -74,4 +77,10 @@ func TestGitHubApp_WiredForgeHandlers(t *testing.T) {
 	if r2["ok"] != true {
 		t.Fatalf("compare_commits failed: %#v", r2)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newGitHubApp(nil).App
+	})
 }

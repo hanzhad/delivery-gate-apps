@@ -6,6 +6,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -203,4 +206,10 @@ func TestManifestMigrationGateKeys(t *testing.T) {
 	if len(gateKeys) != 1 || gateKeys[0] != "executors" {
 		t.Fatalf("unexpected migration.gate_keys: %#v", gateKeys)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

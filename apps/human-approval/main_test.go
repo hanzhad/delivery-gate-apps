@@ -6,6 +6,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -303,4 +306,10 @@ func TestManifestRunLastAndVersion(t *testing.T) {
 	if ow["min_approvals"] != "decrease" || ow["ignore_bots"] != "false" {
 		t.Fatalf("unexpected option_weakening: %#v", ow)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

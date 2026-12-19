@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames []map[string]any) []map[string]any {
@@ -489,4 +492,10 @@ func TestPatchFallbackBytesAndQuotedGitPaths(t *testing.T) {
 	if prod["bytes"] != float64(10) {
 		t.Fatalf("expected fallback added_bytes=10, got %v", prod["bytes"])
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

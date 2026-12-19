@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runRPC(t *testing.T, frames []map[string]any) []map[string]any {
@@ -242,4 +245,10 @@ func TestRenderConfigsQuotesWindowsSpacesWithoutEscapingAndSyncRulesSkipsNil(t *
 	if _, err := os.Stat(filepath.Join(project, ".agents", "rules", "dg-sample.md")); !os.IsNotExist(err) {
 		t.Fatalf("expected nil app entry to skip creating dg-sample.md")
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newAntigravityApp()
+	})
 }

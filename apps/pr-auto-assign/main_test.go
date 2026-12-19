@@ -7,6 +7,9 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 type hostCallback struct {
@@ -273,4 +276,10 @@ func TestManifestCleanEnv(t *testing.T) {
 	if len(mf["env_allowlist"].([]any)) != 0 || len(mf["env_prefixes"].([]any)) != 0 {
 		t.Fatalf("expected empty env_allowlist and env_prefixes: %#v", mf)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

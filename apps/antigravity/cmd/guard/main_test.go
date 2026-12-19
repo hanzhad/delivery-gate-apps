@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func makeRepoWithConfig(t *testing.T, cfgJSON string) string {
@@ -383,4 +385,10 @@ func TestGuardBridgeGoldenManifestMappingAndBOM(t *testing.T) {
 	if stopRes["decision"] != "continue" {
 		t.Fatalf("stop error decision = %#v, want continue", stopRes)
 	}
+}
+
+func TestGuardBridgeContract(t *testing.T) {
+	sdktest.RunGuardBridgeContract(t, filepath.Join("..", "..", "app.json"), func(stdin []byte, runner sdktest.GuardRunner, dgBin string) map[string]any {
+		return runGuardBridgeRaw(stdin, guardRunner(runner), dgBin)
+	})
 }

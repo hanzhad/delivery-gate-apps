@@ -8,6 +8,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runRPC(t *testing.T, frames []map[string]any) []map[string]any {
@@ -362,4 +365,10 @@ func TestHarnessSyncRulesMDCSkillsPruneAndSymlinkSafety(t *testing.T) {
 			t.Fatalf("symlink error code = %v, want PERMISSION_DENIED", code)
 		}
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newCursorApp()
+	})
 }

@@ -10,6 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, app *autoReviewApp, frames ...map[string]any) []map[string]any {
@@ -354,4 +357,10 @@ func TestManifestCountsTowardBreaker(t *testing.T) {
 	if mf["name"] != "auto-review" || mf["counts_toward_breaker"] != true {
 		t.Fatalf("unexpected manifest: %#v", mf)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newAutoReviewApp(nil).sdkApp
+	})
 }

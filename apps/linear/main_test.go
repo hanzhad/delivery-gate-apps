@@ -11,6 +11,9 @@ import (
 	"testing"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/linear/linearcore"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func sendFrames(t *testing.T, client *linearcore.Client, frames []map[string]any) []map[string]any {
@@ -369,4 +372,10 @@ func TestGuardEvalSaveIssueContextTicketsAndCache(t *testing.T) {
 	if len(gqlCalls) != 3 {
 		t.Errorf("expected 3 total GQL calls (closed not cached), got %d", len(gqlCalls))
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp(nil)
+	})
 }

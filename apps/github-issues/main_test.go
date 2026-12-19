@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 type fakeGHStep struct {
@@ -222,4 +224,10 @@ func TestEnsurePlanTicketsMalformedIssueResponse(t *testing.T) {
 	if !sdk.IsBlockedInfra(err) {
 		t.Fatalf("expected BLOCKED_INFRA error on empty POST response, got %v", err)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newGHIssuesApp(nil).sdkApp
+	})
 }
