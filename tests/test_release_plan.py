@@ -108,7 +108,8 @@ class ReleasePlanTests(unittest.TestCase):
 
             py_shared = release_plan.plan_release(root, ["shared/dg_proto.py"])
             self.assertEqual(py_shared["go_apps"], [])
-            self.assertEqual(py_shared["python_apps"], ["delta-py", "gamma-py"])
+            self.assertEqual(py_shared["changed_apps"], [])
+            self.assertFalse(py_shared["has_changes"])
 
             none_changed = release_plan.plan_release(
                 root, ["README.md", "presets/github-default/preset.json", "apps/ghost/main.go"]
@@ -369,16 +370,24 @@ class ReleasePlanTests(unittest.TestCase):
                 (copy_root / "apps" / "starter" / "app.json").read_bytes(), starter_before
             )
 
-    def test_release_workflow_supports_incremental_go_and_python_builds(self) -> None:
+    def test_release_workflow_supports_incremental_go_only_builds(self) -> None:
         workflow = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn("force_all:", workflow)
         self.assertIn("\n  plan:\n", workflow)
         self.assertIn("\n  build-go:\n", workflow)
-        self.assertIn("\n  build-python:\n", workflow)
+        self.assertNotIn("\n  build-python:\n", workflow)
         self.assertIn("scripts/release_plan.py plan", workflow)
         self.assertIn("scripts/release_plan.py build-go", workflow)
-        self.assertIn("scripts/build_nuitka.py", workflow)
+        self.assertNotIn("scripts/build_nuitka.py", workflow)
         self.assertIn("--incremental", workflow)
+
+    def test_repo_discovers_all_20_apps_as_go(self) -> None:
+        discovered = release_plan.discover_apps(REPO_ROOT)
+        self.assertEqual(len(discovered), 20)
+        self.assertTrue(
+            all(runtime == "go" for runtime in discovered.values()),
+            f"Expected all apps to be Go, got: {discovered}",
+        )
 
 
 if __name__ == "__main__":

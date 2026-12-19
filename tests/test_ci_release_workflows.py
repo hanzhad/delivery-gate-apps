@@ -48,6 +48,8 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
         self.assertIn("scripts/build_index.py --check", linux)
         self.assertIn("scripts/scan.py --tree .", linux)
         self.assertIn("scripts/scan.py --history", linux)
+        self.assertIn("python3 -m compileall -q scripts tests", linux)
+        self.assertNotIn("compileall -q apps", linux)
         self.assertEqual(linux.count("unittest discover -s tests -v"), 1)
         self.assertIn("go vet ./...", linux)
         self.assertEqual(linux.count("go test -race ./..."), 1)
@@ -101,7 +103,7 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
 
         smoke = jobs["smoke"]
         self.assertIn("runs-on: ubuntu-latest", smoke)
-        self.assertIn("needs: [plan, build-go, build-python]", smoke)
+        self.assertIn("needs: [plan, build-go]", smoke)
         self.assertIn("always()", smoke)
         self.assertIn("needs.plan.outputs.has_changes == 'true'", smoke)
         self.assertIn("uses: actions/download-artifact@v4", smoke)
@@ -113,8 +115,33 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
         self.assertIn("guard", smoke)
 
         publish = jobs["publish"]
-        self.assertIn("needs: [plan, build-go, build-python, smoke]", publish)
+        self.assertIn("needs: [plan, build-go, smoke]", publish)
         self.assertIn("needs.smoke.result == 'success'", publish)
+
+    def test_release_workflow_has_no_python_or_nuitka_jobs(self) -> None:
+        workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
+        jobs = _extract_jobs(workflow)
+        self.assertNotIn("build-python", jobs)
+        self.assertNotIn("build_nuitka", workflow)
+        self.assertNotIn("nuitka", workflow.lower())
+        self.assertNotIn("python_apps", workflow)
+        self.assertNotIn("has_python", workflow)
+
+    def test_all_apps_are_go_only_with_no_legacy_python_files(self) -> None:
+        app_manifests = sorted((REPO_ROOT / "apps").glob("*/app.json"))
+        self.assertEqual(len(app_manifests), 20, "Expected 20 apps under apps/*/app.json")
+        self.assertEqual(
+            list((REPO_ROOT / "apps").rglob("*.py")),
+            [],
+            "Legacy Python files under apps/ must be removed after Go cutover",
+        )
+        self.assertFalse((REPO_ROOT / "scripts" / "build_nuitka.py").exists())
+        self.assertFalse((REPO_ROOT / "shared" / "dg_proto.py").exists())
+        for manifest_path in app_manifests:
+            app_dir = manifest_path.parent
+            self.assertTrue((app_dir / "main.go").is_file(), f"Missing main.go in {app_dir.name}")
+            raw = manifest_path.read_text(encoding="utf-8")
+            self.assertNotIn(".py", raw, f"Legacy .py reference remains in {manifest_path}")
 
     def test_nightly_drift_workflow_cross_repo_contract(self) -> None:
         self.assertTrue(
@@ -140,6 +167,12 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
 
         self.assertIn("repository: hanzhad/delivery-gate", workflow)
         self.assertIn("delivery-gate", workflow)
+        self.assertNotIn("pip install", workflow)
+        self.assertIn(
+            'go build -trimpath -o "${BIN_DIR}/delivery-gate" ./cmd/delivery-gate',
+            workflow,
+        )
+        self.assertIn("GITHUB_PATH", workflow)
         for app_target in (
             "./apps/antigravity",
             "./apps/antigravity/cmd/guard",
