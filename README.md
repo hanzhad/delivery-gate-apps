@@ -93,5 +93,5 @@ python3 -m unittest discover -s tests -v
 python3 scripts/build_index.py --check
 python3 scripts/scan.py --tree .
 python3 scripts/scan.py --history
-python3 -m compileall -q apps shared scripts tests
+python3 -m compileall -q scripts tests
 ```
