@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -28,22 +27,7 @@ func firstNonEmpty(ss ...string) string {
 
 // ResolvePathBestEffort resolves symlinks for the deepest existing ancestor of p.
 func ResolvePathBestEffort(p string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	for cur, tail := abs, []string{}; ; {
-		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
-			slices.Reverse(tail)
-			return filepath.Clean(filepath.Join(append([]string{resolved}, tail...)...)), nil
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return filepath.Clean(abs), nil
-		}
-		tail = append(tail, filepath.Base(cur))
-		cur = parent
-	}
+	return lwstate.RealPathBestEffort(p)
 }
 
 // PathsEqual compares two paths after best-effort symlink resolution.
@@ -187,7 +171,8 @@ func FSGrepWorktree(wt, pattern, rel string) (map[string]any, error) {
 		}
 		rp, _ := filepath.Rel(wt, fp)
 		rp = filepath.ToSlash(rp)
-		for i, line := range strings.Split(strings.ReplaceAll(strings.TrimSuffix(string(raw), "\n"), "\r\n", "\n"), "\n") {
+		normalized := strings.TrimSuffix(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+		for i, line := range strings.Split(normalized, "\n") {
 			if rx.MatchString(line) {
 				matches = append(matches, map[string]any{"path": rp, "line": i + 1, "text": line})
 			}

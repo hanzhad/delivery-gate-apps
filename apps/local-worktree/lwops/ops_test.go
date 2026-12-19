@@ -167,3 +167,18 @@ func TestGitOperations(t *testing.T) {
 		t.Fatalf("expected error on leading '-' branch")
 	}
 }
+
+func TestFSGrepWorktreeCRLF(t *testing.T) {
+	repo := initRepo(t)
+	if _, err := FSWriteWorktree(repo, "crlf.txt", "alpha\r\nbeta\r\n", ""); err != nil {
+		t.Fatalf("FSWriteWorktree: %v", err)
+	}
+	res, err := FSGrepWorktree(repo, "^beta$", "crlf.txt")
+	if err != nil {
+		t.Fatalf("FSGrepWorktree CRLF: %v", err)
+	}
+	matches := res["matches"].([]map[string]any)
+	if len(matches) != 1 || matches[0]["text"] != "beta" || matches[0]["line"] != 2 {
+		t.Fatalf("unexpected CRLF grep matches: %#v", matches)
+	}
+}
