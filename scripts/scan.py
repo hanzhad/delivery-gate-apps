@@ -16,7 +16,7 @@ import re
 import subprocess
 import sys
 
-MAX_PUBLIC_ISSUE = 99
+MAX_PUBLIC_ISSUE = 999
 DEFAULT_OWN_REPO = "hanzhad/delivery-gate-apps"
 SYNTHETIC_TEST_OWNERS = {
     "acme", "other", "external", "org", "o", "example", "owner", "old", "test",
