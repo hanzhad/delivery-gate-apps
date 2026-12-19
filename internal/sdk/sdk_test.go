@@ -1,9 +1,11 @@
 package sdk
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 )
@@ -448,5 +450,126 @@ func TestShutdownAndCleanEOFAndRunCLI(t *testing.T) {
 	}
 	if emptyOut.Len() != 0 {
 		t.Fatalf("expected empty output on immediate EOF, got %q", emptyOut.String())
+	}
+}
+
+func TestCallHostPipeRoundTripParityAndErrors(t *testing.T) {
+	app := NewApp(AppMeta{Name: "parity-app"})
+	app.Register("invoke", func(params map[string]any) (any, error) {
+		var cbParams map[string]any
+		if raw, ok := params["cb_params"].(map[string]any); ok {
+			cbParams = raw
+		}
+		res, err := app.CallHost("host.echo", cbParams)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"reply": res}, nil
+	})
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- app.ServeStdio(inR, outW)
+		_ = outW.Close()
+	}()
+
+	reader := bufio.NewReader(outR)
+	send := func(frame map[string]any) {
+		t.Helper()
+		b, err := json.Marshal(frame)
+		if err != nil {
+			t.Fatalf("marshal frame: %v", err)
+		}
+		if _, err := inW.Write(append(b, '\n')); err != nil {
+			t.Fatalf("write frame: %v", err)
+		}
+	}
+	recv := func() map[string]any {
+		t.Helper()
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("read frame: %v", err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(bytes.TrimSpace(line), &obj); err != nil {
+			t.Fatalf("decode frame %q: %v", string(line), err)
+		}
+		return obj
+	}
+
+	// 1. Nil params normalizes to empty object and omits top-level parent_id.
+	send(map[string]any{"api_version": 1, "id": 1, "method": "invoke", "params": map[string]any{}})
+	cb1 := recv()
+	if cb1["api_version"] != float64(1) || cb1["id"] != "cb-1" || cb1["method"] != "host.echo" {
+		t.Fatalf("unexpected cb-1 request frame: %#v", cb1)
+	}
+	if _, hasParent := cb1["parent_id"]; hasParent {
+		t.Fatalf("CallHost frame must not inject top-level parent_id: %#v", cb1)
+	}
+	if len(cb1) != 4 {
+		t.Fatalf("CallHost frame key count = %d, want 4: %#v", len(cb1), cb1)
+	}
+	cb1Params, ok := cb1["params"].(map[string]any)
+	if !ok || len(cb1Params) != 0 {
+		t.Fatalf("nil params must serialize as empty object, got %#v", cb1["params"])
+	}
+	send(map[string]any{"api_version": 1, "id": "cb-1", "ok": true, "result": map[string]any{"ok": true}})
+	resp1 := recv()
+	if okFlag, _ := resp1["ok"].(bool); !okFlag {
+		t.Fatalf("expected ok=true for invoke 1, got %#v", resp1)
+	}
+
+	// 2. Host structured error preserves code, message, and details.
+	send(map[string]any{
+		"api_version": 1,
+		"id":          2,
+		"method":      "invoke",
+		"params":      map[string]any{"cb_params": map[string]any{"repo": "acme/demo"}},
+	})
+	cb2 := recv()
+	if cb2["id"] != "cb-2" {
+		t.Fatalf("cb-2 id = %#v, want cb-2", cb2["id"])
+	}
+	send(map[string]any{
+		"api_version": 1,
+		"id":          "cb-2",
+		"ok":          false,
+		"error": map[string]any{
+			"code":    ErrCodeInvalid,
+			"message": "bad ticket ref",
+			"details": map[string]any{"field": "ref"},
+		},
+	})
+	resp2 := recv()
+	errObj2, _ := resp2["error"].(map[string]any)
+	if errObj2["code"] != ErrCodeInvalid || errObj2["message"] != "bad ticket ref" {
+		t.Fatalf("unexpected error propagation: %#v", resp2)
+	}
+	det2, _ := errObj2["details"].(map[string]any)
+	if det2["field"] != "ref" {
+		t.Fatalf("error details = %#v, want field=ref", det2)
+	}
+
+	// 3. Mismatched callback id yields PROTOCOL_ERROR.
+	send(map[string]any{"api_version": 1, "id": 3, "method": "invoke", "params": map[string]any{}})
+	_ = recv()
+	send(map[string]any{"api_version": 1, "id": "wrong-id", "ok": true, "result": map[string]any{}})
+	resp3 := recv()
+	errObj3, _ := resp3["error"].(map[string]any)
+	if errObj3["code"] != ErrCodeProtocolError {
+		t.Fatalf("mismatched callback id code = %v, want %q", errObj3["code"], ErrCodeProtocolError)
+	}
+
+	// 4. Clean shutdown closes ServeStdio without error.
+	send(map[string]any{"api_version": 1, "id": 4, "method": "shutdown", "params": map[string]any{}})
+	stopResp := recv()
+	if okFlag, _ := stopResp["ok"].(bool); !okFlag {
+		t.Fatalf("shutdown response failed: %#v", stopResp)
+	}
+	_ = inW.Close()
+	if err := <-serveErr; err != nil {
+		t.Fatalf("ServeStdio returned error: %v", err)
 	}
 }
