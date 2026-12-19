@@ -2,12 +2,14 @@
 package adotransport
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -16,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
@@ -173,27 +176,41 @@ func (c *Client) ResolveRoot(raw string) (string, error) {
 	return pick(strings.Trim(norm, "/")), nil
 }
 
-// Exec runs devcontainer-orchestrator arguments over the configured transport.
-func (c *Client) Exec(devArgs []string, stdin string, timeoutSec int) (int, string, string, error) {
-	var cmd []string
+func (c *Client) buildCmd(devArgs []string) []string {
 	switch c.Transport {
 	case "local":
-		cmd = append([]string{c.EngineBin}, devArgs...)
+		return append([]string{c.EngineBin}, devArgs...)
 	case "wsl":
-		cmd = append([]string{"wsl.exe", "-e", "docker", "exec", "-i", c.EngineContainer, c.EngineBin}, devArgs...)
+		return append([]string{"wsl.exe", "-e", "docker", "exec", "-i", c.EngineContainer, c.EngineBin}, devArgs...)
 	case "ssh":
-		cmd = []string{"ssh", "-T", "-o", "BatchMode=yes", c.SSHTarget, "docker exec -i " + posixQuote(c.EngineContainer) + " " + joinPOSIX(append([]string{c.EngineBin}, devArgs...))}
+		return []string{"ssh", "-T", "-o", "BatchMode=yes", c.SSHTarget, "docker exec -i " + posixQuote(c.EngineContainer) + " " + joinPOSIX(append([]string{c.EngineBin}, devArgs...))}
 	default:
 		base := []string{"docker", "exec", "-i", c.EngineContainer, c.EngineBin}
 		if c.useWSLFallback {
 			base = append([]string{"wsl.exe", "-e"}, base...)
 		}
-		cmd = append(base, devArgs...)
+		return append(base, devArgs...)
 	}
+}
+
+func (c *Client) dispatch(devArgs []string, stdin string, timeoutSec int, run func([]string) (int, string, string, error)) (int, string, string, error) {
+	cmd := c.buildCmd(devArgs)
 	if c.Runner != nil {
 		return c.Runner(cmd, stdin, timeoutSec)
 	}
-	run := func(argv []string) (int, string, string, error) {
+	rc, out, errOut, err := run(cmd)
+	if c.Transport == "docker" && !c.useWSLFallback && runtime.GOOS == "windows" && (err != nil || (rc != 0 && containsAnyLower(errOut, wslErrMarkers))) {
+		if _, lpErr := exec.LookPath("wsl.exe"); lpErr == nil {
+			c.useWSLFallback = true
+			return run(append([]string{"wsl.exe", "-e"}, cmd...))
+		}
+	}
+	return rc, out, errOut, err
+}
+
+// Exec runs devcontainer-orchestrator arguments over the configured transport.
+func (c *Client) Exec(devArgs []string, stdin string, timeoutSec int) (int, string, string, error) {
+	return c.dispatch(devArgs, stdin, timeoutSec, func(argv []string) (int, string, string, error) {
 		ctx := context.Background()
 		if timeoutSec > 0 {
 			var cancel context.CancelFunc
@@ -218,20 +235,77 @@ func (c *Client) Exec(devArgs []string, stdin string, timeoutSec int) (int, stri
 			return 1, outBuf.String(), errBuf.String(), err
 		}
 		return 0, outBuf.String(), errBuf.String(), nil
-	}
-	rc, out, errOut, err := run(cmd)
-	if c.Transport == "docker" && !c.useWSLFallback && runtime.GOOS == "windows" && (err != nil || (rc != 0 && containsAnyLower(errOut, wslErrMarkers))) {
-		if _, lpErr := exec.LookPath("wsl.exe"); lpErr == nil {
-			c.useWSLFallback = true
-			return run(append([]string{"wsl.exe", "-e"}, cmd...))
-		}
-	}
-	return rc, out, errOut, err
+	})
 }
 
-// RunJSON executes a JSON-returning engine command and maps failures to sdk.ProtoError.
-func (c *Client) RunJSON(args []string, stdin string, timeoutSec int, label string) (map[string]any, error) {
-	rc, out, errOut, err := c.Exec(args, stdin, timeoutSec)
+// ExecIPC runs a single-roundtrip IPC command, keeping stdin open until the first response line arrives.
+func (c *Client) ExecIPC(devArgs []string, stdin string, timeoutSec int) (int, string, string, error) {
+	return c.dispatch(devArgs, stdin, timeoutSec, func(argv []string) (int, string, string, error) {
+		ctx := context.Background()
+		if timeoutSec > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, time.Duration(timeoutSec)*time.Second)
+			defer cancel()
+		}
+		p := exec.CommandContext(ctx, argv[0], argv[1:]...)
+		stdinPipe, err := p.StdinPipe()
+		if err != nil {
+			return 1, "", "", err
+		}
+		stdoutPipe, err := p.StdoutPipe()
+		if err != nil {
+			return 1, "", "", err
+		}
+		var errBuf bytes.Buffer
+		p.Stderr = &errBuf
+		if err := p.Start(); err != nil {
+			return 1, "", "", err
+		}
+		var closeOnce sync.Once
+		closeStdin := func() {
+			closeOnce.Do(func() {
+				_ = stdinPipe.Close()
+			})
+		}
+		defer closeStdin()
+
+		if stdin != "" {
+			if _, writeErr := io.WriteString(stdinPipe, stdin); writeErr != nil {
+				closeStdin()
+			}
+		}
+
+		reader := bufio.NewReader(stdoutPipe)
+		var out string
+		for {
+			line, readErr := reader.ReadString('\n')
+			if strings.TrimSpace(line) != "" {
+				out = line
+				break
+			}
+			if readErr != nil {
+				out = line
+				break
+			}
+		}
+		closeStdin()
+
+		waitErr := p.Wait()
+		if ctx.Err() != nil {
+			return 1, out, errBuf.String(), ctx.Err()
+		}
+		var ee *exec.ExitError
+		if errors.As(waitErr, &ee) {
+			return ee.ExitCode(), out, errBuf.String(), nil
+		}
+		if waitErr != nil {
+			return 1, out, errBuf.String(), waitErr
+		}
+		return 0, out, errBuf.String(), nil
+	})
+}
+
+func decodeJSONResult(rc int, out, errOut string, err error, label string) (map[string]any, error) {
 	if err != nil {
 		return nil, sdk.BlockedInfraError(adostate.Redact(err.Error()), nil)
 	}
@@ -249,6 +323,12 @@ func (c *Client) RunJSON(args []string, stdin string, timeoutSec int, label stri
 	return data, nil
 }
 
+// RunJSON executes a JSON-returning engine command and maps failures to sdk.ProtoError.
+func (c *Client) RunJSON(args []string, stdin string, timeoutSec int, label string) (map[string]any, error) {
+	rc, out, errOut, err := c.Exec(args, stdin, timeoutSec)
+	return decodeJSONResult(rc, out, errOut, err, label)
+}
+
 // Op runs an `operator <subcmd>` JSON command.
 func (c *Client) Op(args []string, stdin string, timeoutSec int) (map[string]any, error) {
 	return c.RunJSON(append([]string{"operator"}, args...), stdin, timeoutSec, "operator "+args[0])
@@ -259,7 +339,8 @@ func (c *Client) IPC(method string, payload map[string]any, timeoutSec int) (map
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	req, _ := json.Marshal(map[string]any{"method": method, "request_id": "dg-" + hex.EncodeToString(b), "payload": payload})
-	data, err := c.RunJSON([]string{"ipc"}, string(req)+"\n", timeoutSec, "ipc "+method)
+	rc, out, errOut, err := c.ExecIPC([]string{"ipc"}, string(req)+"\n", timeoutSec)
+	data, err := decodeJSONResult(rc, out, errOut, err, "ipc "+method)
 	if err != nil {
 		return nil, err
 	}
