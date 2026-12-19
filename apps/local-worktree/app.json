@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "local-worktree",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "api_version": 1,
   "kind": "workspace",
   "provides": [
@@ -54,18 +54,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/local-worktree-0.6.1-windows-amd64.zip",
-      "sha256": "4906372f5cd812a1afe4fdc4c6e3bfee682e42f713d2d4e62cc1f59f1db2ccb2",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/local-worktree-0.6.2-windows-amd64.zip",
+      "sha256": "6c53911f3ca4445f2bbf9b0a7fcebf5c33c12f3cdf2a247f3528331d25e47180",
       "entrypoint": "local-worktree.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/local-worktree-0.6.1-linux-amd64.tar.gz",
-      "sha256": "ba07c594abbee41d4016ef07928dc3f6ffa27efe29e5f102819d4d9f31f1400b",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/local-worktree-0.6.2-linux-amd64.tar.gz",
+      "sha256": "e4e0ac4b9c10e57be71b9e17c6d47c6b2dec8799c17e1a5ab16a858aa848bdd3",
       "entrypoint": "local-worktree"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/local-worktree-0.6.1-darwin-arm64.tar.gz",
-      "sha256": "dcc09b21c1b522b3ce876fdb6ad013272d225d16b88686d8ee0376d78bc0e4b1",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/local-worktree-0.6.2-darwin-arm64.tar.gz",
+      "sha256": "6be4ca3eed3a829fcb42ce1fa418e3c9bb0e110ae922b1bcb4219eb0cdece779",
       "entrypoint": "local-worktree"
     }
   },
