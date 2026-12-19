@@ -18,7 +18,6 @@ if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import build_index  # noqa: E402
-import build_nuitka  # noqa: E402
 import sync_release_checksums  # noqa: E402
 
 VALID_PROVIDES = frozenset(
@@ -30,26 +29,26 @@ HOME_PATH_RE = re.compile(r"(?:/home/|/Users/|[A-Za-z]:[\\/])", re.I)
 PLATFORMS = ("windows-amd64", "linux-amd64", "darwin-arm64")
 
 APP_ENTRYPOINTS: dict[str, Path] = {
-    "starter": REPO_ROOT / "apps" / "starter" / "starter.py",
-    "local-worktree": REPO_ROOT / "apps" / "local-worktree" / "local_worktree.py",
-    "github": REPO_ROOT / "apps" / "github" / "github_app.py",
-    "github-issues": REPO_ROOT / "apps" / "github-issues" / "github_issues_app.py",
-    "linear": REPO_ROOT / "apps" / "linear" / "linear_app.py",
-    "self-review": REPO_ROOT / "apps" / "self-review" / "self_review.py",
-    "agent-devcontainers-orchestrator": REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "agent_devcontainers_orchestrator.py",
-    "auto-review": REPO_ROOT / "apps" / "auto-review" / "auto_review.py",
-    "check-run": REPO_ROOT / "apps" / "check-run" / "check_run.py",
-    "diff-budget": REPO_ROOT / "apps" / "diff-budget" / "diff_budget_app.py",
+    "starter": REPO_ROOT / "apps" / "starter" / "main.go",
+    "local-worktree": REPO_ROOT / "apps" / "local-worktree" / "main.go",
+    "github": REPO_ROOT / "apps" / "github" / "main.go",
+    "github-issues": REPO_ROOT / "apps" / "github-issues" / "main.go",
+    "linear": REPO_ROOT / "apps" / "linear" / "main.go",
+    "self-review": REPO_ROOT / "apps" / "self-review" / "main.go",
+    "agent-devcontainers-orchestrator": REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "main.go",
+    "auto-review": REPO_ROOT / "apps" / "auto-review" / "main.go",
+    "check-run": REPO_ROOT / "apps" / "check-run" / "main.go",
+    "diff-budget": REPO_ROOT / "apps" / "diff-budget" / "main.go",
     "downstream-remind": REPO_ROOT / "apps" / "downstream-remind" / "main.go",
-    "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "pr_policy_app.py",
-    "human-approval": REPO_ROOT / "apps" / "human-approval" / "human_approval.py",
-    "executors": REPO_ROOT / "apps" / "executors" / "executors_app.py",
-    "task-spec": REPO_ROOT / "apps" / "task-spec" / "task_spec_app.py",
-    "test-writer": REPO_ROOT / "apps" / "test-writer" / "test_writer.py",
-    "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "pr_auto_assign.py",
-    "antigravity": REPO_ROOT / "apps" / "antigravity" / "antigravity_app.py",
-    "claude-code": REPO_ROOT / "apps" / "claude-code" / "claude_code_app.py",
-    "cursor": REPO_ROOT / "apps" / "cursor" / "cursor_app.py",
+    "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "main.go",
+    "human-approval": REPO_ROOT / "apps" / "human-approval" / "main.go",
+    "executors": REPO_ROOT / "apps" / "executors" / "main.go",
+    "task-spec": REPO_ROOT / "apps" / "task-spec" / "main.go",
+    "test-writer": REPO_ROOT / "apps" / "test-writer" / "main.go",
+    "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "main.go",
+    "antigravity": REPO_ROOT / "apps" / "antigravity" / "main.go",
+    "claude-code": REPO_ROOT / "apps" / "claude-code" / "main.go",
+    "cursor": REPO_ROOT / "apps" / "cursor" / "main.go",
 }
 AGENT_FACING_APPS = frozenset(APP_ENTRYPOINTS) - {"antigravity", "claude-code", "cursor"}
 
@@ -101,8 +100,11 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(index["schema"], 1)
         self.assertEqual(index["name"], "official")
         self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
-        py_apps = {name for name, path in APP_ENTRYPOINTS.items() if path.suffix == ".py"}
-        self.assertEqual(set(build_nuitka.APP_SPECS), py_apps)
+        self.assertEqual(len(APP_ENTRYPOINTS), 20)
+        self.assertTrue(
+            all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
+            "Every catalog app entrypoint must be a Go main.go file",
+        )
 
         self.assertEqual(index["default_harness"], "antigravity")
         for req_app in ("antigravity", "claude-code", "cursor", "github-issues", "diff-budget", "pr-policy"):
@@ -608,30 +610,6 @@ class CatalogValidationTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
-
-    def test_build_nuitka_stages_docs_and_computes_files_sha256(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            dist_dir = Path(tmp) / "dist"
-            dist_dir.mkdir()
-            (dist_dir / "agent-devcontainers-orchestrator").write_bytes(b"bin")
-            copied = build_nuitka.stage_app_metadata(
-                REPO_ROOT / "apps" / "agent-devcontainers-orchestrator",
-                dist_dir,
-            )
-            self.assertEqual(copied, ["app.json", "AGENTS.md", "SKILL.md"])
-            fmap = build_nuitka.collect_files_sha256(dist_dir)
-            self.assertEqual(
-                fmap["AGENTS.md"],
-                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "AGENTS.md"),
-            )
-            self.assertEqual(
-                fmap["SKILL.md"],
-                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "SKILL.md"),
-            )
-            self.assertEqual(
-                fmap["app.json"],
-                _sha256(REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "app.json"),
-            )
 
     def test_build_index_rejects_v2_keys_in_v3_preset_and_crlf_agents_md(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

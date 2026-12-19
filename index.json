@@ -665,10 +665,9 @@
         "delivery-gate host supporting host.forge_assign"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-auto-assign/app.json",
-      "manifest_sha256": "e04c84651e2064b6dcedba2683fb740c09ce01bae711ae71991cb7d552ca9438",
+      "manifest_sha256": "8bb9202eaa1fd72a669d752d9107bb007158f48c6436a31ea3f73e6b25cd4196",
       "files": {
-        "AGENTS.md": "0a5fe5f3309795e151aca279cad706b02c09369fb5e5767efe507decb6fa32f3",
-        "pr_auto_assign.py": "6d12582ea82867c0d0d964cd0812db93fa8bbb409bc76bbec7b7a01ce7e572f6"
+        "AGENTS.md": "0a5fe5f3309795e151aca279cad706b02c09369fb5e5767efe507decb6fa32f3"
       },
       "artifacts": {
         "windows-amd64": {

@@ -46,9 +46,7 @@ jobs:
     outputs:
       prev_tag: ${{ steps.plan.outputs.prev_tag }}
       go_apps: ${{ steps.plan.outputs.go_apps }}
-      python_apps: ${{ steps.plan.outputs.python_apps }}
       has_go: ${{ steps.plan.outputs.has_go }}
-      has_python: ${{ steps.plan.outputs.has_python }}
       has_changes: ${{ steps.plan.outputs.has_changes }}
     steps:
       - uses: actions/checkout@v4
@@ -98,62 +96,9 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  build-python:
-    needs: plan
-    if: needs.plan.outputs.has_python == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            platform: windows-amd64
-            cc: ""
-          - os: ubuntu-latest
-            platform: linux-amd64
-            cc: "sudo apt-get update && sudo apt-get install -y patchelf ccache"
-          - os: macos-latest
-            platform: darwin-arm64
-            cc: ""
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Assert macOS arm64 runner
-        if: matrix.platform == 'darwin-arm64'
-        run: test "$(uname -m)" = "arm64"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install Nuitka build dependencies
-        if: matrix.cc != ''
-        shell: bash
-        run: ${{ matrix.cc }}
-
-      - name: Install Nuitka
-        run: python -m pip install --upgrade pip "nuitka>=2.5,<3.0" ordered-set zstandard
-
-      - name: Build changed Python Nuitka archives
-        shell: bash
-        env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
-          PYTHON_APPS: ${{ needs.plan.outputs.python_apps }}
-        run: |
-          VERSION="${TAG#v}"
-          read -r -a APPS <<< "${PYTHON_APPS}"
-          python scripts/build_nuitka.py --version "${VERSION}" --platform "${{ matrix.platform }}" --out-dir dist --apps "${APPS[@]}"
-
-      - name: Upload platform artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-python-${{ matrix.platform }}
-          path: dist/*
-          if-no-files-found: error
-
   smoke:
-    needs: [plan, build-go, build-python]
-    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_changes == 'true' && (needs.build-go.result == 'success' || needs.build-go.result == 'skipped') && (needs.build-python.result == 'success' || needs.build-python.result == 'skipped') }}
+    needs: [plan, build-go]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.has_changes == 'true' && needs.build-go.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/setup-python@v5
@@ -292,8 +237,8 @@ jobs:
           PY
 
   publish:
-    needs: [plan, build-go, build-python, smoke]
-    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.smoke.result == 'success' && needs.plan.outputs.has_changes == 'true' && (needs.build-go.result == 'success' || needs.build-go.result == 'skipped') && (needs.build-python.result == 'success' || needs.build-python.result == 'skipped') }}
+    needs: [plan, build-go, smoke]
+    if: ${{ always() && !cancelled() && needs.plan.result == 'success' && needs.smoke.result == 'success' && needs.plan.outputs.has_changes == 'true' && needs.build-go.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

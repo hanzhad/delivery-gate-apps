@@ -29,7 +29,7 @@ Use `apps/starter/AGENTS.md` as the reference template and follow these authorin
 - **IDE-agnostic:** Omit IDE-specific frontmatter (`trigger`, `alwaysApply`) and editor-specific paths. Harnesses add IDE wrappers during projection.
 - **ASD-STE100 prose:** Use active voice, state one idea per sentence, and keep procedural steps `<= 20` words.
 - **Strict isolation:** Document only that app's behavior and options. Never duplicate `delivery-gate` core rules or other apps.
-- **SHA-256 verification:** Use LF line endings. `scripts/build_nuitka.py` bundles `AGENTS.md` and `SKILL.md` into archives, and `scripts/build_index.py` verifies their `sha256` hashes in `files`.
+- **SHA-256 verification:** Use LF line endings. `scripts/release_plan.py build-go` bundles `AGENTS.md` and `SKILL.md` into archives, and `scripts/build_index.py` verifies manifest hashes.
 
 ## App Isolation and Preset Composition
 
@@ -74,9 +74,9 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 | `strict-code-gates` | `check-run`, `diff-budget`, `pr-policy`, `test-writer` | Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation. |
 | `tdd-executors` | `test-writer`, `executors` | Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks. |
 
-## Cross-Platform Nuitka Builds
+## Cross-Platform Go Builds
 
-The release workflow builds `--standalone` Nuitka archives for `windows-amd64`, `linux-amd64`, and `darwin-arm64` via `scripts/build_nuitka.py`.
+The release workflow cross-compiles static Go archives for `windows-amd64`, `linux-amd64`, and `darwin-arm64` via `scripts/release_plan.py build-go`.
 The workflow runs `scripts/sync_release_checksums.py` after publishing a release to update `apps/*/app.json` archive `sha256` values and rebuild `index.json`.
 
 ## Verification
@@ -93,5 +93,5 @@ python3 -m unittest discover -s tests -v
 python3 scripts/build_index.py --check
 python3 scripts/scan.py --tree .
 python3 scripts/scan.py --history
-python3 -m compileall -q apps shared scripts tests
+python3 -m compileall -q scripts tests
 ```

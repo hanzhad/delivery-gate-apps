@@ -18,10 +18,6 @@
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
-  "files": {
-    "pr_auto_assign.py": "6d12582ea82867c0d0d964cd0812db93fa8bbb409bc76bbec7b7a01ce7e572f6"
-  },
-  "entrypoint": "pr_auto_assign.py",
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.2/pr-auto-assign-0.6.2-windows-amd64.zip",

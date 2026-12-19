@@ -39,7 +39,7 @@ jobs:
         run: python3 scripts/build_index.py --check
 
       - name: Compile Python sources
-        run: python3 -m compileall -q apps shared scripts tests
+        run: python3 -m compileall -q scripts tests
 
       - name: Run full test suite
         run: python3 -m unittest discover -s tests -v

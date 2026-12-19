@@ -37,9 +37,10 @@ jobs:
       - name: Build delivery-gate CLI and Go app binaries
         shell: bash
         run: |
-          python -m pip install --no-deps --no-build-isolation ./delivery-gate
           BIN_DIR="${{ runner.temp }}/drift-bins"
           mkdir -p "${BIN_DIR}"
+          (cd delivery-gate && go build -trimpath -o "${BIN_DIR}/delivery-gate" ./cmd/delivery-gate)
+          echo "${BIN_DIR}" >> "${GITHUB_PATH}"
           cd apps-repo
           go build -trimpath -o "${BIN_DIR}/antigravity" ./apps/antigravity
           go build -trimpath -o "${BIN_DIR}/antigravity-guard" ./apps/antigravity/cmd/guard
