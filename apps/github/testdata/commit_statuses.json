@@ -1,0 +1,14 @@
+[
+  {
+    "context": "lint",
+    "state": "success"
+  },
+  {
+    "context": "lint",
+    "state": "failure"
+  },
+  {
+    "context": "deploy",
+    "state": "pending"
+  }
+]

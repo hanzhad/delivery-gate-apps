@@ -1,0 +1,8 @@
+{
+  "ok": true,
+  "payload": {
+    "slot_id": "slot-abc123",
+    "released": true,
+    "state": "released"
+  }
+}

@@ -1,0 +1,23 @@
+[
+  [
+    {
+      "filename": "a.go",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 1,
+      "changes": 4,
+      "patch": "@@ -1 +1 @@\n+abc"
+    }
+  ],
+  [
+    {
+      "filename": "b.go",
+      "previous_filename": "old_b.go",
+      "status": "renamed",
+      "additions": 1,
+      "deletions": 0,
+      "changes": 1,
+      "patch": "@@ -0,0 +1 @@\n+pkg"
+    }
+  ]
+]

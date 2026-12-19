@@ -1,0 +1,24 @@
+[
+  {
+    "total_count": 2,
+    "check_runs": [
+      {
+        "id": 1001,
+        "name": "verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  {
+    "total_count": 2,
+    "check_runs": [
+      {
+        "id": 1002,
+        "name": "vet",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  }
+]

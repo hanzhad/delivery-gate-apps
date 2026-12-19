@@ -1,0 +1,32 @@
+[
+  [
+    {
+      "number": 12,
+      "state": "open",
+      "title": "feat: first page",
+      "head": {
+        "ref": "feat/a",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "base": {
+        "ref": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      }
+    }
+  ],
+  [
+    {
+      "number": 13,
+      "state": "open",
+      "title": "feat: second page",
+      "head": {
+        "ref": "feat/b",
+        "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "base": {
+        "ref": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      }
+    }
+  ]
+]

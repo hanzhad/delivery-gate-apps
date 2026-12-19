@@ -1,0 +1,27 @@
+{
+  "401": {
+    "exit_code": 1,
+    "stdout": "{\"message\":\"Bad credentials\",\"documentation_url\":\"https://docs.github.com/rest\",\"status\":\"401\"}",
+    "stderr": "gh: Bad credentials (HTTP 401)"
+  },
+  "403": {
+    "exit_code": 1,
+    "stdout": "{\"message\":\"API rate limit exceeded for user\",\"documentation_url\":\"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting\",\"status\":\"403\"}",
+    "stderr": "gh: API rate limit exceeded for user (HTTP 403)"
+  },
+  "404": {
+    "exit_code": 1,
+    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest\",\"status\":\"404\"}",
+    "stderr": "gh: Not Found (HTTP 404)"
+  },
+  "422": {
+    "exit_code": 1,
+    "stdout": "{\"message\":\"Validation Failed\",\"errors\":[{\"resource\":\"PullRequest\",\"code\":\"custom\",\"message\":\"No commits between main and feat/x\"}],\"status\":\"422\"}",
+    "stderr": "gh: Validation Failed (HTTP 422)"
+  },
+  "502": {
+    "exit_code": 1,
+    "stdout": "",
+    "stderr": "gh: Bad Gateway (HTTP 502)"
+  }
+}

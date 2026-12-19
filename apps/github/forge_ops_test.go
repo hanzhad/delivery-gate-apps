@@ -8,34 +8,43 @@ import (
 	"time"
 )
 
-func TestGitHubApp_FetchPRSnapshotAndChecks(t *testing.T) {
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+func newForgeFixtureRunner(t *testing.T) Runner {
+	t.Helper()
+	base := newFixtureGHRunner(t)
+	const headSHA = "abc123def4567890abc123def4567890abc12345"
+	return func(cmd []string, input *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		switch {
-		case strings.HasSuffix(j, "repos/acme/demo/pulls/12"):
-			return ExecResult{Stdout: `{"number":12,"state":"open","draft":false,"mergeable":true,"title":"T","body":"B","head":{"ref":"feat/x","sha":"abc123"},"base":{"ref":"main","sha":"000111"},"user":{"login":"dev"},"labels":[{"name":"go"}]}`}, nil
 		case strings.Contains(j, "pulls/12/files"):
-			return ExecResult{Stdout: `[{"filename":"a.go","additions":3,"deletions":1,"status":"modified","patch":"@@ -1 +1 @@\n+abc"}]`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "pr_files_paginated.json")}, nil
 		case strings.Contains(j, "pulls/12/commits"):
-			return ExecResult{Stdout: `[{"sha":"c1","commit":{"message":"init"},"parents":[{"sha":"p0"}]}]`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "pr_commits_paginated.json")}, nil
 		case strings.Contains(j, "pulls/12/reviews"):
-			return ExecResult{Stdout: `[{"user":{"login":"bot[bot]","type":"Bot"},"state":"commented","commit_id":"abc123","body":"ok","submitted_at":"2026-01-01T00:00:00Z"}]`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "pr_reviews_paginated.json")}, nil
 		case strings.Contains(j, "issues/12/comments"):
-			return ExecResult{Stdout: `[{"id":5,"user":{"login":"u1"},"body":"hi","created_at":"2026-01-01T00:00:00Z"}]`}, nil
-		case strings.Contains(j, "commits/abc123/check-runs"):
-			return ExecResult{Stdout: `{"check_runs":[{"name":"verify","status":"completed","conclusion":"success"}]}`}, nil
-		case strings.Contains(j, "actions/runs?head_sha=abc123"):
-			return ExecResult{Stdout: `{"workflow_runs":[{"id":99,"name":"CI"}]}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "issue_comments_paginated.json")}, nil
+		case strings.Contains(j, "actions/runs?head_sha="+headSHA):
+			return ExecResult{Stdout: loadGHFixture(t, "workflow_runs.json")}, nil
 		case strings.Contains(j, "actions/runs/99/jobs"):
-			return ExecResult{Stdout: `{"jobs":[{"name":"verify","status":"completed","conclusion":"success","steps":[{"name":"test","status":"completed","conclusion":"success"}]}]}`}, nil
-		case strings.Contains(j, "commits/abc123/statuses"):
-			return ExecResult{Stdout: `[{"context":"lint","state":"success"},{"context":"lint","state":"failure"},{"context":"deploy","state":"pending"}]`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "workflow_jobs.json")}, nil
+		case strings.Contains(j, "commits/"+headSHA+"/statuses"):
+			return ExecResult{Stdout: loadGHFixture(t, "commit_statuses.json")}, nil
 		case strings.Contains(j, "pr view 12"):
-			return ExecResult{Stdout: `{"reviewDecision":"APPROVED"}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "pr_review_decision.json")}, nil
+		default:
+			return base(cmd, input)
 		}
-		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	}
-	app := newGitHubApp(runner)
+}
+
+func TestGitHubApp_GHExecContract(t *testing.T) {
+	RunGHExecContract(t, func(t *testing.T) Runner {
+		return newGitHubApp(newForgeFixtureRunner(t)).runner
+	})
+}
+
+func TestGitHubApp_FetchPRSnapshotAndChecks(t *testing.T) {
+	app := newGitHubApp(newForgeFixtureRunner(t))
 	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
 
 	resp := callAppRPC(t, app, 2, "forge.fetch_pr_snapshot", map[string]any{"pr_number": 12})
@@ -46,9 +55,13 @@ func TestGitHubApp_FetchPRSnapshotAndChecks(t *testing.T) {
 	if res["files_status"] != "ok" || res["review_decision"] != "APPROVED" {
 		t.Fatalf("unexpected snapshot status/decision: %#v", res)
 	}
+	files := res["changed_files"].([]any)
+	if len(files) != 2 || files[1].(map[string]any)["previous_path"] != "old_b.go" {
+		t.Fatalf("expected 2 paginated changed files with rename metadata, got %#v", files)
+	}
 	checks := res["checks"].([]any)
-	if len(checks) != 3 {
-		t.Fatalf("expected 3 merged checks (1 job replacing check-run + 2 unique statuses), got %d: %#v", len(checks), checks)
+	if len(checks) != 4 {
+		t.Fatalf("expected 4 merged checks (2 check-runs with 1 replaced by job + 2 unique statuses), got %d: %#v", len(checks), checks)
 	}
 	verifyCheck := checks[0].(map[string]any)
 	if len(verifyCheck["steps"].([]any)) != 1 {
@@ -61,17 +74,19 @@ func TestGitHubApp_FetchPRSnapshotAndChecks(t *testing.T) {
 }
 
 func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
-	// 1. Existing branch returns its SHA directly.
+	httpErrs := loadGHHTTPErrors(t)
+
+	// Existing branch returns its SHA directly from the git ref fixture.
 	app1 := newGitHubApp(func(cmd []string, _ *string) (ExecResult, error) {
-		return ExecResult{Stdout: `{"object":{"sha":"exist111"}}`}, nil
+		return ExecResult{Stdout: loadGHFixture(t, "git_ref.json")}, nil
 	})
 	_ = callAppRPC(t, app1, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
 	r1 := callAppRPC(t, app1, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "main"})
-	if r1["ok"] != true || r1["result"].(map[string]any)["sha"] != "exist111" {
+	if r1["ok"] != true || r1["result"].(map[string]any)["sha"] != "1111111111111111111111111111111111111111" {
 		t.Fatalf("existing branch failed: %#v", r1)
 	}
 
-	// 2. Missing branch + missing base ref preserves "/" in ref paths and falls back to commit lookup.
+	// Missing branch and base ref preserve "/" in ref paths and fall back to commit lookup.
 	posted := false
 	var seenEndpoints []string
 	app2 := newGitHubApp(func(cmd []string, _ *string) (ExecResult, error) {
@@ -79,18 +94,18 @@ func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
 		seenEndpoints = append(seenEndpoints, cmd[len(cmd)-1])
 		switch {
 		case strings.Contains(j, "/git/ref/heads/"):
-			return ExecResult{ExitCode: 1, Stderr: "HTTP 404 Not Found"}, nil
+			return httpErrs["404"], nil
 		case strings.Contains(j, "/commits/"):
-			return ExecResult{Stdout: `{"sha":"commit222"}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "commit.json")}, nil
 		case strings.Contains(j, "/git/refs") && strings.Contains(j, "-X POST"):
 			posted = true
-			return ExecResult{Stdout: `{"ref":"refs/heads/staging/x"}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "git_ref.json")}, nil
 		}
 		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	})
 	_ = callAppRPC(t, app2, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
 	r2 := callAppRPC(t, app2, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "release/v1"})
-	if r2["ok"] != true || r2["result"].(map[string]any)["sha"] != "commit222" || !posted {
+	if r2["ok"] != true || r2["result"].(map[string]any)["sha"] != "2222222222222222222222222222222222222222" || !posted {
 		t.Fatalf("create branch fallback failed: r2=%#v posted=%v", r2, posted)
 	}
 	wantHead := "repos/acme/demo/git/ref/heads/staging/x"
@@ -110,18 +125,18 @@ func TestGitHubApp_CreateAssignCommentActorApprove(t *testing.T) {
 		j := strings.Join(cmd, " ")
 		switch {
 		case strings.Contains(j, "repos/acme/demo/pulls") && strings.Contains(j, "-X POST") && !strings.Contains(j, "/reviews"):
-			return ExecResult{Stdout: `{"number":77}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "create_pr_response.json")}, nil
 		case strings.Contains(j, "pr edit 77"):
 			lastAssignCmd = j
 			return ExecResult{Stdout: ""}, nil
 		case strings.Contains(j, "issues/77/comments"):
-			return ExecResult{Stdout: `{"id":1}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "create_comment_response.json")}, nil
 		case strings.Contains(j, "api user"):
 			actorCalls++
 			return ExecResult{Stdout: "octocat\n"}, nil
 		case strings.Contains(j, "pulls/77/reviews"):
 			lastApproveCmd = j
-			return ExecResult{Stdout: `{"id":2}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "create_review_response.json")}, nil
 		}
 		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	}
@@ -156,6 +171,7 @@ func TestGitHubApp_CreateAssignCommentActorApprove(t *testing.T) {
 }
 
 func TestGitHubApp_SquashMergeAndManifestMetadata(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
 	oid := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	pollCalls := 0
 	runner := func(cmd []string, _ *string) (ExecResult, error) {
@@ -171,13 +187,13 @@ func TestGitHubApp_SquashMergeAndManifestMetadata(t *testing.T) {
 			if pollCalls == 1 {
 				return ExecResult{Stdout: `{"merge_commit_sha":""}`}, nil
 			}
-			return ExecResult{Stdout: `{"merge_commit_sha":"` + oid + `"}`}, nil
+			return ExecResult{Stdout: loadGHFixture(t, "pr_merged.json")}, nil
 		}
 		if strings.Contains(j, "pr merge 12") {
 			return ExecResult{ExitCode: 1, Stderr: "HTTP 409 head commit mismatch"}, nil
 		}
 		if strings.Contains(j, "pr merge 13") {
-			return ExecResult{ExitCode: 1, Stderr: "HTTP 503 service unavailable"}, nil
+			return httpErrs["502"], nil
 		}
 		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	}

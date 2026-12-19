@@ -1,0 +1,10 @@
+{
+  "ok": true,
+  "payload": {
+    "slot_id": "slot-abc123",
+    "exit_code": 0,
+    "stdout": "ok\n",
+    "stderr": "",
+    "duration_ms": 12
+  }
+}

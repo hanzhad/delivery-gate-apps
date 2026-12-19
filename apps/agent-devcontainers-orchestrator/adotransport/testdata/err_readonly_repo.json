@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "ERR_READONLY_REPO",
+    "message": "cannot write to read-only repository mount"
+  }
+}
