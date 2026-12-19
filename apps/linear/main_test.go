@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/linear/linearcore"
 )
@@ -323,7 +322,7 @@ func TestGuardEvalSaveIssueContextTicketsAndCache(t *testing.T) {
 		t.Fatalf("expected 0 GQL calls, got %v", gqlCalls)
 	}
 
-	// Open issue populates state_dir cache; subsequent fresh app hits cache in < 5ms.
+	// Open issue populates state_dir cache; subsequent fresh app hits cache deterministically.
 	mode = "open"
 	ctxOpen := map[string]any{"workspace_id": "ws-1", "branch": "feat/eng-42-guard", "task_id": ""}
 	first := sendFrames(t, client, []map[string]any{
@@ -337,7 +336,10 @@ func TestGuardEvalSaveIssueContextTicketsAndCache(t *testing.T) {
 		t.Fatalf("expected allow with 1 GQL call, got %#v calls=%v", first[1], gqlCalls)
 	}
 
-	t0 := time.Now()
+	cp := linearcore.GuardCachePath(sd, "ws-1", "feat/eng-42-guard")
+	if !linearcore.ReadGuardCache(sd, cp, "ws-1", "feat/eng-42-guard") {
+		t.Errorf("expected persisted open-issue cache at %s", cp)
+	}
 	cached := sendFrames(t, client, []map[string]any{
 		initFrame,
 		{"api_version": 1, "id": 2, "method": "guard.eval", "params": map[string]any{
@@ -347,9 +349,6 @@ func TestGuardEvalSaveIssueContextTicketsAndCache(t *testing.T) {
 	})
 	if decAction(linearcore.AsMap(cached[1]["result"])) != "allow" || len(gqlCalls) != 1 {
 		t.Fatalf("expected cached allow with still 1 GQL call, got %#v calls=%v", cached[1], gqlCalls)
-	}
-	if elapsed := time.Since(t0); elapsed > 50*time.Millisecond {
-		t.Errorf("cached guard.eval unexpectedly slow: %v", elapsed)
 	}
 
 	// Closed issue denies and is never cached.
