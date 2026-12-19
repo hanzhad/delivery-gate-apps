@@ -1,0 +1,170 @@
+name: Nightly Cross-Repo Drift Check
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout delivery-gate-apps
+        uses: actions/checkout@v4
+        with:
+          path: apps-repo
+
+      - name: Checkout delivery-gate
+        uses: actions/checkout@v4
+        with:
+          repository: hanzhad/delivery-gate
+          ref: main
+          path: delivery-gate
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+          cache-dependency-path: apps-repo/go.sum
+
+      - name: Build delivery-gate CLI and Go app binaries
+        shell: bash
+        run: |
+          python -m pip install --no-deps --no-build-isolation ./delivery-gate
+          BIN_DIR="${{ runner.temp }}/drift-bins"
+          mkdir -p "${BIN_DIR}"
+          cd apps-repo
+          go build -trimpath -o "${BIN_DIR}/antigravity" ./apps/antigravity
+          go build -trimpath -o "${BIN_DIR}/antigravity-guard" ./apps/antigravity/cmd/guard
+          go build -trimpath -o "${BIN_DIR}/github" ./apps/github
+          go build -trimpath -o "${BIN_DIR}/github-issues" ./apps/github-issues
+          go build -trimpath -o "${BIN_DIR}/test-writer" ./apps/test-writer
+          go build -trimpath -o "${BIN_DIR}/pr-auto-assign" ./apps/pr-auto-assign
+          go build -trimpath -o "${BIN_DIR}/pr-policy" ./apps/pr-policy
+          go build -trimpath -o "${BIN_DIR}/diff-budget" ./apps/diff-budget
+          go build -trimpath -o "${BIN_DIR}/agent-devcontainers-orchestrator" ./apps/agent-devcontainers-orchestrator
+
+      - name: Run real-binary cross-repo contract smoke
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import shutil
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          dg_bin = shutil.which("delivery-gate")
+          if not dg_bin:
+              raise SystemExit("delivery-gate binary not found on PATH")
+
+          ver_proc = subprocess.run(
+              [dg_bin, "--version", "--json"],
+              stdout=subprocess.PIPE,
+              stderr=subprocess.PIPE,
+              text=True,
+              timeout=15,
+              check=True,
+          )
+          ver_data = json.loads(ver_proc.stdout.strip())
+          if ver_data.get("ok") is not True or not ver_data.get("version"):
+              raise SystemExit(f"Unexpected --version --json output: {ver_data!r}")
+          print(f"delivery-gate --version --json OK: {ver_data['version']}")
+
+          bin_dir = Path(os.environ["RUNNER_TEMP"]) / "drift-bins"
+          guard_bin = bin_dir / "antigravity-guard"
+          app_manifest_path = Path("apps-repo/apps/antigravity/app.json")
+          app_src = app_manifest_path.parent
+
+          with tempfile.TemporaryDirectory(prefix="dg-nightly-drift-") as tmp:
+              tmp_path = Path(tmp)
+              dg_home = tmp_path / "dg-home"
+              dg_state = dg_home / "state"
+              stage_dir = tmp_path / "stage-antigravity"
+              stage_dir.mkdir(parents=True)
+
+              manifest = json.loads(app_manifest_path.read_text(encoding="utf-8"))
+              manifest["entrypoint"] = manifest["artifacts"]["linux-amd64"]["entrypoint"]
+              (stage_dir / "app.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+              shutil.copy2(bin_dir / "antigravity", stage_dir / "antigravity")
+              shutil.copy2(guard_bin, stage_dir / "guard")
+              if (app_src / "bundle").is_dir():
+                  shutil.copytree(app_src / "bundle", stage_dir / "bundle")
+
+              env = dict(os.environ)
+              env["DELIVERY_GATE_HOME"] = str(dg_home)
+              env["PR_GATE_STATE_DIR"] = str(dg_state)
+              env["DELIVERY_GATE_BIN"] = dg_bin
+
+              subprocess.run(
+                  [dg_bin, "app", "register", str(stage_dir), "--confirm-owner"],
+                  env=env,
+                  check=True,
+                  timeout=20,
+              )
+
+              project_dir = tmp_path / "sample-repo"
+              (project_dir / ".delivery-gate").mkdir(parents=True)
+              (project_dir / ".delivery-gate" / "config.json").write_text(
+                  json.dumps({"version": 3, "apps": {}}) + "\n",
+                  encoding="utf-8",
+              )
+
+              bom = b"\xef\xbb\xbf"
+              check_payload = {
+                  "conversationId": "nightly-drift-smoke",
+                  "cwd": str(project_dir),
+                  "toolCall": {
+                      "name": "run_command",
+                      "args": {"CommandLine": "delivery-gate app install starter"},
+                  },
+              }
+              check_proc = subprocess.run(
+                  [str(guard_bin)],
+                  input=bom + json.dumps(check_payload).encode("utf-8"),
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  env=env,
+                  timeout=20,
+                  check=True,
+              )
+              check_out = json.loads(check_proc.stdout.decode("utf-8").strip())
+              if check_out.get("decision") != "force_ask":
+                  raise SystemExit(
+                      f"Expected nested response_mapping decision='force_ask' for guard check, got: {check_out!r}"
+                  )
+              print(f"antigravity-guard <-> delivery-gate guard check OK: {check_out}")
+
+              stop_payload = {
+                  "conversationId": "nightly-drift-smoke",
+                  "cwd": str(project_dir),
+                  "fullyIdle": True,
+              }
+              stop_proc = subprocess.run(
+                  [str(guard_bin)],
+                  input=bom + json.dumps(stop_payload).encode("utf-8"),
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.PIPE,
+                  env=env,
+                  timeout=20,
+                  check=True,
+              )
+              stop_out = json.loads(stop_proc.stdout.decode("utf-8").strip())
+              if not isinstance(stop_out, dict):
+                  raise SystemExit(f"Expected JSON object from guard stop, got: {stop_out!r}")
+              if stop_out.get("decision") not in (None, "", "allow", "continue"):
+                  raise SystemExit(f"Unexpected guard stop decision: {stop_out!r}")
+              print(f"antigravity-guard <-> delivery-gate guard stop OK: {stop_out}")
+          PY
+
+      - name: Run Go race tests across SDK and apps
+        working-directory: apps-repo
+        run: go test -race ./internal/sdk/... ./apps/...
