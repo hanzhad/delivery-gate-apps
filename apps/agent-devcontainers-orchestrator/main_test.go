@@ -11,6 +11,8 @@ import (
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adotransport"
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 type recordedIPC struct {
@@ -468,4 +470,11 @@ func TestFSEditPreservesWhitespaceOnlyValues(t *testing.T) {
 	if e1["target"] != "foo" || e1["replacement"] != " " {
 		t.Fatalf("expected exact whitespace edit[1], got %#v", e1)
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		_, app := newADOApp(nil)
+		return app
+	})
 }

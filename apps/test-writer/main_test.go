@@ -8,6 +8,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 type cbRecord struct {
@@ -309,4 +312,10 @@ func TestGuardEvalV2ShortToolNamesAndManifest(t *testing.T) {
 			t.Fatalf("expected %q in guard.trigger_tools, got %#v", req, toolsRaw)
 		}
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames []map[string]any) []map[string]any {
@@ -368,4 +371,10 @@ func TestIgnorePathsDisabledRulesAndValidation(t *testing.T) {
 	if ok, _ := resps[5]["ok"].(bool); ok {
 		t.Fatalf("expected error for non-list ignore_paths, got %v", resps[5])
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

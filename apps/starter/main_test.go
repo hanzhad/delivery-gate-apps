@@ -6,6 +6,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -214,4 +217,10 @@ func TestCheckFallsBackToPRChangedFilesAndAdvisoryMode(t *testing.T) {
 	if resps[3]["error"].(map[string]any)["code"] != "UNKNOWN_ACTION" {
 		t.Fatalf("expected UNKNOWN_ACTION, got %#v", resps[3]["error"])
 	}
+}
+
+func TestSDKAppContract(t *testing.T) {
+	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
+		return newApp()
+	})
 }

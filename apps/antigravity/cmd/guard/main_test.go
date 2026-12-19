@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
 )
 
 func makeRepoWithConfig(t *testing.T, cfgJSON string) string {
@@ -301,4 +303,82 @@ func TestCallMCPToolNullStringArgumentsAndEmptySIDLineage(t *testing.T) {
 	if rootID != "mid-1" || isCoord {
 		t.Fatalf("resolveSessionLineage(empty sid) = (%q, %v), want (\"mid-1\", false)", rootID, isCoord)
 	}
+}
+
+func runGuardBridgeRaw(raw []byte, runner guardRunner, dgBin string) map[string]any {
+	return runGuardStdin(raw, runner, dgBin)
+}
+
+func TestGuardBridgeGoldenManifestMappingAndBOM(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "app.json"))
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+	var manifest struct {
+		Guard struct {
+			PayloadMapping struct {
+				MCPWrapper struct {
+					Tool string `json:"tool"`
+				} `json:"mcp_wrapper"`
+			} `json:"payload_mapping"`
+			ResponseMapping map[string]map[string]string `json:"response_mapping"`
+		} `json:"guard"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("decode manifest: %v", err)
+	}
+	if got := manifest.Guard.ResponseMapping["check"]["ask"]; got != "force_ask" {
+		t.Fatalf("manifest check.ask = %q, want force_ask", got)
+	}
+	if got := manifest.Guard.ResponseMapping["stop"]["deny"]; got != "continue" {
+		t.Fatalf("manifest stop.deny = %q, want continue", got)
+	}
+	if got := manifest.Guard.PayloadMapping.MCPWrapper.Tool; got != "call_mcp_tool" {
+		t.Fatalf("manifest mcp_wrapper.tool = %q, want call_mcp_tool", got)
+	}
+
+	repo := makeRepoWithConfig(t, `{"version": 3}`)
+	askRunner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
+		return map[string]any{"decision": "ask", "reason": "confirm action"}, nil
+	}
+	bomPayload, err := json.Marshal(map[string]any{
+		"conversationId": "s-bom",
+		"cwd":            repo,
+		"toolCall": map[string]any{
+			"name": "run_command",
+			"args": map[string]any{"CommandLine": "echo hi"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal bomPayload: %v", err)
+	}
+	bomInput := append([]byte{0xEF, 0xBB, 0xBF}, bomPayload...)
+	askRes := runGuardBridgeRaw(bomInput, askRunner, "/fake/dg")
+	if askRes["decision"] != "force_ask" {
+		t.Fatalf("BOM check.ask decision = %#v, want force_ask", askRes)
+	}
+
+	badRes := runGuardBridgeRaw([]byte("{malformed"), askRunner, "/fake/dg")
+	if badRes["decision"] != "deny" {
+		t.Fatalf("malformed JSON decision = %#v, want deny", badRes)
+	}
+
+	errRunner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
+		return nil, errors.New("runner failed")
+	}
+	stopInput, _ := json.Marshal(map[string]any{
+		"conversationId": "s-stop",
+		"cwd":            repo,
+		"fullyIdle":      true,
+	})
+	stopRes := runGuardBridgeRaw(stopInput, errRunner, "/fake/dg")
+	if stopRes["decision"] != "continue" {
+		t.Fatalf("stop error decision = %#v, want continue", stopRes)
+	}
+}
+
+func TestGuardBridgeContract(t *testing.T) {
+	sdktest.RunGuardBridgeContract(t, filepath.Join("..", "..", "app.json"), func(stdin []byte, runner sdktest.GuardRunner, dgBin string) map[string]any {
+		return runGuardBridgeRaw(stdin, guardRunner(runner), dgBin)
+	})
 }
