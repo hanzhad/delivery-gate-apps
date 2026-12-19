@@ -1,6 +1,8 @@
 package lwstate
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,5 +190,12 @@ func TestGitRepoHelpersAndRunProc(t *testing.T) {
 	}
 	if res.ExitCode != 3 || res.Stdout != "out" || res.Stderr != "err" {
 		t.Fatalf("RunProc = %+v", res)
+	}
+}
+
+func TestRunProcTimeout(t *testing.T) {
+	_, err := RunProc([]string{"sh", "-c", "sleep 5"}, t.TempDir(), 50*time.Millisecond)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("RunProc timeout err = %v, want context.DeadlineExceeded", err)
 	}
 }

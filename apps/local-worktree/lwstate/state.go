@@ -413,6 +413,9 @@ func RunProc(cmd []string, cwd string, timeout time.Duration) (ProcResult, error
 	c.Stdout, c.Stderr = &outBuf, &errBuf
 	err := c.Run()
 	res := ProcResult{StdoutBytes: outBuf.Bytes(), StderrBytes: errBuf.Bytes(), Stdout: outBuf.String(), Stderr: errBuf.String()}
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
 		res.ExitCode = exitErr.ExitCode()
