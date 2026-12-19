@@ -1,0 +1,593 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strings"
+
+	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+)
+
+const (
+	managedMarkerPrefix = "<!-- delivery-gate:managed"
+	hookCmdMarker       = "guard check --stdin-json"
+	stopCmdMarker       = "guard stop --stdin-json"
+)
+
+var (
+	appIdentRe    = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+	frontmatterRe = regexp.MustCompile(`(?s)^---\r?\n.*?\r?\n---\r?\n?`)
+	pluginRel     = []string{
+		"plugins/delivery-gate/.claude-plugin/plugin.json",
+		"plugins/delivery-gate/.mcp.json",
+	}
+)
+
+func permErr(format string, args ...any) error {
+	return sdk.NewError(sdk.ErrCodePermissionDenied, fmt.Sprintf(format, args...), nil)
+}
+
+func isWin(osName string) bool {
+	switch strings.ToLower(strings.TrimSpace(osName)) {
+	case "windows", "nt", "win32", "windows-amd64":
+		return true
+	case "linux", "darwin", "macos", "posix", "linux-amd64", "darwin-arm64":
+		return false
+	}
+	return runtime.GOOS == "windows"
+}
+
+func isLink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+func noLinks(path, stopAt string) error {
+	cur, stop := filepath.Clean(path), ""
+	if stopAt != "" {
+		stop = filepath.Clean(stopAt)
+	}
+	for {
+		if isLink(cur) {
+			return permErr("symlink disallowed: %s", cur)
+		}
+		if (stop != "" && cur == stop) || filepath.Dir(cur) == cur {
+			return nil
+		}
+		cur = filepath.Dir(cur)
+	}
+}
+
+func expandHome(raw string) string {
+	s := strings.TrimSpace(raw)
+	if home, _ := os.UserHomeDir(); home != "" && strings.HasPrefix(s, "~") {
+		if s == "~" {
+			return home
+		}
+		if s[1] == '/' || s[1] == '\\' {
+			return filepath.Join(home, s[2:])
+		}
+	}
+	return s
+}
+
+func stringParam(params map[string]any, key string) string {
+	if v := params[key]; v != nil {
+		return strings.TrimSpace(fmt.Sprint(v))
+	}
+	return ""
+}
+
+func resolveDGBin(params map[string]any, env map[string]string, win bool) string {
+	if exp := stringParam(params, "delivery_gate_bin"); exp != "" {
+		return exp
+	}
+	hd := expandHome(env["home_dir"])
+	if hd == "" {
+		hd = expandHome(os.Getenv("DELIVERY_GATE_HOME"))
+	}
+	if hd == "" {
+		home, _ := os.UserHomeDir()
+		hd = filepath.Join(home, ".delivery-gate")
+	}
+	if win {
+		return filepath.Join(hd, "bin", "delivery-gate.exe")
+	}
+	return filepath.Join(hd, "bin", "delivery-gate")
+}
+
+func quoteBin(binPath string) string {
+	if strings.Contains(binPath, " ") {
+		return `"` + binPath + `"`
+	}
+	return binPath
+}
+
+func marshalJSONIndent(v any) (string, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	err := enc.Encode(v)
+	return buf.String(), err
+}
+
+func writeJSON(path string, v any) error {
+	out, err := marshalJSONIndent(v)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(out), 0o644)
+}
+
+func pluginFiles(dgBin string) (map[string]string, error) {
+	pJSON, err := marshalJSONIndent(struct {
+		Name        string `json:"name"`
+		Version     string `json:"version"`
+		Description string `json:"description"`
+	}{"delivery-gate", "0.3.0", "Pull request merge gate and workspace isolation harness for Claude Code."})
+	if err != nil {
+		return nil, err
+	}
+	type srv struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	}
+	type servers struct {
+		RO srv `json:"delivery-gate-ro"`
+		RW srv `json:"delivery-gate-rw"`
+	}
+	mJSON, err := marshalJSONIndent(struct {
+		MCPServers servers `json:"mcpServers"`
+	}{servers{srv{dgBin, []string{"mcp", "--mode", "ro"}}, srv{dgBin, []string{"mcp", "--mode", "rw"}}}})
+	return map[string]string{pluginRel[0]: pJSON, pluginRel[1]: mJSON}, err
+}
+
+func isDGHook(entry any, marker string) bool {
+	m, ok := entry.(map[string]any)
+	if !ok {
+		return false
+	}
+	if hooks, ok := m["hooks"].([]any); ok {
+		for _, h := range hooks {
+			if hm, ok := h.(map[string]any); ok && strings.Contains(fmt.Sprint(hm["command"]), marker) {
+				return true
+			}
+		}
+	}
+	cmd, _ := m["command"].(string)
+	return strings.Contains(cmd, marker)
+}
+
+func filterHooks(list any, marker string) []any {
+	out := []any{}
+	if items, ok := list.([]any); ok {
+		for _, e := range items {
+			if !isDGHook(e, marker) {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+func anyDGHook(list any, marker string) bool {
+	if items, ok := list.([]any); ok {
+		for _, e := range items {
+			if isDGHook(e, marker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func copySettingsHooks(existing map[string]any) (map[string]any, map[string]any) {
+	out, hooks := map[string]any{}, map[string]any{}
+	if existing != nil {
+		out = maps.Clone(existing)
+	}
+	if eh, ok := out["hooks"].(map[string]any); ok {
+		hooks = maps.Clone(eh)
+	}
+	return out, hooks
+}
+
+func mergeSettings(existing map[string]any, dgBin string) map[string]any {
+	out, hooks := copySettingsHooks(existing)
+	qbin := quoteBin(dgBin)
+	hooks["PreToolUse"] = append(filterHooks(hooks["PreToolUse"], hookCmdMarker), map[string]any{
+		"matcher": "*",
+		"hooks":   []any{map[string]any{"type": "command", "command": fmt.Sprintf("%s %s --json", qbin, hookCmdMarker), "timeout": 15}},
+	})
+	hooks["Stop"] = append(filterHooks(hooks["Stop"], stopCmdMarker), map[string]any{
+		"hooks": []any{map[string]any{"type": "command", "command": fmt.Sprintf("%s %s --json", qbin, stopCmdMarker), "timeout": 15}},
+	})
+	out["hooks"] = hooks
+	return out
+}
+
+func unmergeSettings(existing map[string]any) map[string]any {
+	out, hooks := copySettingsHooks(existing)
+	for _, pair := range [][2]string{{"PreToolUse", hookCmdMarker}, {"Stop", stopCmdMarker}} {
+		if _, ok := hooks[pair[0]].([]any); ok {
+			if kept := filterHooks(hooks[pair[0]], pair[1]); len(kept) > 0 {
+				hooks[pair[0]] = kept
+			} else {
+				delete(hooks, pair[0])
+			}
+		}
+	}
+	if len(hooks) > 0 {
+		out["hooks"] = hooks
+	} else {
+		delete(out, "hooks")
+	}
+	return out
+}
+
+func readJSONMap(path string) (map[string]any, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return map[string]any{}, nil
+		}
+		return nil, err
+	}
+	var raw any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid JSON in %s: %v", path, err), nil)
+	}
+	if m, ok := raw.(map[string]any); ok {
+		return m, nil
+	}
+	return nil, sdk.InvalidParamsError(fmt.Sprintf("expected JSON object in %s", path), nil)
+}
+
+func targetDir(params map[string]any) (string, error) {
+	p := expandHome(stringParam(params, "target_dir"))
+	if p == "" {
+		home, _ := os.UserHomeDir()
+		p = filepath.Join(home, ".claude")
+	}
+	if isLink(p) {
+		return "", permErr("symlink disallowed: %s", p)
+	}
+	return p, nil
+}
+
+func resolveTargetAndBin(params map[string]any, env map[string]string) (string, string, error) {
+	target, err := targetDir(params)
+	return target, resolveDGBin(params, env, isWin(stringParam(params, "os_name"))), err
+}
+
+type syncEntry struct{ app, agentsMD, skillMD string }
+
+func normEntries(params map[string]any) ([]syncEntry, error) {
+	raw, exists := params["apps"]
+	if !exists {
+		raw = params["rules"]
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	pick := func(m map[string]any, keys ...string) string {
+		for _, k := range keys {
+			if v, ok := m[k].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	addEntry := func(out []syncEntry, rawKey, val any) ([]syncEntry, error) {
+		slug := ""
+		if rawKey != nil {
+			slug = strings.TrimSpace(fmt.Sprint(rawKey))
+		}
+		if slug == "" || slug == "." || slug == ".." || !appIdentRe.MatchString(slug) {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid app identifier: %v", rawKey), nil)
+		}
+		if val == nil {
+			return append(out, syncEntry{slug, "", ""}), nil
+		}
+		if m, ok := val.(map[string]any); ok {
+			return append(out, syncEntry{slug, pick(m, "agents_md", "AGENTS.md", "content"), pick(m, "skill_md", "SKILL.md")}), nil
+		}
+		return append(out, syncEntry{slug, fmt.Sprint(val), ""}), nil
+	}
+	var out []syncEntry
+	switch typed := raw.(type) {
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for k := range typed {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			var err error
+			if out, err = addEntry(out, k, typed[k]); err != nil {
+				return nil, err
+			}
+		}
+	case []any:
+		for _, item := range typed {
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, sdk.InvalidParamsError("each app rule entry must be an object", nil)
+			}
+			rawApp := m["app"]
+			if rawApp == nil {
+				rawApp = m["name"]
+			}
+			var err error
+			if out, err = addEntry(out, rawApp, m); err != nil {
+				return nil, err
+			}
+		}
+	default:
+		return nil, sdk.InvalidParamsError("apps must be a list or mapping", nil)
+	}
+	return out, nil
+}
+
+func renderMD(app, text string) string {
+	marker := fmt.Sprintf("<!-- delivery-gate:managed app=%s -->", app)
+	body := strings.TrimSpace(text)
+	if loc := frontmatterRe.FindStringIndex(body); loc != nil {
+		fm := strings.TrimRight(body[:loc[1]], "\r\n")
+		if rest := strings.TrimLeft(body[loc[1]:], "\r\n"); rest != "" {
+			return fmt.Sprintf("%s\n\n%s\n\n%s\n", fm, marker, rest)
+		}
+		return fmt.Sprintf("%s\n\n%s\n", fm, marker)
+	}
+	return fmt.Sprintf("%s\n\n%s\n", marker, body)
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func writeManagedFile(dst, stopAt, content, kind string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := noLinks(filepath.Dir(dst), stopAt); err != nil {
+		return err
+	}
+	if isLink(dst) {
+		return permErr("symlink disallowed: %s", dst)
+	}
+	if existing, err := os.ReadFile(dst); err == nil && !strings.Contains(string(existing), managedMarkerPrefix) {
+		return permErr("refusing to overwrite unmanaged %s file: %s", kind, dst)
+	}
+	return os.WriteFile(dst, []byte(content), 0o644)
+}
+
+func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[string]bool) ([]string, []string, error) {
+	var removed, skipped []string
+	matches, _ := filepath.Glob(filepath.Join(dir, globPat))
+	sort.Strings(matches)
+	for _, cand := range matches {
+		name := filepath.Base(cand)
+		if active[name] {
+			continue
+		}
+		target, rel := cand, relPrefix+name
+		if subfile != "" {
+			target, rel = filepath.Join(cand, subfile), relPrefix+name+"/"+subfile
+		}
+		if isLink(cand) || isLink(target) {
+			return nil, nil, permErr("symlink disallowed: %s", cand)
+		}
+		data, err := os.ReadFile(target)
+		if err != nil {
+			continue
+		}
+		if strings.Contains(string(data), managedMarkerPrefix) {
+			_ = os.Remove(target)
+			if subfile != "" {
+				_ = os.Remove(cand)
+			}
+			removed = append(removed, rel)
+		} else {
+			skipped = append(skipped, rel)
+		}
+	}
+	return removed, skipped, nil
+}
+
+func newClaudeCodeApp() *sdk.App {
+	app := sdk.NewApp(sdk.AppMeta{Name: "claude-code", Version: "0.3.0", Provides: []string{"harness"}})
+	app.Register("harness.install", func(params map[string]any) (any, error) {
+		target, dgBin, err := resolveTargetAndBin(params, app.Env)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(target, 0o755); err != nil {
+			return nil, err
+		}
+		files, err := pluginFiles(dgBin)
+		if err != nil {
+			return nil, err
+		}
+		written := []string{}
+		for _, rel := range pluginRel {
+			dst := filepath.Join(target, filepath.FromSlash(rel))
+			if err := noLinks(dst, target); err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(dst, []byte(files[rel]), 0o644); err != nil {
+				return nil, err
+			}
+			written = append(written, rel)
+		}
+		legacyHooks := filepath.Join(target, "plugins", "delivery-gate", "hooks", "hooks.json")
+		if !isLink(legacyHooks) && isRegularFile(legacyHooks) {
+			_ = os.Remove(legacyHooks)
+			_ = os.Remove(filepath.Dir(legacyHooks))
+		}
+		stPath := filepath.Join(target, "settings.json")
+		if isLink(stPath) {
+			return nil, permErr("symlink disallowed: %s", stPath)
+		}
+		existing, err := readJSONMap(stPath)
+		if err != nil {
+			return nil, err
+		}
+		if err := writeJSON(stPath, mergeSettings(existing, dgBin)); err != nil {
+			return nil, err
+		}
+		return map[string]any{"ok": true, "target_dir": target, "delivery_gate_bin": dgBin, "files": append(written, "settings.json")}, nil
+	})
+	app.Register("harness.check", func(params map[string]any) (any, error) {
+		target, dgBin, err := resolveTargetAndBin(params, app.Env)
+		if err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(target); err != nil || !info.IsDir() {
+			return map[string]any{"ok": false, "installed": false, "target_dir": target, "missing": append(append([]string{}, pluginRel...), "settings.json"), "drifted": []string{}}, nil
+		}
+		files, err := pluginFiles(dgBin)
+		if err != nil {
+			return nil, err
+		}
+		missing, drifted := []string{}, []string{}
+		for _, rel := range pluginRel {
+			dst := filepath.Join(target, filepath.FromSlash(rel))
+			if !isRegularFile(dst) {
+				missing = append(missing, rel)
+			} else if got, err := os.ReadFile(dst); err != nil || string(got) != files[rel] {
+				drifted = append(drifted, rel)
+			}
+		}
+		stPath := filepath.Join(target, "settings.json")
+		if !isRegularFile(stPath) {
+			missing = append(missing, "settings.json")
+		} else {
+			stData, err := readJSONMap(stPath)
+			if err != nil {
+				return nil, err
+			}
+			hooks, _ := stData["hooks"].(map[string]any)
+			qbin := quoteBin(dgBin)
+			if !(anyDGHook(hooks["PreToolUse"], qbin+" "+hookCmdMarker) && anyDGHook(hooks["Stop"], qbin+" "+stopCmdMarker)) {
+				drifted = append(drifted, "settings.json")
+			}
+		}
+		return map[string]any{"ok": len(missing) == 0 && len(drifted) == 0, "installed": true, "target_dir": target, "missing": missing, "drifted": drifted}, nil
+	})
+	app.Register("harness.uninstall", func(params map[string]any) (any, error) {
+		target, err := targetDir(params)
+		if err != nil {
+			return nil, err
+		}
+		removed := []string{}
+		if _, err := os.Stat(target); os.IsNotExist(err) {
+			return map[string]any{"ok": true, "target_dir": target, "removed": removed}, nil
+		}
+		for _, rel := range append(append([]string{}, pluginRel...), "plugins/delivery-gate/hooks/hooks.json") {
+			dst := filepath.Join(target, filepath.FromSlash(rel))
+			if !isLink(dst) && isRegularFile(dst) && os.Remove(dst) == nil {
+				removed = append(removed, rel)
+			}
+		}
+		pdir := filepath.Join(target, "plugins", "delivery-gate")
+		if info, err := os.Stat(pdir); err == nil && info.IsDir() && !isLink(pdir) {
+			var dirs []string
+			_ = filepath.WalkDir(pdir, func(p string, d fs.DirEntry, werr error) error {
+				if werr == nil && d.IsDir() && d.Type()&os.ModeSymlink == 0 {
+					dirs = append(dirs, p)
+				}
+				return nil
+			})
+			sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+			for _, d := range dirs {
+				_ = os.Remove(d)
+			}
+		}
+		stPath := filepath.Join(target, "settings.json")
+		if !isLink(stPath) && isRegularFile(stPath) {
+			existing, err := readJSONMap(stPath)
+			if err != nil {
+				return nil, err
+			}
+			if err := writeJSON(stPath, unmergeSettings(existing)); err != nil {
+				return nil, err
+			}
+			removed = append(removed, "settings.json (hooks)")
+		}
+		return map[string]any{"ok": true, "target_dir": target, "removed": removed}, nil
+	})
+	app.Register("harness.sync_rules", func(params map[string]any) (any, error) {
+		rawRoot := stringParam(params, "project_root")
+		if rawRoot == "" {
+			return nil, sdk.InvalidParamsError("project_root is required", nil)
+		}
+		projectRoot := expandHome(rawRoot)
+		if err := noLinks(projectRoot, ""); err != nil {
+			return nil, err
+		}
+		if info, err := os.Stat(projectRoot); err != nil || !info.IsDir() {
+			return nil, sdk.NewError(sdk.ErrCodeNotFound, fmt.Sprintf("project_root not found: %s", projectRoot), nil)
+		}
+		entries, err := normEntries(params)
+		if err != nil {
+			return nil, err
+		}
+		baseDir := filepath.Join(projectRoot, ".claude")
+		rulesDir, skillsDir := filepath.Join(baseDir, "rules"), filepath.Join(baseDir, "skills")
+		for _, d := range []string{baseDir, rulesDir, skillsDir} {
+			if isLink(d) {
+				return nil, permErr("symlink disallowed: %s", d)
+			}
+		}
+		written, removed, skipped := []string{}, []string{}, []string{}
+		activeRules, activeSkills := map[string]bool{}, map[string]bool{}
+		for _, ent := range entries {
+			if agentsMD := strings.TrimSpace(ent.agentsMD); agentsMD != "" {
+				rname := "dg-" + ent.app + ".md"
+				activeRules[rname] = true
+				if err := writeManagedFile(filepath.Join(rulesDir, rname), projectRoot, renderMD(ent.app, agentsMD), "rule"); err != nil {
+					return nil, err
+				}
+				written = append(written, ".claude/rules/"+rname)
+			}
+			if skillMD := strings.TrimSpace(ent.skillMD); skillMD != "" {
+				sdirName := "dg-" + ent.app
+				activeSkills[sdirName] = true
+				if err := writeManagedFile(filepath.Join(skillsDir, sdirName, "SKILL.md"), projectRoot, renderMD(ent.app, skillMD), "skill"); err != nil {
+					return nil, err
+				}
+				written = append(written, ".claude/skills/"+sdirName+"/SKILL.md")
+			}
+		}
+		remR, skpR, err := pruneStaleManaged(rulesDir, "dg-*.md", ".claude/rules/", "", activeRules)
+		if err != nil {
+			return nil, err
+		}
+		remS, skpS, err := pruneStaleManaged(skillsDir, "dg-*", ".claude/skills/", "SKILL.md", activeSkills)
+		if err != nil {
+			return nil, err
+		}
+		removed = append(append(removed, remR...), remS...)
+		skipped = append(append(skipped, skpR...), skpS...)
+		return map[string]any{"ok": true, "project_root": projectRoot, "written": written, "pruned": removed, "removed": removed, "skipped": skipped}, nil
+	})
+	return app
+}
+
+func main() {
+	os.Exit(sdk.RunCLI(newClaudeCodeApp(), os.Args[1:], os.Stdin, os.Stdout))
+}
