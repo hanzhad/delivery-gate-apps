@@ -167,7 +167,7 @@ class AutoReviewAppTests(unittest.TestCase):
             app2 = AutoReviewApp()
             self.assertEqual(app2._cmd("list", {}, {}), ["ssh", "-T", "env-host", "auto-review list --json"])
 
-        repo_url_re = re.compile(r"https://github\.com/hanzhad/[^\s\"')]+")
+        repo_url_re = re.compile(r"(?:https://)?github\.com/hanzhad/[^\s\"')]+")
         forbidden = (
             "ws_" + "kind",
             "dev-" + "slots",
