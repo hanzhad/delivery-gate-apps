@@ -847,6 +847,95 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertIn("invoke_subagent", ts_g.get("trigger_tools", []))
         self.assertIn("swarm", ts_g.get("trigger_tools", []))
 
+    def test_antigravity_manifest_declares_exec_tools(self) -> None:
+        manifest = json.loads(
+            (REPO_ROOT / "apps" / "antigravity" / "app.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(manifest["guard"].get("exec_tools"), ["run_command"])
+
+    def test_build_index_emits_preset_agents_md_and_validates_guidance_keys(self) -> None:
+        def _copy_repo(tmp: str) -> Path:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            return copy_root
+
+        # Directory preset with AGENTS.md emits agents_md_url + agents_md_sha256
+        # and accepts replaces_guidance / suppress_guidance.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            preset_dir = copy_root / "presets" / "strict-code-gates"
+            agents_bytes = b"# Strict Guidance\n\nFollow slice limits.\n"
+            (preset_dir / "AGENTS.md").write_bytes(agents_bytes)
+            preset_path = preset_dir / "preset.json"
+            preset_data = json.loads(preset_path.read_text(encoding="utf-8"))
+            preset_data["replaces_guidance"] = True
+            preset_data["suppress_guidance"] = ["official/github-default"]
+            preset_path.write_bytes((json.dumps(preset_data, indent=2) + "\n").encode("utf-8"))
+
+            compiled = build_index.compile_index(copy_root)
+            meta = compiled["presets"]["strict-code-gates"]
+            self.assertEqual(
+                meta["url"],
+                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
+            )
+            self.assertEqual(meta["sha256"], _sha256(preset_path))
+            self.assertEqual(
+                meta["agents_md_url"],
+                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/AGENTS.md",
+            )
+            self.assertEqual(
+                meta["agents_md_sha256"],
+                "fa9a4c6d19dd296f50e0b156c41e7d2955546aec119dcd0a9810dc09fc53e388",
+            )
+            # Presets without AGENTS.md omit agents_md_url and agents_md_sha256.
+            plain_meta = compiled["presets"]["github-default"]
+            self.assertNotIn("agents_md_url", plain_meta)
+            self.assertNotIn("agents_md_sha256", plain_meta)
+
+        # Reject CRLF, empty, whitespace-only, and directory AGENTS.md.
+        for label, setup in (
+            ("crlf", lambda p: p.write_bytes(b"# Strict\r\n\r\nCRLF.\r\n")),
+            ("empty", lambda p: p.write_bytes(b"")),
+            ("whitespace", lambda p: p.write_bytes(b"   \n\t\n")),
+            ("directory", lambda p: p.mkdir()),
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _copy_repo(tmp)
+                setup(copy_root / "presets" / "strict-code-gates" / "AGENTS.md")
+                with self.assertRaises(ValueError, msg=label):
+                    build_index.compile_index(copy_root)
+
+        # Reject symlinked AGENTS.md.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _copy_repo(tmp)
+            target = copy_root / "presets" / "strict-code-gates" / "README.md"
+            (copy_root / "presets" / "strict-code-gates" / "AGENTS.md").symlink_to(target)
+            with self.assertRaises(ValueError, msg="symlink"):
+                build_index.compile_index(copy_root)
+
+        # Reject invalid replaces_guidance and suppress_guidance values.
+        bad_guidance_cases: list[tuple[str, dict[str, Any]]] = [
+            ("replaces_guidance_str", {"replaces_guidance": "true"}),
+            ("replaces_guidance_int", {"replaces_guidance": 1}),
+            ("suppress_guidance_str", {"suppress_guidance": "official/github-default"}),
+            ("suppress_guidance_int_item", {"suppress_guidance": [123]}),
+            ("suppress_guidance_no_slash", {"suppress_guidance": ["github-default"]}),
+            ("suppress_guidance_extra_slash", {"suppress_guidance": ["a/b/c"]}),
+            ("suppress_guidance_traversal", {"suppress_guidance": ["../evil"]}),
+            ("suppress_guidance_dot_segment", {"suppress_guidance": ["official/.."]}),
+            ("suppress_guidance_empty_provider", {"suppress_guidance": ["/name"]}),
+        ]
+        for label, extra in bad_guidance_cases:
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _copy_repo(tmp)
+                preset_path = copy_root / "presets" / "strict-code-gates" / "preset.json"
+                preset_data = json.loads(preset_path.read_text(encoding="utf-8"))
+                preset_data.update(extra)
+                preset_path.write_bytes((json.dumps(preset_data, indent=2) + "\n").encode("utf-8"))
+                with self.assertRaises(ValueError, msg=label):
+                    build_index.compile_index(copy_root)
+
 
 if __name__ == "__main__":
     unittest.main()

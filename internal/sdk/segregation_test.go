@@ -337,14 +337,14 @@ func TestAppSegregation(t *testing.T) {
 					t.Errorf("apps/%s/app.json missing guard section", appName)
 					continue
 				}
-				required := []string{"protected_paths", "mutating_tools", "payload_mapping", "response_mapping"}
+				required := []string{"protected_paths", "mutating_tools", "exec_tools", "payload_mapping", "response_mapping"}
 				if appName == "antigravity" {
 					cbt, ok := mf.Guard["coordinator_blocked_tools"].([]any)
 					if !ok || len(cbt) != 0 {
 						t.Errorf("apps/%s/app.json must have empty guard.coordinator_blocked_tools, got %#v", appName, mf.Guard["coordinator_blocked_tools"])
 					}
 				} else {
-					required = append(required, "coordinator_blocked_tools", "exec_tools")
+					required = append(required, "coordinator_blocked_tools")
 				}
 				for _, k := range required {
 					v, ok := mf.Guard[k]

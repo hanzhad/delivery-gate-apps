@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -363,6 +365,270 @@ func TestHarnessSyncRulesMDCSkillsPruneAndSymlinkSafety(t *testing.T) {
 		}
 		if code := symResps[0]["error"].(map[string]any)["code"]; code != "PERMISSION_DENIED" {
 			t.Fatalf("symlink error code = %v, want PERMISSION_DENIED", code)
+		}
+	}
+}
+
+type syncRulesEnvelope struct {
+	APIVersion int             `json:"api_version"`
+	ID         int             `json:"id"`
+	OK         bool            `json:"ok"`
+	Result     *syncRulesReply `json:"result,omitempty"`
+	Error      *syncRulesError `json:"error,omitempty"`
+}
+
+type syncRulesReply struct {
+	OK          bool     `json:"ok"`
+	ProjectRoot string   `json:"project_root"`
+	Written     []string `json:"written"`
+	Pruned      []string `json:"pruned"`
+	Removed     []string `json:"removed"`
+	Skipped     []string `json:"skipped"`
+}
+
+type syncRulesError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Details any    `json:"details,omitempty"`
+}
+
+func runSyncRulesPipe(t *testing.T, frames []map[string]any) []syncRulesEnvelope {
+	t.Helper()
+	pr, pw := io.Pipe()
+	var out bytes.Buffer
+	errCh := make(chan error, 1)
+	go func() {
+		app := newCursorApp()
+		errCh <- app.ServeStdio(pr, &out)
+	}()
+	for _, f := range frames {
+		b, err := json.Marshal(f)
+		if err != nil {
+			t.Fatalf("marshal frame: %v", err)
+		}
+		if _, err := pw.Write(append(b, '\n')); err != nil {
+			t.Fatalf("write pipe: %v", err)
+		}
+	}
+	if err := pw.Close(); err != nil {
+		t.Fatalf("close pipe: %v", err)
+	}
+	if err := <-errCh; err != nil {
+		t.Fatalf("ServeStdio failed: %v", err)
+	}
+	var resps []syncRulesEnvelope
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var env syncRulesEnvelope
+		dec := json.NewDecoder(strings.NewReader(line))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&env); err != nil {
+			t.Fatalf("strict decode response %q: %v", line, err)
+		}
+		resps = append(resps, env)
+	}
+	return resps
+}
+
+func TestHarnessSyncRulesPresetProjectionPruningAndSecurity(t *testing.T) {
+	project := t.TempDir()
+	rulesDir := filepath.Join(project, ".cursor", "rules")
+	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
+		t.Fatalf("mkdir rules: %v", err)
+	}
+	unmanagedPath := filepath.Join(rulesDir, "dg-preset-official--custom.mdc")
+	unmanagedOriginal := "# User unmanaged preset rule\n"
+	if err := os.WriteFile(unmanagedPath, []byte(unmanagedOriginal), 0o644); err != nil {
+		t.Fatalf("write unmanaged preset rule: %v", err)
+	}
+
+	resps := runSyncRulesPipe(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"apps": []any{
+				map[string]any{"app": "sample", "agents_md": "# Sample\n\nApp body."},
+			},
+			"presets": []any{
+				map[string]any{
+					"preset":    "official/strict-code-gates",
+					"provider":  "official",
+					"name":      "strict-code-gates",
+					"agents_md": "# Strict Rules\n\nUse TDD.",
+				},
+				map[string]any{
+					"preset":    "team/base",
+					"agents_md": "---\ndescription: base\n---\n\n# Base Guidance",
+				},
+				map[string]any{
+					"provider":  "official",
+					"name":      "empty-guidance",
+					"agents_md": "   ",
+				},
+			},
+		}},
+		{"api_version": 1, "id": 2, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"apps": []any{
+				map[string]any{"app": "sample", "agents_md": "# Sample\n\nApp body."},
+			},
+			"presets": []any{
+				map[string]any{
+					"provider":  "official",
+					"name":      "strict-code-gates",
+					"agents_md": "# Strict Rules v2",
+				},
+			},
+		}},
+		{"api_version": 1, "id": 3, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"apps": []any{
+				map[string]any{"app": "sample", "agents_md": "# Sample\n\nApp body."},
+			},
+		}},
+		{"api_version": 1, "id": 4, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"presets": []any{
+				map[string]any{
+					"provider":  "official",
+					"name":      "custom",
+					"agents_md": "# Overwrite attempt",
+				},
+			},
+		}},
+	})
+	if len(resps) != 4 {
+		t.Fatalf("got %d responses, want 4", len(resps))
+	}
+
+	if !resps[0].OK || resps[0].Result == nil {
+		t.Fatalf("tick 1 failed: %#v", resps[0])
+	}
+	wantWritten1 := []string{
+		".cursor/rules/dg-sample.mdc",
+		".cursor/rules/dg-preset-official--strict-code-gates.mdc",
+		".cursor/rules/dg-preset-team--base.mdc",
+	}
+	if !slices.Equal(resps[0].Result.Written, wantWritten1) {
+		t.Fatalf("tick 1 written = %v, want %v", resps[0].Result.Written, wantWritten1)
+	}
+	if _, err := os.Stat(filepath.Join(rulesDir, "dg-preset-official--empty-guidance.mdc")); !os.IsNotExist(err) {
+		t.Fatalf("expected empty preset guidance not to be written")
+	}
+
+	if !resps[1].OK || resps[1].Result == nil {
+		t.Fatalf("tick 2 failed: %#v", resps[1])
+	}
+	if !slices.Equal(resps[1].Result.Removed, []string{".cursor/rules/dg-preset-team--base.mdc"}) {
+		t.Fatalf("tick 2 removed = %v, want [.cursor/rules/dg-preset-team--base.mdc]", resps[1].Result.Removed)
+	}
+	if !slices.Equal(resps[1].Result.Skipped, []string{".cursor/rules/dg-preset-official--custom.mdc"}) {
+		t.Fatalf("tick 2 skipped = %v, want [.cursor/rules/dg-preset-official--custom.mdc]", resps[1].Result.Skipped)
+	}
+
+	if !resps[2].OK || resps[2].Result == nil {
+		t.Fatalf("tick 3 failed: %#v", resps[2])
+	}
+	if !slices.Equal(resps[2].Result.Removed, []string{".cursor/rules/dg-preset-official--strict-code-gates.mdc"}) {
+		t.Fatalf("tick 3 removed = %v, want [.cursor/rules/dg-preset-official--strict-code-gates.mdc]", resps[2].Result.Removed)
+	}
+	if _, err := os.Stat(filepath.Join(rulesDir, "dg-sample.mdc")); err != nil {
+		t.Fatalf("expected dg-sample.mdc to remain: %v", err)
+	}
+
+	if resps[3].OK || resps[3].Error == nil || resps[3].Error.Code != "PERMISSION_DENIED" {
+		t.Fatalf("tick 4 = %#v, want PERMISSION_DENIED", resps[3])
+	}
+	gotUnmanaged, err := os.ReadFile(unmanagedPath)
+	if err != nil {
+		t.Fatalf("read unmanaged file: %v", err)
+	}
+	if string(gotUnmanaged) != unmanagedOriginal {
+		t.Fatalf("unmanaged file mutated to %q, want %q", string(gotUnmanaged), unmanagedOriginal)
+	}
+
+	// Verify exact rendered .mdc format (alwaysApply: true injected).
+	renderResps := runSyncRulesPipe(t, []map[string]any{
+		{"api_version": 1, "id": 10, "method": "harness.sync_rules", "params": map[string]any{
+			"project_root": project,
+			"presets": []any{
+				map[string]any{
+					"preset":    "official/strict-code-gates",
+					"provider":  "official",
+					"name":      "strict-code-gates",
+					"agents_md": "# Strict Rules\n\nUse TDD.",
+				},
+				map[string]any{
+					"preset":    "team/base",
+					"agents_md": "---\ndescription: base\n---\n\n# Base Guidance",
+				},
+			},
+		}},
+	})
+	if !renderResps[0].OK {
+		t.Fatalf("render sync failed: %#v", renderResps[0])
+	}
+	gotStrict, err := os.ReadFile(filepath.Join(rulesDir, "dg-preset-official--strict-code-gates.mdc"))
+	if err != nil {
+		t.Fatalf("read strict preset: %v", err)
+	}
+	wantStrict := "---\nalwaysApply: true\n---\n\n<!-- delivery-gate:managed preset=official/strict-code-gates -->\n\n# Strict Rules\n\nUse TDD.\n"
+	if string(gotStrict) != wantStrict {
+		t.Fatalf("strict preset content = %q, want %q", string(gotStrict), wantStrict)
+	}
+	gotBase, err := os.ReadFile(filepath.Join(rulesDir, "dg-preset-team--base.mdc"))
+	if err != nil {
+		t.Fatalf("read base preset: %v", err)
+	}
+	wantBase := "---\nalwaysApply: true\ndescription: base\n---\n\n<!-- delivery-gate:managed preset=team/base -->\n\n# Base Guidance\n"
+	if string(gotBase) != wantBase {
+		t.Fatalf("base preset content = %q, want %q", string(gotBase), wantBase)
+	}
+
+	badCases := []struct {
+		id      string
+		presets any
+	}{
+		{"non_list", "official/base"},
+		{"non_object_item", []any{"official/base"}},
+		{"missing_ident", []any{map[string]any{"agents_md": "# X"}}},
+		{"traversal_provider", []any{map[string]any{"provider": "../evil", "name": "base", "agents_md": "# X"}}},
+		{"traversal_name", []any{map[string]any{"provider": "official", "name": "../evil", "agents_md": "# X"}}},
+		{"dot_name", []any{map[string]any{"provider": "official", "name": "..", "agents_md": "# X"}}},
+		{"slash_in_name", []any{map[string]any{"provider": "official", "name": "a/b", "agents_md": "# X"}}},
+		{"extra_slash_ref", []any{map[string]any{"preset": "a/b/c", "agents_md": "# X"}}},
+		{"mismatched_ref", []any{map[string]any{"preset": "other/x", "provider": "official", "name": "base", "agents_md": "# X"}}},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.id, func(t *testing.T) {
+			r := runSyncRulesPipe(t, []map[string]any{
+				{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+					"project_root": project,
+					"presets":      tc.presets,
+				}},
+			})
+			if r[0].OK || r[0].Error == nil || r[0].Error.Code != "INVALID_PARAMS" {
+				t.Fatalf("%s: got %#v, want INVALID_PARAMS", tc.id, r[0])
+			}
+		})
+	}
+
+	if runtime.GOOS != "windows" {
+		symPath := filepath.Join(rulesDir, "dg-preset-official--link.mdc")
+		if err := os.Symlink(unmanagedPath, symPath); err != nil {
+			t.Fatalf("symlink: %v", err)
+		}
+		symResp := runSyncRulesPipe(t, []map[string]any{
+			{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+				"project_root": project,
+				"presets": []any{
+					map[string]any{"provider": "official", "name": "link", "agents_md": "# Link"},
+				},
+			}},
+		})
+		if symResp[0].OK || symResp[0].Error == nil || symResp[0].Error.Code != "PERMISSION_DENIED" {
+			t.Fatalf("symlink target: got %#v, want PERMISSION_DENIED", symResp[0])
 		}
 	}
 }
