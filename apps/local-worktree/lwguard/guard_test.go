@@ -175,6 +175,22 @@ func TestEvalLocalLeasesAndHostCheckoutProtection(t *testing.T) {
 			t.Fatalf("expected nil decision for read-only command, got %#v", res.Decision)
 		}
 	}
+
+	// Mutating commands with no path arguments targeting host checkout via cwd must be denied.
+	for _, toks := range [][]string{
+		{"git", "clean", "-fd"},
+		{"git", "reset", "--hard"},
+	} {
+		res := Eval(cfg, map[string]any{
+			"tool_name": "run_command",
+			"tokens":    toks,
+			"args":      nil,
+			"context":   map[string]any{"project_root": repo, "state_dir": stateDir, "cwd": repo, "is_coordinator": false},
+		})
+		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny || res.Decision.Reason != "read-only project checkout" {
+			t.Fatalf("no-path host mutating cmd %v: expected read-only project checkout deny, got %#v", toks, res.Decision)
+		}
+	}
 }
 
 func TestEvalCoordinatorBarrierAndWorktreesDir(t *testing.T) {

@@ -578,8 +578,14 @@ func Eval(cfg Config, params map[string]any) sdk.GuardResult {
 			return sdk.GuardDenyResult("coordinator barrier")
 		}
 	}
-	if isCoord && mut && len(paths) == 0 && cwdRaw != "" && inWt(lwstate.NormLower(cwdRaw)) {
-		return sdk.GuardDenyResult("coordinator barrier")
+	if mut && len(paths) == 0 && cwdRaw != "" {
+		cwdNorm := ResolveGuardPath(cwdRaw, "")
+		if rd != "" && (cwdNorm == rd || strings.HasPrefix(cwdNorm, rd+"/")) && !inWt(cwdNorm) {
+			return sdk.GuardDenyResult("read-only project checkout")
+		}
+		if isCoord && inWt(cwdNorm) {
+			return sdk.GuardDenyResult("coordinator barrier")
+		}
 	}
 	if slices.ContainsFunc(ExpandSegs(CollectCommandSegs(tokens, args), 0), IsWorkspaceReleaseDiscard) {
 		return sdk.GuardAskResult("workspace release --discard")
