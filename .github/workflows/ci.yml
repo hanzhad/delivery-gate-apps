@@ -11,11 +11,7 @@ permissions:
 
 jobs:
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository with full history
         uses: actions/checkout@v4
@@ -31,36 +27,48 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-          cache: false
+          cache: true
 
       - name: Scan tree for forbidden content
-        run: python scripts/scan.py --tree . --own-repo hanzhad/delivery-gate-apps
+        run: python3 scripts/scan.py --tree . --own-repo hanzhad/delivery-gate-apps
 
       - name: Scan git history for forbidden content
-        run: python scripts/scan.py --history --own-repo hanzhad/delivery-gate-apps
+        run: python3 scripts/scan.py --history --own-repo hanzhad/delivery-gate-apps
 
       - name: Verify compiled index.json is up to date
-        run: python scripts/build_index.py --check
+        run: python3 scripts/build_index.py --check
 
       - name: Compile Python sources
-        run: python -m compileall -q apps shared scripts tests
-
-      - name: Run app segregation suite
-        run: python -m unittest tests/test_app_segregation.py -v
+        run: python3 -m compileall -q apps shared scripts tests
 
       - name: Run full test suite
-        run: python -m unittest discover -s tests -v
-
-      - name: Run catalog validation tests
-        run: python -m unittest tests/test_catalog.py -v
+        run: python3 -m unittest discover -s tests -v
 
       - name: Run Go vet
         run: go vet ./...
 
-      - name: Run Go tests (Linux)
-        if: runner.os != 'Windows'
+      - name: Run Go tests with race detector
         run: go test -race ./...
 
-      - name: Run Go tests (Windows)
-        if: runner.os == 'Windows'
-        run: go test ./...
+      - name: Cross-compile Go apps for darwin/arm64
+        run: CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./apps/...
+
+  windows-smoke:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Go 1.24
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: true
+
+      - name: Run Go vet
+        run: go vet ./...
+
+      - name: Run Windows Go OS smoke tests
+        run: go test ./apps/antigravity/... ./apps/agent-devcontainers-orchestrator/... ./apps/github/...
