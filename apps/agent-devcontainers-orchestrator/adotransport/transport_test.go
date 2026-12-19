@@ -1,16 +1,76 @@
 package adotransport
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
+
+func TestMain(m *testing.M) {
+	if os.Getenv("GO_WANT_HELPER_PROCESS") == "1" {
+		runIPCHelperProcess()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func runIPCHelperProcess() {
+	reader := bufio.NewReader(os.Stdin)
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "helper failed to read request line: %v\n", err)
+		os.Exit(2)
+	}
+	var req map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &req); err != nil {
+		fmt.Fprintf(os.Stderr, "helper failed to parse request json: %v\n", err)
+		os.Exit(2)
+	}
+
+	eofCh := make(chan error, 1)
+	go func() {
+		var buf [1]byte
+		_, readErr := reader.Read(buf[:])
+		eofCh <- readErr
+	}()
+
+	if req["method"] == "hang" {
+		select {
+		case <-eofCh:
+			fmt.Println(`{"ok":false,"error":{"code":"ERR_CALLER_CANCELLED","message":"caller disconnected (stdin EOF)"}}`)
+			os.Exit(1)
+		case <-time.After(5 * time.Second):
+			os.Exit(1)
+		}
+	}
+
+	select {
+	case <-eofCh:
+		fmt.Println(`{"ok":false,"error":{"code":"ERR_CALLER_CANCELLED","message":"caller disconnected (stdin EOF)"}}`)
+		os.Exit(1)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	fmt.Println(`{"ok":true,"payload":{"slot_id":"slot-ipc-ok"}}`)
+
+	select {
+	case <-eofCh:
+		os.Exit(0)
+	case <-time.After(2 * time.Second):
+		fmt.Fprintln(os.Stderr, "helper timed out waiting for stdin EOF after response")
+		os.Exit(3)
+	}
+}
 
 func TestConfigureTransportsAndValidation(t *testing.T) {
 	c := New(nil)
@@ -143,5 +203,31 @@ func TestSSHPOSIXQuotingLocalHomeExpansionAndTimeout(t *testing.T) {
 	}
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected context.DeadlineExceeded, got %v", err)
+	}
+}
+
+func TestIPCKeepsStdinOpenUntilResponseLine(t *testing.T) {
+	t.Setenv("GO_WANT_HELPER_PROCESS", "1")
+	c := New(nil)
+	if err := c.Configure(map[string]any{"transport": "local"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.EngineBin = os.Args[0]
+
+	pl, err := c.IPC("acquire", map[string]any{"holder": "h1"}, 5)
+	if err != nil {
+		t.Fatalf("IPC(acquire) failed: %v", err)
+	}
+	if pl["slot_id"] != "slot-ipc-ok" {
+		t.Fatalf("IPC(acquire) payload = %#v, want slot_id=slot-ipc-ok", pl)
+	}
+
+	_, err = c.IPC("hang", map[string]any{}, 1)
+	if err == nil {
+		t.Fatal("expected timeout error for hanging IPC call")
+	}
+	var pe *sdk.ProtoError
+	if !errors.As(err, &pe) || pe.Code != sdk.ErrCodeBlockedInfra {
+		t.Fatalf("expected BLOCKED_INFRA on IPC timeout, got %#v", err)
 	}
 }
