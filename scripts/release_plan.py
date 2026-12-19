@@ -63,8 +63,6 @@ def plan_release(
                 continue
             if rel in ("go.mod", "go.sum") or rel.startswith("internal/sdk/"):
                 selected.update(name for name, rt in discovered.items() if rt == "go")
-            elif rel.startswith("shared/") or rel == "scripts/build_nuitka.py":
-                selected.update(name for name, rt in discovered.items() if rt == "python")
             elif rel.startswith("apps/"):
                 parts = rel.split("/")
                 if len(parts) >= 2 and parts[1] in discovered:
