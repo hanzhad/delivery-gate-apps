@@ -271,6 +271,65 @@ func resolveTargetAndBin(params map[string]any, env map[string]string) (string, 
 
 type syncEntry struct{ app, agentsMD, skillMD string }
 
+type presetSyncEntry struct{ provider, name, agentsMD string }
+
+func validIdent(raw string) bool {
+	return raw != "" && raw != "." && raw != ".." && appIdentRe.MatchString(raw)
+}
+
+func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
+	raw, exists := params["presets"]
+	if !exists || raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, sdk.InvalidParamsError("presets must be a list", nil)
+	}
+	pick := func(m map[string]any, keys ...string) string {
+		for _, k := range keys {
+			if v, ok := m[k].(string); ok && v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	out := make([]presetSyncEntry, 0, len(items))
+	for _, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, sdk.InvalidParamsError("each preset rule entry must be an object", nil)
+		}
+		provider := strings.TrimSpace(pick(m, "provider"))
+		name := strings.TrimSpace(pick(m, "name"))
+		ref := strings.TrimSpace(pick(m, "preset"))
+		if (provider == "" || name == "") && ref != "" {
+			parts := strings.Split(ref, "/")
+			if len(parts) != 2 {
+				return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid preset identifier: %q", ref), nil)
+			}
+			if provider == "" {
+				provider = strings.TrimSpace(parts[0])
+			}
+			if name == "" {
+				name = strings.TrimSpace(parts[1])
+			}
+		}
+		if !validIdent(provider) || !validIdent(name) {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid preset identifier: provider=%q name=%q", provider, name), nil)
+		}
+		if ref != "" && ref != provider+"/"+name {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("mismatched preset identifier: %q vs %s/%s", ref, provider, name), nil)
+		}
+		out = append(out, presetSyncEntry{
+			provider: provider,
+			name:     name,
+			agentsMD: pick(m, "agents_md", "AGENTS.md", "content"),
+		})
+	}
+	return out, nil
+}
+
 func normEntries(params map[string]any) ([]syncEntry, error) {
 	raw, exists := params["apps"]
 	if !exists {
@@ -339,7 +398,10 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 }
 
 func renderMD(app, text string) string {
-	marker := fmt.Sprintf("<!-- delivery-gate:managed app=%s -->", app)
+	return renderMDWithMarker(fmt.Sprintf("<!-- delivery-gate:managed app=%s -->", app), text)
+}
+
+func renderMDWithMarker(marker, text string) string {
 	body := strings.TrimSpace(text)
 	if loc := frontmatterRe.FindStringIndex(body); loc != nil {
 		fm := strings.TrimRight(body[:loc[1]], "\r\n")
@@ -546,6 +608,10 @@ func newClaudeCodeApp() *sdk.App {
 		if err != nil {
 			return nil, err
 		}
+		presets, err := normPresetEntries(params)
+		if err != nil {
+			return nil, err
+		}
 		baseDir := filepath.Join(projectRoot, ".claude")
 		rulesDir, skillsDir := filepath.Join(baseDir, "rules"), filepath.Join(baseDir, "skills")
 		for _, d := range []string{baseDir, rulesDir, skillsDir} {
@@ -572,6 +638,19 @@ func newClaudeCodeApp() *sdk.App {
 				}
 				written = append(written, ".claude/skills/"+sdirName+"/SKILL.md")
 			}
+		}
+		for _, p := range presets {
+			agentsMD := strings.TrimSpace(p.agentsMD)
+			if agentsMD == "" {
+				continue
+			}
+			rname := fmt.Sprintf("dg-preset-%s--%s.md", p.provider, p.name)
+			marker := fmt.Sprintf("<!-- delivery-gate:managed preset=%s/%s -->", p.provider, p.name)
+			activeRules[rname] = true
+			if err := writeManagedFile(filepath.Join(rulesDir, rname), projectRoot, renderMDWithMarker(marker, agentsMD), "rule"); err != nil {
+				return nil, err
+			}
+			written = append(written, ".claude/rules/"+rname)
 		}
 		remR, skpR, err := pruneStaleManaged(rulesDir, "dg-*.md", ".claude/rules/", "", activeRules)
 		if err != nil {
