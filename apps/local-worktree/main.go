@@ -96,8 +96,6 @@ func (a *localWorktreeApp) onInitialize(_ map[string]any) error {
 	return nil
 }
 
-func resolvePathBestEffort(p string) (string, error) { return lwstate.RealPathBestEffort(p) }
-
 func strVal(v any) string {
 	if v == nil {
 		return ""

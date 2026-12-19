@@ -499,7 +499,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 		"env":    map[string]any{"state_dir": stateDir},
 	})
 	wrDef := callApp(t, appDef, "workspace.writable_roots", map[string]any{"project_root": repo})
-	wantDef, _ := resolvePathBestEffort(filepath.Join(stateDir, "worktrees"))
+	wantDef, _ := lwstate.RealPathBestEffort(filepath.Join(stateDir, "worktrees"))
 	if got := wrDef["writable_roots"].([]any)[0].(string); got != wantDef {
 		t.Fatalf("default writable_roots = %q, want %q", got, wantDef)
 	}
@@ -512,7 +512,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 		"env":    map[string]any{"state_dir": stateDir},
 	})
 	wrRel := callApp(t, appRel, "workspace.writable_roots", map[string]any{"project_root": repo})
-	wantRel, _ := resolvePathBestEffort(filepath.Join(repo, ".wt"))
+	wantRel, _ := lwstate.RealPathBestEffort(filepath.Join(repo, ".wt"))
 	if got := wrRel["writable_roots"].([]any)[0].(string); got != wantRel {
 		t.Fatalf("relative writable_roots = %q, want %q", got, wantRel)
 	}
@@ -526,7 +526,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 		"env":    map[string]any{"state_dir": stateDir},
 	})
 	wrAbs := callApp(t, appAbs, "workspace.writable_roots", map[string]any{"project_root": repo})
-	wantAbs, _ := resolvePathBestEffort(absWt)
+	wantAbs, _ := lwstate.RealPathBestEffort(absWt)
 	if got := wrAbs["writable_roots"].([]any)[0].(string); got != wantAbs {
 		t.Fatalf("absolute writable_roots = %q, want %q", got, wantAbs)
 	}
