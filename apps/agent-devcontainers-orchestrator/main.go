@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adoguard"
@@ -70,7 +69,7 @@ func (a *adoApp) projectClone(p map[string]any) (any, error) {
 	if repo == "" || strings.HasPrefix(repo, "-") || strings.ContainsAny(repo, " \t\n\x00") {
 		return nil, sdk.InvalidError("invalid repo for project_clone", nil)
 	}
-	return a.client.RunJSON([]string{"project", "clone", repo, "--json"}, "", intVal(p["timeout"]), "project clone")
+	return a.client.IPC("project_clone", map[string]any{"repo": repo}, intVal(p["timeout"]))
 }
 
 func (a *adoApp) acquire(p map[string]any) (any, error) {
@@ -106,27 +105,38 @@ func (a *adoApp) acquire(p map[string]any) (any, error) {
 		}
 	}
 	slot, rh := firstNonEmpty(strVal(opt("slot_id")), strVal(opt("slot"))), firstNonEmpty(strVal(opt("project_remote_hint")), strVal(opt("remote_hint")))
-	var d map[string]any
-	var err error
+	pl := map[string]any{"holder": holder}
+	setNonEmpty(pl, [][2]string{
+		{"project", root},
+		{"session_id", sidIn},
+		{"root_session_id", strVal(opt("root_session_id"))},
+		{"slot_id", slot},
+		{"inline_json", ij},
+		{"config_source", cs},
+		{"project_remote_hint", rh},
+	})
 	if len(dcFiles) > 0 {
-		pl := map[string]any{"holder": holder, "devcontainer_files": dcFiles}
-		setNonEmpty(pl, [][2]string{{"project", root}, {"session_id", sidIn}, {"slot_id", slot}, {"inline_json", ij}, {"config_source", cs}, {"project_remote_hint", rh}})
-		d, err = a.client.IPC("acquire", pl, intVal(opt("cmd_timeout")))
-	} else {
-		args := addFlags([]string{"acquire"}, [][2]string{{"--project", root}, {"--holder", holder}, {"--session", sidIn}, {"--slot", slot}, {"--inline-json", ij}, {"--config-source", cs}, {"--remote-hint", rh}})
-		for _, f := range []string{"ephemeral", "wait", "fresh_db", "refresh"} {
-			if boolVal(opt(f)) {
-				args = append(args, "--"+strings.ReplaceAll(f, "_", "-"))
-			}
-		}
-		d, err = a.client.Op(append(args, "--json"), "", intVal(opt("cmd_timeout")))
+		pl["devcontainer_files"] = dcFiles
 	}
+	for _, f := range []string{"ephemeral", "wait", "fresh_db", "refresh"} {
+		if boolVal(opt(f)) {
+			pl[f] = true
+		}
+	}
+	if t := intVal(opt("timeout_sec")); t > 0 {
+		pl["timeout_sec"] = t
+	}
+	if ah := strSlice(opt("allow_hosts")); len(ah) > 0 {
+		pl["allow_hosts"] = ah
+	}
+	d, err := a.client.IPC("acquire", pl, intVal(opt("cmd_timeout")))
 	if err != nil {
 		return nil, err
 	}
+	delete(d, "lease_token")
 	sid := strings.TrimSpace(firstNonEmpty(strVal(d["slot_id"]), strVal(d["slot"]), strVal(d["id"])))
 	if sid == "" {
-		return nil, sdk.BlockedInfraError("operator acquire returned no slot_id", nil)
+		return nil, sdk.BlockedInfraError("ipc acquire returned no slot_id", nil)
 	}
 	res := adostate.LeaseDict(sid, firstNonEmpty(root, "."), firstNonEmpty(strVal(d["holder"]), holder), adostate.SHA256Hex(sidIn), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), "")
 	res["devcontainer_source"], res["devcontainer_sha256"] = strVal(d["devcontainer_source"]), strVal(d["devcontainer_sha256"])
@@ -139,10 +149,26 @@ func (a *adoApp) resume(p map[string]any) (any, error) {
 		return nil, err
 	}
 	wid, holder, sidIn := strVal(p["workspace_id"]), strVal(p["holder"]), strVal(p["session_id"])
-	d, err := a.client.Op(append(addFlags([]string{"resume", wid}, [][2]string{{"--project", root}, {"--holder", holder}, {"--session", sidIn}}), "--json"), "", 0)
+	pl := map[string]any{}
+	setNonEmpty(pl, [][2]string{
+		{"target", wid},
+		{"slot_id", wid},
+		{"project", root},
+		{"holder", holder},
+		{"session_id", sidIn},
+		{"root_session_id", strVal(p["root_session_id"])},
+	})
+	if boolVal(p["takeover"]) {
+		pl["takeover"] = true
+	}
+	if ah := strSlice(p["allow_hosts"]); len(ah) > 0 {
+		pl["allow_hosts"] = ah
+	}
+	d, err := a.client.IPC("resume", pl, 0)
 	if err != nil {
 		return nil, err
 	}
+	delete(d, "lease_token")
 	return adostate.LeaseDict(firstNonEmpty(strVal(d["slot_id"]), wid), root, firstNonEmpty(strVal(d["holder"]), holder), firstNonEmpty(adostate.SHA256Hex(sidIn), strVal(d["session_sha256"])), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), ""), nil
 }
 
@@ -151,14 +177,14 @@ func (a *adoApp) status(p map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	wid, sidIn := strVal(p["workspace_id"]), strVal(p["session_id"])
-	d, err := a.client.Op(append(addFlags([]string{"status"}, [][2]string{{"--project", root}, {"--slot", wid}, {"--session", sidIn}}), "--json"), "", 0)
+	wid := strVal(p["workspace_id"])
+	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
 	if err != nil {
 		return nil, err
 	}
 	leases := adostate.CollectLeases(d, root, wid)
 	if len(leases) == 0 && wid != "" {
-		if d2, err2 := a.client.Op(append(addFlags([]string{"status"}, [][2]string{{"--session", sidIn}}), "--json"), "", 0); err2 == nil {
+		if d2, err2 := a.client.IPC("status", map[string]any{}, 0); err2 == nil {
 			leases = adostate.CollectLeases(d2, root, wid)
 		}
 	}
@@ -174,15 +200,17 @@ func (a *adoApp) verifySessionLease(p map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := a.client.Op([]string{"status", "--project", root, "--session", sid, "--json"}, "", 0)
+	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
 	if err != nil {
 		return map[string]any{"valid": false}, nil
 	}
-	want, headRef := adostate.SHA256Hex(sid), strVal(p["head_ref"])
+	want, headRef, wid := adostate.SHA256Hex(sid), strVal(p["head_ref"]), strVal(p["workspace_id"])
 	if slots, ok := d["slots"].([]any); ok {
 		for _, item := range slots {
 			s, ok := item.(map[string]any)
-			if ok && strings.ToLower(firstNonEmpty(strVal(s["state"]), "active")) == "active" &&
+			slotID := firstNonEmpty(strVal(s["slot_id"]), strVal(s["slot"]), strVal(s["id"]))
+			if ok && adostate.SlotMatch(slotID, wid) &&
+				strings.ToLower(firstNonEmpty(strVal(s["state"]), "active")) == "active" &&
 				(headRef == "" || adostate.SlotBranch(s) == "" || adostate.SlotBranch(s) == headRef) &&
 				strings.EqualFold(strings.TrimSpace(strVal(s["session_sha256"])), want) {
 				return map[string]any{"valid": true}, nil
@@ -200,28 +228,39 @@ func (a *adoApp) execCmd(p map[string]any) (any, error) {
 	if !ok || len(rawCmd) == 0 {
 		return nil, sdk.InvalidParamsError("command must be a non-empty list", nil)
 	}
-	tStr := ""
-	if t := intVal(p["timeout"]); t > 0 {
-		tStr = strconv.Itoa(t)
-	}
-	args := append(addFlags([]string{"operator", "exec", strVal(p["workspace_id"])}, [][2]string{{"--session", strVal(p["session_id"])}, {"--cwd", strVal(p["cwd"])}, {"--timeout", tStr}}), "--json", "--")
+	cmd := make([]string, 0, len(rawCmd))
 	for _, c := range rawCmd {
-		args = append(args, fmt.Sprint(c))
+		cmd = append(cmd, fmt.Sprint(c))
 	}
-	rc, out, errOut, err := a.client.Exec(args, "", intVal(p["timeout"]))
-	if err != nil {
-		return nil, sdk.BlockedInfraError(adostate.Redact(err.Error()), nil)
+	pl := map[string]any{
+		"slot_id": strVal(p["workspace_id"]),
+		"command": cmd,
 	}
-	if raw := strings.TrimSpace(out); strings.HasPrefix(raw, "{") {
-		var d map[string]any
-		if json.Unmarshal([]byte(raw), &d) == nil && d["exit_code"] != nil {
-			return map[string]any{"exit_code": intVal(d["exit_code"]), "stdout": adostate.Redact(strVal(d["stdout"])), "stderr": adostate.Redact(strVal(d["stderr"]))}, nil
+	setNonEmpty(pl, [][2]string{
+		{"session_id", strVal(p["session_id"])},
+		{"root_session_id", strVal(p["root_session_id"])},
+		{"holder", strVal(p["holder"])},
+		{"cwd", strVal(p["cwd"])},
+	})
+	if t := intVal(p["timeout"]); t > 0 {
+		pl["timeout_sec"] = t
+	}
+	if envMap, ok := p["env"].(map[string]any); ok && len(envMap) > 0 {
+		envStr := make(map[string]string, len(envMap))
+		for k, v := range envMap {
+			envStr[k] = fmt.Sprint(v)
 		}
+		pl["env"] = envStr
 	}
-	if rc != 0 {
-		return nil, sdk.BlockedInfraError(adostate.Redact(firstNonEmpty(strings.TrimSpace(errOut), strings.TrimSpace(out), "exec failed")), nil)
+	d, err := a.client.IPC("exec", pl, intVal(p["timeout"]))
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"exit_code": 0, "stdout": adostate.Redact(out), "stderr": adostate.Redact(errOut)}, nil
+	return map[string]any{
+		"exit_code": intVal(d["exit_code"]),
+		"stdout":    adostate.Redact(strVal(d["stdout"])),
+		"stderr":    adostate.Redact(strVal(d["stderr"])),
+	}, nil
 }
 
 func (a *adoApp) fs(p map[string]any, opName string, payload map[string]any, mut bool) (map[string]any, error) {
@@ -236,15 +275,17 @@ func (a *adoApp) fs(p map[string]any, opName string, payload map[string]any, mut
 		}
 		sl = "@main"
 	}
-	body := map[string]any{"op": opName, "target": sl, "slot_id": sl, "project": root}
-	setNonEmpty(body, [][2]string{{"session_id", sidIn}})
+	body := map[string]any{"op": opName, "slot_id": sl, "project": root}
+	setNonEmpty(body, [][2]string{
+		{"session_id", sidIn},
+		{"root_session_id", strVal(p["root_session_id"])},
+	})
 	for k, v := range payload {
 		if k != "lease_token" {
 			body[k] = v
 		}
 	}
-	raw, _ := json.Marshal(body)
-	d, err := a.client.Op(append(addFlags([]string{"fs", opName, sl}, [][2]string{{"--project", root}, {"--session", sidIn}}), "--stdin-json"), string(raw), 0)
+	d, err := a.client.IPC("fs", body, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +315,7 @@ func (a *adoApp) fsRead(p map[string]any) (any, error) {
 
 func (a *adoApp) fsGrep(p map[string]any) (any, error) {
 	pl := map[string]any{"pattern": strVal(p["pattern"])}
-	setNonEmpty(pl, [][2]string{{"path", strVal(p["path"])}})
+	setNonEmpty(pl, [][2]string{{"path", strVal(p["path"])}, {"subdir", strVal(p["subdir"])}})
 	d, err := a.fs(p, "grep", pl, false)
 	if err != nil {
 		return nil, err
@@ -283,7 +324,9 @@ func (a *adoApp) fsGrep(p map[string]any) (any, error) {
 }
 
 func (a *adoApp) fsGlob(p map[string]any) (any, error) {
-	d, err := a.fs(p, "glob", map[string]any{"pattern": strVal(p["pattern"])}, false)
+	pl := map[string]any{"pattern": strVal(p["pattern"])}
+	setNonEmpty(pl, [][2]string{{"subdir", strVal(p["subdir"])}})
+	d, err := a.fs(p, "glob", pl, false)
 	if err != nil {
 		return nil, err
 	}
@@ -326,18 +369,26 @@ func (a *adoApp) fsEdit(p map[string]any) (any, error) {
 	if !ok || len(edits) == 0 {
 		return nil, sdk.InvalidParamsError("empty edits", nil)
 	}
-	rel, sha, total := strVal(p["path"]), strVal(p["expected_sha256"]), 0
+	rel, sha := strVal(p["path"]), strVal(p["expected_sha256"])
+	slotEdits := make([]map[string]any, 0, len(edits))
 	for _, item := range edits {
 		em, _ := item.(map[string]any)
-		pl := map[string]any{"path": rel, "old_text": firstKey(em, "old_string", "old", "target"), "new_text": firstKey(em, "new_string", "new", "replacement"), "replace_all": boolVal(em["replace_all"])}
-		setNonEmpty(pl, [][2]string{{"expected_sha256", sha}})
-		d, err := a.fs(p, "edit", pl, true)
-		if err != nil {
-			return nil, err
-		}
-		total, sha = total+max(1, intVal(d["replacements"])), strVal(d["sha256"])
+		slotEdits = append(slotEdits, map[string]any{
+			"target":      firstKey(em, "old_string", "old", "target"),
+			"replacement": firstKey(em, "new_string", "new", "replacement"),
+		})
 	}
-	return map[string]any{"ok": true, "path": rel, "sha256": sha, "replacements": total}, nil
+	pl := map[string]any{"path": rel, "edits": slotEdits}
+	setNonEmpty(pl, [][2]string{{"expected_sha256", sha}})
+	d, err := a.fs(p, "edit", pl, true)
+	if err != nil {
+		return nil, err
+	}
+	total := intVal(d["replacements"])
+	if total <= 0 {
+		total = len(slotEdits)
+	}
+	return map[string]any{"ok": true, "path": rel, "sha256": strVal(d["sha256"]), "replacements": total}, nil
 }
 
 func (a *adoApp) commitLog(p map[string]any) (any, error) {
@@ -466,7 +517,17 @@ func (a *adoApp) park(p map[string]any) (any, error) {
 		return nil, err
 	}
 	wid, holder := strVal(p["workspace_id"]), strVal(p["holder"])
-	d, err := a.client.Op(append(addFlags([]string{"park", wid}, [][2]string{{"--holder", holder}, {"--session", strVal(p["session_id"])}, {"--reason", strVal(p["reason"])}}), "--json"), "", 0)
+	pl := map[string]any{"slot_id": wid}
+	setNonEmpty(pl, [][2]string{
+		{"holder", holder},
+		{"session_id", strVal(p["session_id"])},
+		{"root_session_id", strVal(p["root_session_id"])},
+		{"reason", strVal(p["reason"])},
+	})
+	if boolVal(p["takeover"]) {
+		pl["takeover"] = true
+	}
+	d, err := a.client.IPC("park", pl, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -496,8 +557,14 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 			}
 			headSHA, holderSHA := strings.TrimSpace(strVal(p["head_sha"])), adostate.SHA256Hex(sidIn)
 			if !adostate.SHA40Re.MatchString(headSHA) || branch == "" {
-				if st, stErr := a.client.Op(append(addFlags([]string{"status"}, [][2]string{{"--project", root}, {"--slot", wid}, {"--session", sidIn}}), "--json"), "", 0); stErr == nil {
-					if slot := adostate.FindSlot(st, wid); slot != nil {
+				if st, stErr := a.client.IPC("status", map[string]any{"project": root}, 0); stErr == nil {
+					slot := adostate.FindSlot(st, wid)
+					if slot == nil && wid != "" {
+						if st2, stErr2 := a.client.IPC("status", map[string]any{}, 0); stErr2 == nil {
+							slot = adostate.FindSlot(st2, wid)
+						}
+					}
+					if slot != nil {
 						branch, holderSHA = firstNonEmpty(branch, adostate.SlotBranch(slot)), firstNonEmpty(strVal(slot["session_sha256"]), holderSHA)
 						if !adostate.SHA40Re.MatchString(headSHA) {
 							headSHA = firstNonEmpty(strVal(slot["head_sha"]), adostate.SlotRepoHead(slot))
@@ -510,23 +577,22 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 			}
 		}
 	}
-	args := addFlags([]string{"release", wid}, [][2]string{{"--holder", holder}, {"--session", sidIn}})
+	pl := map[string]any{"slot_id": wid}
+	setNonEmpty(pl, [][2]string{
+		{"holder", holder},
+		{"session_id", sidIn},
+		{"root_session_id", strVal(p["root_session_id"])},
+	})
 	if discard {
-		args = append(args, "--discard")
+		pl["discard"] = true
 	}
-	if _, err := a.client.Op(append(args, "--json"), "", 0); err != nil {
+	if boolVal(p["takeover"]) {
+		pl["takeover"] = true
+	}
+	if _, err := a.client.IPC("release", pl, 0); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true, "workspace_id": wid, "released": true}, nil
-}
-
-func addFlags(args []string, kvs [][2]string) []string {
-	for _, kv := range kvs {
-		if kv[1] != "" {
-			args = append(args, kv[0], kv[1])
-		}
-	}
-	return args
 }
 
 func setNonEmpty(m map[string]any, kvs [][2]string) {
@@ -545,6 +611,19 @@ func firstErr(a, b error) error {
 }
 func strVal(v any) string { s, _ := v.(string); return s }
 func boolVal(v any) bool  { b, _ := v.(bool); return b }
+func strSlice(v any) []string {
+	raw, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, it := range raw {
+		if s := strings.TrimSpace(strVal(it)); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
 func firstKey(m map[string]any, keys ...string) string {
 	for _, k := range keys {
 		if v, ok := m[k]; ok && v != nil {
