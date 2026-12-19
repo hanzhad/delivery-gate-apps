@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "pr-policy",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -49,18 +49,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.0/pr-policy-0.6.0-windows-amd64.zip",
-      "sha256": "8c917790e2a99394ce2f998b2b0a6a5747bc422557876b11f01358fbd300feed",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/pr-policy-0.6.1-windows-amd64.zip",
+      "sha256": "3408f5d6105fe2e46adb949bfd233495cba87171fe5e2b8817211599890fb4ca",
       "entrypoint": "pr-policy.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.0/pr-policy-0.6.0-linux-amd64.tar.gz",
-      "sha256": "f0a7b94992935af8f2f52a835a90642874f198b1527c8c243a8ccf829e14d7b4",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/pr-policy-0.6.1-linux-amd64.tar.gz",
+      "sha256": "08ea7a0b32f327eb53451c2c95e8d4ea43d7ef8351deba8a52be6fe7355ed35e",
       "entrypoint": "pr-policy"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.0/pr-policy-0.6.0-darwin-arm64.tar.gz",
-      "sha256": "a5fda247ed8cae567e530d453b87e29218ea3250332dd522295449f7f6486898",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.6.1/pr-policy-0.6.1-darwin-arm64.tar.gz",
+      "sha256": "477b91ba15fa8ee3200be00ca0a94f5f4dda29447e437fbb9cd8fd71afbdf301",
       "entrypoint": "pr-policy"
     }
   },
