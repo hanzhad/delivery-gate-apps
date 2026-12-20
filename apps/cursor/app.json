@@ -7,6 +7,9 @@
   "provides": [
     "harness"
   ],
+  "capabilities": [
+    "global_rules_sync"
+  ],
   "summary": "Install Cursor hooks, MCP server definitions, and per-project .mdc rule projections for delivery-gate.",
   "tags": [
     "cursor",
@@ -21,7 +24,9 @@
   "guard": {
     "protected_paths": [
       ".cursor/rules/dg-*.mdc",
-      ".cursor/skills/dg-*/**"
+      ".cursor/skills/dg-*/**",
+      "**/.cursor/rules/dg-*.mdc",
+      "**/.cursor/skills/dg-*/**"
     ],
     "mutating_tools": [
       "Shell",

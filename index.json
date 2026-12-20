@@ -79,7 +79,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "d657755d40bc0f7061058bb06f90555c73e43b14aeb39b35d0e5a81f139d4848",
+      "manifest_sha256": "43f47e34bec6203c06d7195d928a7cb5b6371cd4ece408139d83f56c2235011d",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -97,7 +97,10 @@
           "sha256": "461eec949103c7d668052943f8af5cc60cb1d1f0d52b6354c7147979b6b69cd3",
           "entrypoint": "antigravity"
         }
-      }
+      },
+      "capabilities": [
+        "global_rules_sync"
+      ]
     },
     "auto-review": {
       "version": "0.7.0",
@@ -217,7 +220,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/claude-code/app.json",
-      "manifest_sha256": "35458038dbe950bc3be5329e13445c15f227705165ce7f794c3c067a4d216bab",
+      "manifest_sha256": "8ab84580b4fe4151a9e63ff3512db32234bbf98da6598c73d8918472646f53fc",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -235,7 +238,10 @@
           "sha256": "afffe4f345bf74968f5758969e49e2473f326ce952d3a47937759841cdbd5c8d",
           "entrypoint": "claude-code"
         }
-      }
+      },
+      "capabilities": [
+        "global_rules_sync"
+      ]
     },
     "cursor": {
       "version": "0.7.0",
@@ -258,7 +264,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/cursor/app.json",
-      "manifest_sha256": "d448a874aa837514821a843b4eefdd8c37ea6d45b6d8d9dc5c23f7004ffc3da4",
+      "manifest_sha256": "fcfcf3d5ecc05d9638c361e005c081ee4d58487262707980747bc0fabe8554b9",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -276,7 +282,10 @@
           "sha256": "4b710499d60d356857cfa55d040eb107d87062b9924b1d7d2d703441d2f44e3e",
           "entrypoint": "cursor"
         }
-      }
+      },
+      "capabilities": [
+        "global_rules_sync"
+      ]
     },
     "diff-budget": {
       "version": "0.7.0",
