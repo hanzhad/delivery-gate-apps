@@ -153,3 +153,150 @@ func TestValidateDCFilesErrorsAndLeases(t *testing.T) {
 		t.Fatalf("unexpected leases: %#v", leases)
 	}
 }
+
+func TestSlotRepoAndCollectLeasesRealPayloads(t *testing.T) {
+	cases := []struct {
+		name string
+		slot map[string]any
+		want string
+	}{
+		{name: "nil slot", slot: nil, want: ""},
+		{name: "empty slot", slot: map[string]any{}, want: ""},
+		{
+			name: "top-level repo wins",
+			slot: map[string]any{
+				"repo":      "acme/top",
+				"repo_root": "/projects/acme/root",
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/acme/remote.git"},
+				},
+			},
+			want: "acme/top",
+		},
+		{
+			name: "https remote_url normalized",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git"},
+				},
+			},
+			want: "hanzhad/delivery-gate-apps",
+		},
+		{
+			name: "https remote_url trailing slash without .git",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/handbook/"},
+				},
+			},
+			want: "hanzhad/handbook",
+		},
+		{
+			name: "ssh scheme remote_url normalized",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "ssh://git@github.com/acme/ssh-repo.git"},
+				},
+			},
+			want: "acme/ssh-repo",
+		},
+		{
+			name: "scp-style git remote_url normalized",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "git@github.com:acme/scp-repo.git"},
+				},
+			},
+			want: "acme/scp-repo",
+		},
+		{
+			name: "rw preferred over preceding ro",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/acme/readonly.git"},
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/acme/writable.git"},
+				},
+			},
+			want: "acme/writable",
+		},
+		{
+			name: "rw with empty remote falls back to ro remote",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "   "},
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/acme/fallback-ro.git"},
+				},
+			},
+			want: "acme/fallback-ro",
+		},
+		{
+			name: "unnormalizable remote returns raw url",
+			slot: map[string]any{
+				"repos": []any{
+					map[string]any{"mode": "rw", "remote_url": "https://gitlab.example.com/group/sub/repo.git"},
+				},
+			},
+			want: "https://gitlab.example.com/group/sub/repo.git",
+		},
+		{
+			name: "repo_root fallback matches projects owner repo",
+			slot: map[string]any{
+				"repo_root": "/projects/hanzhad/delivery-gate-apps",
+				"repos":     []any{map[string]any{"mode": "rw"}},
+			},
+			want: "hanzhad/delivery-gate-apps",
+		},
+		{
+			name: "repo_root single segment does not match owner repo",
+			slot: map[string]any{
+				"repo_root": "/projects/pin-vault",
+			},
+			want: "",
+		},
+		{
+			name: "repo_root traversal segment ignored",
+			slot: map[string]any{
+				"repo_root": "/projects/../secret",
+			},
+			want: "",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SlotRepo(tc.slot); got != tc.want {
+				t.Fatalf("SlotRepo() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	leases := CollectLeases(map[string]any{
+		"slots": []any{
+			map[string]any{
+				"slot_id":   "slot-real-1",
+				"holder":    "worker-1",
+				"state":     "active",
+				"repo_root": "/projects/hanzhad/delivery-gate-apps",
+				"repos": []any{
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/hanzhad/handbook.git", "branch": "main"},
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git", "branch": "fix/ado"},
+				},
+			},
+			map[string]any{
+				"slot_id":   "slot-real-2",
+				"holder":    "worker-2",
+				"state":     "parked",
+				"repo_root": "/projects/hanzhad/handbook/",
+			},
+		},
+	}, "/projects/fallback", "")
+	if len(leases) != 2 {
+		t.Fatalf("expected 2 leases, got %#v", leases)
+	}
+	if leases[0]["repo"] != "hanzhad/delivery-gate-apps" {
+		t.Fatalf("expected rw repo normalized in lease[0], got %#v", leases[0])
+	}
+	if leases[1]["repo"] != "hanzhad/handbook" {
+		t.Fatalf("expected repo_root fallback in lease[1], got %#v", leases[1])
+	}
+}
