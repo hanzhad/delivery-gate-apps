@@ -706,3 +706,109 @@ func TestLayerAGlobalGuardFailClosedDirtyWorld(t *testing.T) {
 	})
 }
 
+func TestTargetRootExternalExplicitPathReturnsEmpty(t *testing.T) {
+	gatedRepo := makeRepoWithConfig(t, `{"version": 3}`)
+	externalFile := filepath.Join(t.TempDir(), "brain", "plan.md")
+
+	if got := targetRoot(map[string]any{"Path": externalFile}, gatedRepo); got != "" {
+		t.Fatalf("targetRoot(Path=%q, cwd=%q) = %q, want empty string", externalFile, gatedRepo, got)
+	}
+	if got := targetRoot(map[string]any{"TargetFile": externalFile}, gatedRepo); got != "" {
+		t.Fatalf("targetRoot(TargetFile=%q, cwd=%q) = %q, want empty string", externalFile, gatedRepo, got)
+	}
+	if got := targetRoot(map[string]any{"Path": "src/app.go"}, gatedRepo); got != gatedRepo {
+		t.Fatalf("targetRoot(relative Path, cwd=%q) = %q, want %q", gatedRepo, got, gatedRepo)
+	}
+	inRepoFile := filepath.Join(gatedRepo, "src", "app.go")
+	if got := targetRoot(map[string]any{"Path": inRepoFile}, gatedRepo); got != gatedRepo {
+		t.Fatalf("targetRoot(in-repo Path=%q, cwd=%q) = %q, want %q", inRepoFile, gatedRepo, got, gatedRepo)
+	}
+	if got := targetRoot(map[string]any{"CommandLine": "git status"}, gatedRepo); got != gatedRepo {
+		t.Fatalf("targetRoot(no explicit paths, cwd=%q) = %q, want %q", gatedRepo, got, gatedRepo)
+	}
+}
+
+func TestHandlePreToolExternalExplicitPathSkipsLayerBAndPreservesInRepoDelegation(t *testing.T) {
+	gatedRepo := makeRepoWithConfig(t, `{"version": 3}`)
+	externalFile := filepath.Join(t.TempDir(), "brain", "plan.md")
+	inRepoFile := filepath.Join(gatedRepo, "src", "app.go")
+
+	cases := []struct {
+		name            string
+		toolName        string
+		toolArgs        map[string]any
+		wantCalls       int
+		wantProjectRoot string
+	}{
+		{
+			name:      "external write_file allows without invoking Layer B",
+			toolName:  "write_file",
+			toolArgs:  map[string]any{"Path": externalFile},
+			wantCalls: 0,
+		},
+		{
+			name:            "relative write_file inside gated repo invokes Layer B with repo project_root",
+			toolName:        "write_file",
+			toolArgs:        map[string]any{"Path": "src/app.go"},
+			wantCalls:       1,
+			wantProjectRoot: gatedRepo,
+		},
+		{
+			name:            "absolute write_file inside gated repo invokes Layer B with repo project_root",
+			toolName:        "write_file",
+			toolArgs:        map[string]any{"Path": inRepoFile},
+			wantCalls:       1,
+			wantProjectRoot: gatedRepo,
+		},
+		{
+			name:            "run_command without explicit paths falls back to cwd repo and invokes Layer B",
+			toolName:        "run_command",
+			toolArgs:        map[string]any{"CommandLine": "git status"},
+			wantCalls:       1,
+			wantProjectRoot: gatedRepo,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			homeDir := filepath.Join(t.TempDir(), "dg-home")
+			if err := os.MkdirAll(homeDir, 0o755); err != nil {
+				t.Fatalf("mkdir homeDir: %v", err)
+			}
+			t.Setenv("DELIVERY_GATE_HOME", homeDir)
+			t.Setenv("PR_GATE_STATE_DIR", filepath.Join(homeDir, "state"))
+
+			calls := 0
+			var captured map[string]any
+			runner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
+				calls++
+				captured = payload
+				if subcmd != "check" {
+					t.Fatalf("unexpected subcmd %q, want check", subcmd)
+				}
+				return map[string]any{"decision": "allow"}, nil
+			}
+
+			res := evaluateHook(map[string]any{
+				"conversationId": "s-ext-path",
+				"cwd":            gatedRepo,
+				"toolCall": map[string]any{
+					"name": tc.toolName,
+					"args": tc.toolArgs,
+				},
+			}, runner, "/fake/delivery-gate")
+
+			if res["decision"] != "allow" {
+				t.Fatalf("decision = %#v, want allow (res=%#v)", res["decision"], res)
+			}
+			if calls != tc.wantCalls {
+				t.Fatalf("Layer B calls = %d, want %d (captured=%#v)", calls, tc.wantCalls, captured)
+			}
+			if tc.wantCalls > 0 && captured["project_root"] != tc.wantProjectRoot {
+				t.Fatalf("Layer B project_root = %#v, want %q", captured["project_root"], tc.wantProjectRoot)
+			}
+		})
+	}
+}
+
+
