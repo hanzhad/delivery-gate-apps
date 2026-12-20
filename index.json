@@ -79,7 +79,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "a921780dc48e090b5c699dc55b326d94e4da166a4d78fb8e9abd3c9b03c617c5",
+      "manifest_sha256": "d657755d40bc0f7061058bb06f90555c73e43b14aeb39b35d0e5a81f139d4848",
       "files": {},
       "artifacts": {
         "windows-amd64": {

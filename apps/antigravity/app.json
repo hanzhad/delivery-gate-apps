@@ -37,6 +37,9 @@
       "notebook_edit"
     ],
     "coordinator_blocked_tools": [],
+    "exec_tools": [
+      "run_command"
+    ],
     "payload_mapping": {
       "session_id_keys": [
         "session_id",

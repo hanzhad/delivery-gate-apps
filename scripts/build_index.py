@@ -26,9 +26,20 @@ DOC_FILES = ("AGENTS.md", "SKILL.md")
 FORBIDDEN_APP_INHERITANCE_KEYS = ("extends", "dependencies", "requires_apps")
 LEGACY_V2_PRESET_KEYS = frozenset({"workspace", "forge", "trackers", "gates", "hooks"})
 ALLOWED_V3_PRESET_KEYS = frozenset(
-    {"version", "tags", "presets", "pr_gate_required", "roles", "apps", "path_rules"}
+    {
+        "version",
+        "tags",
+        "presets",
+        "pr_gate_required",
+        "roles",
+        "apps",
+        "path_rules",
+        "replaces_guidance",
+        "suppress_guidance",
+    }
 )
 TAG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+IDENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 def _sha256(path: Path) -> str:
@@ -36,15 +47,35 @@ def _sha256(path: Path) -> str:
 
 
 def _validate_doc_file(path: Path) -> str:
-    """Validate an optional app doc file (AGENTS.md / SKILL.md) and return its sha256."""
+    """Validate an optional app or preset doc file (AGENTS.md / SKILL.md) and return its sha256."""
     if path.is_symlink():
         raise ValueError(f"Symlink is forbidden for {path}")
+    if not path.is_file():
+        raise ValueError(f"Doc path is not a regular file: {path}")
     raw = path.read_bytes()
     if b"\r\n" in raw:
         raise ValueError(f"CRLF line endings are forbidden in {path}")
     if not raw.decode("utf-8").strip():
-        raise ValueError(f"Empty app doc file: {path}")
+        raise ValueError(f"Empty doc file: {path}")
     return hashlib.sha256(raw).hexdigest()
+
+
+def _validate_preset_guidance(preset_data: Mapping[str, Any], source: Path) -> None:
+    """Validate optional replaces_guidance and suppress_guidance fields in a v3 preset."""
+    if "replaces_guidance" in preset_data and not isinstance(preset_data["replaces_guidance"], bool):
+        raise ValueError(f"Invalid replaces_guidance in {source}: must be boolean")
+    if "suppress_guidance" not in preset_data:
+        return
+    raw_suppress = preset_data["suppress_guidance"]
+    if not isinstance(raw_suppress, list):
+        raise ValueError(f"Invalid suppress_guidance in {source}: must be a list")
+    for ref in raw_suppress:
+        if not isinstance(ref, str) or ref.count("/") != 1:
+            raise ValueError(f"Invalid suppress_guidance ref {ref!r} in {source}")
+        provider, name = ref.split("/", 1)
+        for seg in (provider, name):
+            if not seg or seg in (".", "..") or not IDENT_RE.match(seg):
+                raise ValueError(f"Invalid suppress_guidance ref {ref!r} in {source}")
 
 
 def _validate_manifest_files(app_dir: Path, manifest: Mapping[str, Any], source: Path) -> dict[str, str]:
@@ -371,13 +402,14 @@ def compile_index(
                 raise ValueError(
                     f"Unsupported keys in v3 preset {preset_json_path}: {', '.join(unknown_keys)}"
                 )
+            _validate_preset_guidance(preset_data, preset_json_path)
         raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
 
     presets_by_name = {name: item[2] for name, item in raw_presets.items()}
     presets: dict[str, Any] = {}
     for preset_name, (preset_json_path, readme_path, preset_data) in raw_presets.items():
         tags = _validate_tags(preset_data.get("tags"), preset_json_path)
-        presets[preset_name] = {
+        preset_entry: dict[str, Any] = {
             "version": preset_data["version"],
             "summary": extract_readme_summary(readme_path),
             "tags": tags,
@@ -392,6 +424,13 @@ def compile_index(
             "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
             "sha256": _sha256(preset_json_path),
         }
+        agents_md_path = preset_json_path.parent / "AGENTS.md"
+        if agents_md_path.exists() or agents_md_path.is_symlink():
+            preset_entry["agents_md_url"] = (
+                f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/AGENTS.md"
+            )
+            preset_entry["agents_md_sha256"] = _validate_doc_file(agents_md_path)
+        presets[preset_name] = preset_entry
 
     missing_defaults = [name for name in default_presets if name not in presets]
     if missing_defaults:
