@@ -328,7 +328,7 @@ func targetRoot(args map[string]any, cwd string) string {
 				return r
 			}
 		}
-		return walkRepoRoot(cwd)
+		return ""
 	}
 	var toks []string
 	for _, k := range []string{"argv", "command", "cmd"} {
