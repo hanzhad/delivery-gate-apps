@@ -361,6 +361,67 @@ func hasDGCfg(rt string) bool {
 	return anyLink(dg, cfg) || err == nil
 }
 
+func hasGlobalGuardConfig(homeDir string) (bool, error) {
+	if homeDir == "" {
+		return false, nil
+	}
+	hInfo, err := os.Lstat(homeDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect home dir: %w", err)
+	}
+	if hInfo.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("symlinked DELIVERY_GATE_HOME")
+	}
+	if !hInfo.IsDir() {
+		return false, fmt.Errorf("DELIVERY_GATE_HOME is not a directory")
+	}
+	cfgPath := filepath.Join(homeDir, "config.json")
+	cInfo, err := os.Lstat(cfgPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, fmt.Errorf("inspect global config: %w", err)
+	}
+	if cInfo.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("symlinked global config.json")
+	}
+	if cInfo.IsDir() || !cInfo.Mode().IsRegular() {
+		return false, fmt.Errorf("global config.json is not a regular file")
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return false, fmt.Errorf("read global config: %w", err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil || raw == nil {
+		return false, fmt.Errorf("invalid global config JSON")
+	}
+	hasActive := false
+	if v, exists := raw["apps"]; exists && v != nil {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return false, fmt.Errorf("invalid global config apps type")
+		}
+		if len(m) > 0 {
+			hasActive = true
+		}
+	}
+	if v, exists := raw["presets"]; exists && v != nil {
+		arr, ok := v.([]any)
+		if !ok {
+			return false, fmt.Errorf("invalid global config presets type")
+		}
+		if len(arr) > 0 {
+			hasActive = true
+		}
+	}
+	return hasActive, nil
+}
+
 func isPRGateRequired(rt string) bool {
 	if !hasDGCfg(rt) {
 		return false
@@ -522,8 +583,17 @@ func handlePreTool(payload map[string]any, runner guardRunner, dgBin string) map
 	}
 
 	decA := evalLayerA(ts, ea, cwd, homeDir, stateDir, hasCfg)
-	if decA["decision"] == "deny" || !hasCfg {
+	if decA["decision"] == "deny" {
 		return decA
+	}
+	if !hasCfg {
+		hasGlobal, globalErr := hasGlobalGuardConfig(homeDir)
+		if globalErr != nil {
+			return denyRes(fmt.Sprintf("guard failed closed: invalid global config: %v", globalErr))
+		}
+		if !hasGlobal {
+			return decA
+		}
 	}
 	failPre := func(msg string) map[string]any {
 		if !roTools[ts] {
@@ -537,8 +607,12 @@ func handlePreTool(payload map[string]any, runner guardRunner, dgBin string) map
 	if dgBin == "" {
 		return failPre("BLOCKED_INFRA: delivery-gate binary missing for Layer B")
 	}
+	layerRoot := rt
+	if !hasCfg {
+		layerRoot = ""
+	}
 	layerB := cloneMap(payload)
-	layerB["session_id"], layerB["root_session_id"], layerB["is_coordinator"], layerB["project_root"], layerB["home_dir"], layerB["state_dir"] = sid, rootSID, isCoord, rt, homeDir, stateDir
+	layerB["session_id"], layerB["root_session_id"], layerB["is_coordinator"], layerB["project_root"], layerB["home_dir"], layerB["state_dir"] = sid, rootSID, isCoord, layerRoot, homeDir, stateDir
 	decB, err := runner(dgBin, "check", layerB)
 	if err != nil {
 		return failPre(fmt.Sprintf("Layer B guard error: %v", err))
