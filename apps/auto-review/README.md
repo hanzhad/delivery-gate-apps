@@ -1,6 +1,6 @@
 # auto-review
 
-`auto-review` implements `ReviewerPort` by checking `auto-review list|status --json` and pull request review markers.
+`auto-review` implements `ReviewerPort` by evaluating pull request review and comment markers (`<!-- auto-review: {...} -->` and legacy markers).
 
 ## Provides
 
@@ -8,8 +8,8 @@
 
 ## Prerequisites
 
-- `auto-review` installed locally, inside WSL, or on a reachable SSH host.
-- Python 3.10+ (when running from source) or the standalone binary.
+- An automated review bot or workflow that posts `<!-- auto-review: {...} -->` markers on pull requests.
+- Go 1.24+ (when running from source) or the standalone binary.
 
 ## Options
 
@@ -17,8 +17,8 @@
 | :--- | :--- | :--- | :--- |
 | `trusted_logins` | `string[]` | non-PR-author bots | Author logins trusted to post review markers. |
 | `allow_skipped_low_risk` | `boolean` | `false` | Treat `skipped_low_risk` verdicts as `CLEAN` instead of `NEEDS_OWNER`. |
-| `harness` | `string` | active harness | Specific harness entry checked for `fault` state. |
-| `ssh_target` | `string` | auto | Host (`local`, `wsl`, or SSH target) running `auto-review`. |
+
+Legacy CLI options such as `ssh_target` and `harness` are accepted and ignored for backward compatibility.
 
 ## Configuration Example
 
@@ -38,7 +38,7 @@
 1. Start the stdio loop from the repository root.
 
 ```sh
-python3 apps/auto-review/auto_review.py --stdio
+go run ./apps/auto-review --stdio
 ```
 
 2. Send `initialize`, `reviewer.*`, and `shutdown` NDJSON frames on `stdin`.
