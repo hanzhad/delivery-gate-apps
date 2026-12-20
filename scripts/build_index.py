@@ -23,6 +23,48 @@ DEFAULT_APPS = ("github", "check-run", "pr-policy")
 DEFAULT_HARNESS = "antigravity"
 MAX_PRESET_DEPTH = 3
 DOC_FILES = ("AGENTS.md", "SKILL.md")
+VALID_SCOPES = frozenset({"global", "project"})
+SKILL_TOP_FILES = frozenset({"app.json", "README.md", "SKILL.md", "AGENTS.md"})
+SKILL_STATIC_DIRS = frozenset({"references", "templates", "assets"})
+FORBIDDEN_SKILL_EXTENSIONS = frozenset(
+    {
+        ".sh",
+        ".bash",
+        ".zsh",
+        ".ps1",
+        ".bat",
+        ".cmd",
+        ".exe",
+        ".dll",
+        ".so",
+        ".dylib",
+        ".py",
+        ".pyc",
+        ".js",
+        ".mjs",
+        ".cjs",
+        ".ts",
+        ".rb",
+        ".pl",
+        ".php",
+        ".go",
+        ".rs",
+        ".wasm",
+        ".bin",
+    }
+)
+FORBIDDEN_MAGIC_PREFIXES = (
+    b"#!",
+    b"\x7fELF",
+    b"MZ",
+    b"\xfe\xed\xfa\xce",
+    b"\xfe\xed\xfa\xcf",
+    b"\xcf\xfa\xed\xfe",
+    b"\xca\xfe\xba\xbe",
+)
+MAX_AGENTS_MD_BYTES = 24 * 1024
+MAX_SKILL_STATIC_FILE_BYTES = 512 * 1024
+MAX_SKILL_STATIC_TOTAL_BYTES = 2 * 1024 * 1024
 FORBIDDEN_APP_INHERITANCE_KEYS = ("extends", "dependencies", "requires_apps")
 LEGACY_V2_PRESET_KEYS = frozenset({"workspace", "forge", "trackers", "gates", "hooks"})
 ALLOWED_V3_PRESET_KEYS = frozenset(
@@ -122,6 +164,131 @@ def _validate_tags(raw_tags: Any, source: Path) -> list[str]:
             raise ValueError(f"Duplicate tag {tag!r} in {source}")
         tags.append(tag)
     return tags
+
+
+def _validate_scopes(manifest: Mapping[str, Any], source: Path) -> list[str] | None:
+    """Validate optional app scopes and return them when present."""
+    if "scopes" not in manifest:
+        return None
+    raw_scopes = manifest["scopes"]
+    if not isinstance(raw_scopes, list) or not raw_scopes:
+        raise ValueError(f"Invalid scopes in {source}: must be a non-empty list")
+    scopes: list[str] = []
+    for scope in raw_scopes:
+        if not isinstance(scope, str) or scope not in VALID_SCOPES:
+            raise ValueError(f"Invalid scope {scope!r} in {source}")
+        if scope in scopes:
+            raise ValueError(f"Duplicate scope {scope!r} in {source}")
+        scopes.append(scope)
+    return scopes
+
+
+def _is_pure_skill(manifest: Mapping[str, Any]) -> bool:
+    """Return True when the manifest declares a pure skill app."""
+    kind = manifest.get("kind")
+    provides = manifest.get("provides")
+    return kind == "skill" or (isinstance(provides, list) and provides == ["skill"])
+
+
+def _validate_pure_skill_manifest(manifest: Mapping[str, Any], source: Path) -> None:
+    """Enforce zero-code manifest rules for pure skill apps."""
+    if manifest.get("kind") != "skill" or manifest.get("provides") != ["skill"]:
+        raise ValueError(f"Pure skill app cannot combine executable roles in {source}")
+    for key in ("command", "default_hooks", "mcp_tools", "guard"):
+        if key in manifest:
+            raise ValueError(f"Forbidden key {key!r} in pure skill manifest {source}")
+    if "entrypoint" in manifest and manifest["entrypoint"] not in (None, ""):
+        raise ValueError(f"Forbidden non-empty entrypoint in pure skill manifest {source}")
+    if "artifacts" in manifest:
+        raw_art = manifest["artifacts"]
+        if not isinstance(raw_art, Mapping) or len(raw_art) > 0:
+            raise ValueError(f"Forbidden non-empty artifacts in pure skill manifest {source}")
+    for key in ("env_allowlist", "env_prefixes"):
+        if key in manifest:
+            raw_env = manifest[key]
+            if not isinstance(raw_env, list) or len(raw_env) > 0:
+                raise ValueError(f"Forbidden non-empty {key!r} in pure skill manifest {source}")
+
+
+def _validate_and_hash_skill_tree(app_dir: Path, source: Path) -> dict[str, str]:
+    """Validate zero-code file rules for a pure skill directory and hash all skill files."""
+    files: dict[str, str] = {}
+    has_doc = False
+
+    def _check_regular_file(path: Path) -> bytes:
+        if path.is_symlink():
+            raise ValueError(f"Symlink is forbidden in pure skill app: {path}")
+        if not path.is_file():
+            raise ValueError(f"Non-regular file is forbidden in pure skill app: {path}")
+        if path.stat().st_mode & 0o111:
+            raise ValueError(f"Executable permission bit is forbidden in pure skill app: {path}")
+        if path.suffix.lower() in FORBIDDEN_SKILL_EXTENSIONS:
+            raise ValueError(f"Forbidden file extension {path.suffix!r} in pure skill app: {path}")
+        raw = path.read_bytes()
+        if any(raw.startswith(magic) for magic in FORBIDDEN_MAGIC_PREFIXES):
+            raise ValueError(f"Forbidden executable or shebang magic bytes in pure skill app: {path}")
+        return raw
+
+    for child in sorted(app_dir.iterdir()):
+        if child.is_symlink():
+            raise ValueError(f"Symlink is forbidden in pure skill app: {child}")
+        if child.is_dir():
+            if child.name not in SKILL_STATIC_DIRS:
+                raise ValueError(f"Unexpected top-level directory {child.name!r} in {source}")
+        elif child.is_file():
+            if child.name not in SKILL_TOP_FILES:
+                raise ValueError(f"Unexpected top-level file {child.name!r} in {source}")
+            if child.stat().st_mode & 0o111:
+                raise ValueError(f"Executable permission bit is forbidden in pure skill app: {child}")
+        else:
+            raise ValueError(f"Non-regular entry {child.name!r} in pure skill app {source}")
+
+    for doc_name in DOC_FILES:
+        doc_path = app_dir / doc_name
+        if doc_path.exists() or doc_path.is_symlink():
+            raw = _check_regular_file(doc_path)
+            digest = _validate_doc_file(doc_path)
+            if doc_name == "AGENTS.md" and len(raw) > MAX_AGENTS_MD_BYTES:
+                raise ValueError(
+                    f"AGENTS.md exceeds {MAX_AGENTS_MD_BYTES} bytes ({len(raw)}) in {source}"
+                )
+            files[doc_name] = digest
+            has_doc = True
+
+    if not has_doc:
+        raise ValueError(f"Pure skill app must include SKILL.md or AGENTS.md: {source}")
+
+    total_static_bytes = 0
+
+    def _walk_static(dir_path: Path) -> None:
+        nonlocal total_static_bytes
+        for entry in sorted(dir_path.iterdir()):
+            if entry.is_symlink():
+                raise ValueError(f"Symlink is forbidden in pure skill app: {entry}")
+            if entry.is_dir():
+                _walk_static(entry)
+            elif entry.is_file():
+                raw = _check_regular_file(entry)
+                if len(raw) > MAX_SKILL_STATIC_FILE_BYTES:
+                    raise ValueError(
+                        f"Static file exceeds {MAX_SKILL_STATIC_FILE_BYTES} bytes: {entry}"
+                    )
+                total_static_bytes += len(raw)
+                if total_static_bytes > MAX_SKILL_STATIC_TOTAL_BYTES:
+                    raise ValueError(
+                        f"Total static files exceed {MAX_SKILL_STATIC_TOTAL_BYTES} bytes in {source}"
+                    )
+                rel = entry.relative_to(app_dir).as_posix()
+                files[rel] = hashlib.sha256(raw).hexdigest()
+            else:
+                raise ValueError(f"Non-regular entry is forbidden in pure skill app: {entry}")
+
+    for static_name in sorted(SKILL_STATIC_DIRS):
+        static_dir = app_dir / static_name
+        if static_dir.exists():
+            _walk_static(static_dir)
+
+    return dict(sorted(files.items()))
 
 
 def extract_readme_summary(readme_path: Path) -> str:
@@ -340,11 +507,20 @@ def compile_index(
         if not isinstance(summary, str) or not summary.strip():
             raise ValueError(f"Missing or empty summary in {app_json_path}")
         tags = _validate_tags(manifest.get("tags"), app_json_path)
-        app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
-        for doc_name in DOC_FILES:
-            doc_path = app_dir / doc_name
-            if doc_path.exists() or doc_path.is_symlink():
-                app_files[doc_name] = _validate_doc_file(doc_path)
+        scopes = _validate_scopes(manifest, app_json_path)
+        pure_skill = _is_pure_skill(manifest)
+        if pure_skill:
+            _validate_pure_skill_manifest(manifest, app_json_path)
+            app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
+            app_files.update(_validate_and_hash_skill_tree(app_dir, app_json_path))
+            artifacts = manifest.get("artifacts") or {}
+        else:
+            app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
+            for doc_name in DOC_FILES:
+                doc_path = app_dir / doc_name
+                if doc_path.exists() or doc_path.is_symlink():
+                    app_files[doc_name] = _validate_doc_file(doc_path)
+            artifacts = manifest["artifacts"]
         agent = manifest.get("agent")
         prerequisites = list(agent.get("prerequisites", [])) if isinstance(agent, dict) else []
         app_entry: dict[str, Any] = {
@@ -360,8 +536,10 @@ def compile_index(
             "manifest_url": f"https://raw.githubusercontent.com/{repo}/{branch}/apps/{app_name}/app.json",
             "manifest_sha256": _sha256(app_json_path),
             "files": dict(sorted(app_files.items())),
-            "artifacts": manifest["artifacts"],
+            "artifacts": artifacts,
         }
+        if scopes is not None:
+            app_entry["scopes"] = scopes
         capabilities = manifest.get("capabilities")
         if capabilities is not None:
             if not isinstance(capabilities, list) or not all(
