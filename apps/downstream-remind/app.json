@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "downstream-remind",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -19,18 +19,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/downstream-remind-0.8.0-windows-amd64.zip",
-      "sha256": "c98cb99d565dcd7fc7c2cd4cef711b9bc4a04c31a09d9bd20fe39770b01e295f",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/downstream-remind-0.8.1-windows-amd64.zip",
+      "sha256": "6f5d0ddfec3b7be10effb06b797efd608410a4fcea4fcd491cebb5d5b87846b6",
       "entrypoint": "downstream-remind.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/downstream-remind-0.8.0-linux-amd64.tar.gz",
-      "sha256": "648112f58de34e8714484c8de47a410bda7328ed2409f0ca3f5e3e878b623266",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/downstream-remind-0.8.1-linux-amd64.tar.gz",
+      "sha256": "d68392b62eb7b99603dec6997357faa2efd50f5c559a31fef6c408c990ad527c",
       "entrypoint": "downstream-remind"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/downstream-remind-0.8.0-darwin-arm64.tar.gz",
-      "sha256": "17e4c327dd56340e470a9abfc68db75c863dc67e02d6708b46c8cccbae064ab7",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/downstream-remind-0.8.1-darwin-arm64.tar.gz",
+      "sha256": "0479057815868d08fe79a361b9181048808e697dde22f178b61dddde9c54e7c5",
       "entrypoint": "downstream-remind"
     }
   },
