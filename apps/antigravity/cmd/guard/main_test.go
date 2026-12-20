@@ -382,3 +382,327 @@ func TestGuardBridgeContract(t *testing.T) {
 		return runGuardBridgeRaw(stdin, guardRunner(runner), dgBin)
 	})
 }
+
+func TestLayerAGlobalGuardFastPathAndDelegation(t *testing.T) {
+	cases := []struct {
+		name         string
+		cfgJSON      string
+		createCfg    bool
+		makeGitDir   bool
+		toolName     string
+		toolArgs     map[string]any
+		runnerResp   map[string]any
+		wantCalls    int
+		wantDecision string
+		wantReason   string
+	}{
+		{
+			name:         "absent global config uses fast path",
+			createCfg:    false,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "echo hi"},
+			wantCalls:    0,
+			wantDecision: "allow",
+		},
+		{
+			name:         "legacy global config without apps or presets uses fast path",
+			createCfg:    true,
+			cfgJSON:      `{"harnesses":["antigravity"]}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "echo hi"},
+			wantCalls:    0,
+			wantDecision: "allow",
+		},
+		{
+			name:         "empty global apps and presets uses fast path",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"apps":{},"presets":[]}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "echo hi"},
+			wantCalls:    0,
+			wantDecision: "allow",
+		},
+		{
+			name:         "global apps delegates and returns deny",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"apps":{"no-host-node":{}}}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "node -v"},
+			runnerResp:   map[string]any{"decision": "deny", "reason": "host node blocked"},
+			wantCalls:    1,
+			wantDecision: "deny",
+			wantReason:   "host node blocked",
+		},
+		{
+			name:         "global presets delegates and translates ask to force_ask",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"presets":[{"app":"official","name":"host-safety"}]}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "echo ok"},
+			runnerResp:   map[string]any{"decision": "ask", "reason": "confirm global rule"},
+			wantCalls:    1,
+			wantDecision: "force_ask",
+			wantReason:   "confirm global rule",
+		},
+		{
+			name:         "layer A force_ask preserves severity when global guard allows",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"apps":{"no-host-node":{}}}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "sudo echo hi"},
+			runnerResp:   map[string]any{"decision": "allow"},
+			wantCalls:    1,
+			wantDecision: "force_ask",
+			wantReason:   "confirm host tool 'sudo'",
+		},
+		{
+			name:         "layer A force_ask upgrades to deny when global guard denies",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"apps":{"no-host-node":{}}}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "sudo node -v"},
+			runnerResp:   map[string]any{"decision": "deny", "reason": "host node blocked"},
+			wantCalls:    1,
+			wantDecision: "deny",
+			wantReason:   "host node blocked",
+		},
+		{
+			name:         "layer A deny short-circuits before global delegation",
+			createCfg:    true,
+			cfgJSON:      `{"version":3,"apps":{"no-host-node":{}}}`,
+			toolName:     "read_file",
+			toolArgs:     map[string]any{"TargetFile": ".env"},
+			runnerResp:   map[string]any{"decision": "allow"},
+			wantCalls:    0,
+			wantDecision: "deny",
+			wantReason:   "secret (.env)",
+		},
+		{
+			name:         "git repo without delivery-gate config sends empty project_root",
+			createCfg:    true,
+			makeGitDir:   true,
+			cfgJSON:      `{"version":3,"apps":{"no-host-node":{}}}`,
+			toolName:     "run_command",
+			toolArgs:     map[string]any{"CommandLine": "node -v"},
+			runnerResp:   map[string]any{"decision": "deny", "reason": "host node blocked"},
+			wantCalls:    1,
+			wantDecision: "deny",
+			wantReason:   "host node blocked",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			homeDir := filepath.Join(t.TempDir(), "dg-home")
+			stateDir := filepath.Join(homeDir, "state")
+			if err := os.MkdirAll(homeDir, 0o755); err != nil {
+				t.Fatalf("mkdir homeDir: %v", err)
+			}
+			if tc.createCfg {
+				if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(tc.cfgJSON), 0o600); err != nil {
+					t.Fatalf("write global config: %v", err)
+				}
+			}
+			t.Setenv("DELIVERY_GATE_HOME", homeDir)
+			t.Setenv("PR_GATE_STATE_DIR", stateDir)
+
+			workDir := t.TempDir()
+			if tc.makeGitDir {
+				if err := os.MkdirAll(filepath.Join(workDir, ".git"), 0o755); err != nil {
+					t.Fatalf("mkdir .git: %v", err)
+				}
+			}
+
+			calls := 0
+			var captured map[string]any
+			runner := func(bin, subcmd string, payload map[string]any) (map[string]any, error) {
+				calls++
+				captured = payload
+				if subcmd != "check" {
+					t.Fatalf("unexpected subcmd %q, want check", subcmd)
+				}
+				if tc.runnerResp != nil {
+					return tc.runnerResp, nil
+				}
+				return map[string]any{"decision": "allow"}, nil
+			}
+
+			res := evaluateHook(map[string]any{
+				"conversationId": "s-layer-a",
+				"cwd":            workDir,
+				"toolCall": map[string]any{
+					"name": tc.toolName,
+					"args": tc.toolArgs,
+				},
+			}, runner, "/fake/delivery-gate")
+
+			if calls != tc.wantCalls {
+				t.Fatalf("runner calls = %d, want %d (res=%#v)", calls, tc.wantCalls, res)
+			}
+			if res["decision"] != tc.wantDecision {
+				t.Fatalf("decision = %#v, want %q (res=%#v)", res["decision"], tc.wantDecision, res)
+			}
+			if tc.wantReason != "" && !strings.Contains(strVal(res["reason"]), tc.wantReason) {
+				t.Fatalf("reason = %q, want substring %q", strVal(res["reason"]), tc.wantReason)
+			}
+			if tc.wantCalls > 0 {
+				if captured["project_root"] != "" {
+					t.Fatalf("Layer A project_root = %#v, want empty string", captured["project_root"])
+				}
+				if captured["home_dir"] != homeDir {
+					t.Fatalf("Layer A home_dir = %#v, want %q", captured["home_dir"], homeDir)
+				}
+			}
+		})
+	}
+}
+
+func TestLayerAGlobalGuardFailClosedDirtyWorld(t *testing.T) {
+	dirtyCases := []struct {
+		name  string
+		setup func(t *testing.T, base string) string
+	}{
+		{
+			name: "symlinked global config.json",
+			setup: func(t *testing.T, base string) string {
+				homeDir := filepath.Join(base, "home")
+				if err := os.MkdirAll(homeDir, 0o755); err != nil {
+					t.Fatalf("mkdir home: %v", err)
+				}
+				target := filepath.Join(base, "target.json")
+				if err := os.WriteFile(target, []byte(`{"harnesses":["antigravity"]}`), 0o600); err != nil {
+					t.Fatalf("write target: %v", err)
+				}
+				if err := os.Symlink(target, filepath.Join(homeDir, "config.json")); err != nil {
+					t.Fatalf("symlink config.json: %v", err)
+				}
+				return homeDir
+			},
+		},
+		{
+			name: "symlinked DELIVERY_GATE_HOME directory",
+			setup: func(t *testing.T, base string) string {
+				realHome := filepath.Join(base, "real-home")
+				if err := os.MkdirAll(realHome, 0o755); err != nil {
+					t.Fatalf("mkdir real-home: %v", err)
+				}
+				linkHome := filepath.Join(base, "link-home")
+				if err := os.Symlink(realHome, linkHome); err != nil {
+					t.Fatalf("symlink home: %v", err)
+				}
+				return linkHome
+			},
+		},
+		{
+			name: "corrupt JSON global config.json",
+			setup: func(t *testing.T, base string) string {
+				homeDir := filepath.Join(base, "home")
+				if err := os.MkdirAll(homeDir, 0o755); err != nil {
+					t.Fatalf("mkdir home: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(`{corrupt`), 0o600); err != nil {
+					t.Fatalf("write corrupt config: %v", err)
+				}
+				return homeDir
+			},
+		},
+		{
+			name: "directory at global config.json path",
+			setup: func(t *testing.T, base string) string {
+				homeDir := filepath.Join(base, "home")
+				if err := os.MkdirAll(filepath.Join(homeDir, "config.json"), 0o755); err != nil {
+					t.Fatalf("mkdir config.json dir: %v", err)
+				}
+				return homeDir
+			},
+		},
+		{
+			name: "invalid apps type in global config.json",
+			setup: func(t *testing.T, base string) string {
+				homeDir := filepath.Join(base, "home")
+				if err := os.MkdirAll(homeDir, 0o755); err != nil {
+					t.Fatalf("mkdir home: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(`{"version":3,"apps":"bad"}`), 0o600); err != nil {
+					t.Fatalf("write invalid apps: %v", err)
+				}
+				return homeDir
+			},
+		},
+		{
+			name: "invalid presets type in global config.json",
+			setup: func(t *testing.T, base string) string {
+				homeDir := filepath.Join(base, "home")
+				if err := os.MkdirAll(homeDir, 0o755); err != nil {
+					t.Fatalf("mkdir home: %v", err)
+				}
+				if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(`{"version":3,"presets":"bad"}`), 0o600); err != nil {
+					t.Fatalf("write invalid presets: %v", err)
+				}
+				return homeDir
+			},
+		},
+	}
+
+	tools := []struct {
+		name string
+		args map[string]any
+	}{
+		{name: "run_command", args: map[string]any{"CommandLine": "echo hi"}},
+		{name: "read_file", args: map[string]any{"TargetFile": "notes.txt"}},
+	}
+
+	for _, dc := range dirtyCases {
+		for _, tool := range tools {
+			t.Run(dc.name+"/"+tool.name, func(t *testing.T) {
+				base := t.TempDir()
+				homeDir := dc.setup(t, base)
+				t.Setenv("DELIVERY_GATE_HOME", homeDir)
+				t.Setenv("PR_GATE_STATE_DIR", filepath.Join(base, "state"))
+				t.Setenv("DELIVERY_GATE_BIN", "")
+				t.Setenv("PATH", t.TempDir())
+
+				workDir := t.TempDir()
+				res := evaluateHook(map[string]any{
+					"conversationId": "s-dirty",
+					"cwd":            workDir,
+					"toolCall": map[string]any{
+						"name": tool.name,
+						"args": tool.args,
+					},
+				}, nil, "")
+
+				if res["decision"] != "deny" {
+					t.Fatalf("%s (%s): decision = %#v, want deny", dc.name, tool.name, res)
+				}
+			})
+		}
+	}
+
+	t.Run("valid global config with missing delivery-gate binary denies mutating tool", func(t *testing.T) {
+		homeDir := filepath.Join(t.TempDir(), "home")
+		if err := os.MkdirAll(homeDir, 0o755); err != nil {
+			t.Fatalf("mkdir home: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(`{"version":3,"apps":{"no-host-node":{}}}`), 0o600); err != nil {
+			t.Fatalf("write global config: %v", err)
+		}
+		t.Setenv("DELIVERY_GATE_HOME", homeDir)
+		t.Setenv("PR_GATE_STATE_DIR", filepath.Join(homeDir, "state"))
+		t.Setenv("DELIVERY_GATE_BIN", "")
+		t.Setenv("PATH", t.TempDir())
+
+		res := evaluateHook(map[string]any{
+			"conversationId": "s-missing-bin",
+			"cwd":            t.TempDir(),
+			"toolCall": map[string]any{
+				"name": "run_command",
+				"args": map[string]any{"CommandLine": "node -v"},
+			},
+		}, nil, "")
+		if res["decision"] != "deny" || !strings.Contains(strVal(res["reason"]), "BLOCKED_INFRA") {
+			t.Fatalf("missing binary with global config = %#v, want deny with BLOCKED_INFRA", res)
+		}
+	})
+}
+

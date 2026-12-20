@@ -936,6 +936,244 @@ class CatalogValidationTests(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=label):
                     build_index.compile_index(copy_root)
 
+    def test_build_index_validates_and_emits_scopes(self) -> None:
+        def _copy_repo(tmp: str) -> Path:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            return copy_root
+
+        # Existing apps without scopes omit the scopes field in index.json.
+        compiled_default = build_index.compile_index(REPO_ROOT)
+        self.assertNotIn("scopes", compiled_default["apps"]["starter"])
+
+        for valid_scopes in (["project"], ["global"], ["global", "project"]):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _copy_repo(tmp)
+                app_json = copy_root / "apps" / "starter" / "app.json"
+                manifest = json.loads(app_json.read_text(encoding="utf-8"))
+                manifest["scopes"] = valid_scopes
+                app_json.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+                compiled = build_index.compile_index(copy_root)
+                self.assertEqual(compiled["apps"]["starter"].get("scopes"), valid_scopes)
+
+        bad_scopes: list[tuple[str, Any]] = [
+            ("empty", []),
+            ("local_forbidden", ["local"]),
+            ("unknown", ["workspace"]),
+            ("duplicate", ["global", "global"]),
+            ("string_not_list", "global"),
+            ("explicit_null", None),
+            ("non_string_item", [123]),
+        ]
+        for label, bad_val in bad_scopes:
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _copy_repo(tmp)
+                app_json = copy_root / "apps" / "starter" / "app.json"
+                manifest = json.loads(app_json.read_text(encoding="utf-8"))
+                manifest["scopes"] = bad_val
+                app_json.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+                with self.assertRaises(ValueError, msg=label):
+                    build_index.compile_index(copy_root)
+
+    def test_build_index_pure_skill_compilation_and_all_file_hashing(self) -> None:
+        def _seed_skill_repo(
+            tmp: str,
+            *,
+            manifest_override: dict[str, Any] | None = None,
+            include_skill_md: bool = True,
+            include_agents_md: bool = True,
+        ) -> tuple[Path, Path]:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            skill_dir = copy_root / "apps" / "demo-skill"
+            skill_dir.mkdir()
+            (skill_dir / "README.md").write_bytes(b"# demo-skill\n\nPure skill app.\n")
+            if include_skill_md:
+                (skill_dir / "SKILL.md").write_bytes(b"# Demo Skill\n\nFollow steps.\n")
+            if include_agents_md:
+                (skill_dir / "AGENTS.md").write_bytes(b"# Demo Skill Rules\n\nApply rules.\n")
+            manifest: dict[str, Any] = {
+                "schema": 1,
+                "name": "demo-skill",
+                "version": "0.1.0",
+                "api_version": 1,
+                "kind": "skill",
+                "provides": ["skill"],
+                "scopes": ["global", "project"],
+                "summary": "Pure zero-code skill for verification.",
+                "tags": ["skill"],
+                "agent": {
+                    "when_to_use": "Use for pure skill verification.",
+                    "prerequisites": [],
+                    "options_schema": {},
+                    "config_example": {"version": 3, "apps": {"demo-skill": {}}},
+                },
+            }
+            if manifest_override:
+                manifest.update(manifest_override)
+            (skill_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            return copy_root, skill_dir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root, skill_dir = _seed_skill_repo(tmp)
+            (skill_dir / "references").mkdir()
+            (skill_dir / "templates").mkdir()
+            (skill_dir / "assets").mkdir()
+            (skill_dir / "references" / "guide.md").write_bytes(b"# Guide\n\nReference text.\n")
+            (skill_dir / "templates" / "case.txt").write_bytes(b"template-body\n")
+            (skill_dir / "assets" / "diagram.svg").write_bytes(b"<svg></svg>\n")
+
+            compiled = build_index.compile_index(copy_root)
+            entry = compiled["apps"]["demo-skill"]
+            self.assertEqual(entry["kind"], "skill")
+            self.assertEqual(entry["provides"], ["skill"])
+            self.assertEqual(entry["scopes"], ["global", "project"])
+            self.assertEqual(entry["artifacts"], {})
+            self.assertEqual(
+                entry["manifest_url"],
+                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/demo-skill/app.json",
+            )
+            self.assertEqual(entry["manifest_sha256"], _sha256(skill_dir / "app.json"))
+            self.assertEqual(
+                entry["files"],
+                {
+                    "AGENTS.md": "f788dc43156edc09c1c52b76651d6de4fe7dcd2b68f44738239ef7528a9fd157",
+                    "SKILL.md": "92dfa8cd93492b1f0b6a6d6cf46490d90c43e504015f1de260ae3e6cf1718dd8",
+                    "assets/diagram.svg": "6d6ddf6160dbd0685f29b421c8f85ad7ae4e7c6eb12ef9987cc699c7debd046a",
+                    "references/guide.md": "9c0d5c6ef34d16738292518bca7a82181f5e3a798978bb568feaad4f15639c90",
+                    "templates/case.txt": "1a76a41a334e386dfe8cbe9dd90980c2081fc6f202e148da9d159a08cd455584",
+                },
+            )
+
+        # SKILL.md-only and AGENTS.md-only pure skill apps succeed; neither fails.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root, _ = _seed_skill_repo(tmp, include_skill_md=True, include_agents_md=False)
+            compiled = build_index.compile_index(copy_root)
+            self.assertEqual(list(compiled["apps"]["demo-skill"]["files"]), ["SKILL.md"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root, _ = _seed_skill_repo(tmp, include_skill_md=False, include_agents_md=True)
+            compiled = build_index.compile_index(copy_root)
+            self.assertEqual(list(compiled["apps"]["demo-skill"]["files"]), ["AGENTS.md"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root, _ = _seed_skill_repo(tmp, include_skill_md=False, include_agents_md=False)
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+    def test_build_index_pure_skill_zero_code_and_bva_size_caps(self) -> None:
+        def _seed_skill_repo(tmp: str, manifest_override: dict[str, Any] | None = None) -> tuple[Path, Path]:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            skill_dir = copy_root / "apps" / "demo-skill"
+            skill_dir.mkdir()
+            (skill_dir / "README.md").write_bytes(b"# demo-skill\n\nPure skill app.\n")
+            (skill_dir / "SKILL.md").write_bytes(b"# Demo Skill\n\nFollow steps.\n")
+            manifest: dict[str, Any] = {
+                "schema": 1,
+                "name": "demo-skill",
+                "version": "0.1.0",
+                "api_version": 1,
+                "kind": "skill",
+                "provides": ["skill"],
+                "scopes": ["global"],
+                "summary": "Pure zero-code skill for verification.",
+                "tags": ["skill"],
+                "agent": {
+                    "when_to_use": "Use for pure skill verification.",
+                    "prerequisites": [],
+                    "options_schema": {},
+                    "config_example": {"version": 3, "apps": {"demo-skill": {}}},
+                },
+            }
+            if manifest_override:
+                manifest.update(manifest_override)
+            (skill_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            return copy_root, skill_dir
+
+        bad_manifests: list[tuple[str, dict[str, Any]]] = [
+            ("combined_executable_role", {"provides": ["skill", "guard"]}),
+            ("command", {"command": ["echo", "hi"]}),
+            ("entrypoint", {"entrypoint": "run.sh"}),
+            ("artifacts", {"artifacts": {"linux-amd64": {"url": "https://example.com/a.tar.gz", "sha256": "a" * 64}}}),
+            ("default_hooks", {"default_hooks": []}),
+            ("mcp_tools", {"mcp_tools": []}),
+            ("guard", {"guard": {}}),
+            ("env_allowlist", {"env_allowlist": ["TOKEN"]}),
+            ("env_prefixes", {"env_prefixes": ["DG_"]}),
+        ]
+        for label, override in bad_manifests:
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root, _ = _seed_skill_repo(tmp, override)
+                with self.assertRaises(ValueError, msg=label):
+                    build_index.compile_index(copy_root)
+
+        # Forbidden files, dirs, extensions, exec mode bits, magic bytes, and symlinks.
+        hostile_trees: list[tuple[str, Any]] = [
+            ("unexpected_top_file", lambda d: (d / "extra.txt").write_bytes(b"nope\n")),
+            ("unexpected_top_dir", lambda d: ((d / "scripts").mkdir(), (d / "scripts" / "note.txt").write_bytes(b"nope\n"))),
+            ("exec_mode_bit", lambda d: ((d / "references").mkdir(), (d / "references" / "guide.md").write_bytes(b"ok\n"), (d / "references" / "guide.md").chmod(0o755))),
+            ("ext_sh", lambda d: ((d / "references").mkdir(), (d / "references" / "run.sh").write_bytes(b"echo hi\n"))),
+            ("ext_py", lambda d: ((d / "references").mkdir(), (d / "references" / "tool.py").write_bytes(b"print(1)\n"))),
+            ("ext_js", lambda d: ((d / "templates").mkdir(), (d / "templates" / "app.js").write_bytes(b"console.log(1)\n"))),
+            ("ext_exe", lambda d: ((d / "assets").mkdir(), (d / "assets" / "bin.exe").write_bytes(b"plain\n"))),
+            ("ext_go", lambda d: ((d / "templates").mkdir(), (d / "templates" / "main.go").write_bytes(b"package main\n"))),
+            ("shebang", lambda d: ((d / "references").mkdir(), (d / "references" / "run").write_bytes(b"#!/bin/sh\necho hi\n"))),
+            ("elf_magic", lambda d: ((d / "assets").mkdir(), (d / "assets" / "blob.dat").write_bytes(b"\x7fELF\x02\x01"))),
+            ("pe_magic", lambda d: ((d / "assets").mkdir(), (d / "assets" / "blob.dat").write_bytes(b"MZ\x90\x00"))),
+            ("macho_magic", lambda d: ((d / "assets").mkdir(), (d / "assets" / "blob.dat").write_bytes(b"\xcf\xfa\xed\xfe"))),
+            ("symlink_file", lambda d: ((d / "templates").mkdir(), (d / "templates" / "link.txt").symlink_to(d / "README.md"))),
+            ("symlink_dir", lambda d: (d / "references").symlink_to(d)),
+        ]
+        for label, mutate in hostile_trees:
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root, skill_dir = _seed_skill_repo(tmp)
+                mutate(skill_dir)
+                with self.assertRaises(ValueError, msg=label):
+                    build_index.compile_index(copy_root)
+
+        # BVA: AGENTS.md cap = 24 KiB (24576 bytes).
+        for size, should_pass in ((24575, True), (24576, True), (24577, False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root, skill_dir = _seed_skill_repo(tmp)
+                (skill_dir / "AGENTS.md").write_bytes(b"a" * size)
+                if should_pass:
+                    compiled = build_index.compile_index(copy_root)
+                    self.assertIn("AGENTS.md", compiled["apps"]["demo-skill"]["files"])
+                else:
+                    with self.assertRaises(ValueError, msg=f"AGENTS.md size={size}"):
+                        build_index.compile_index(copy_root)
+
+        # BVA: single static file cap = 512 KiB (524288 bytes).
+        for size, should_pass in ((524287, True), (524288, True), (524289, False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root, skill_dir = _seed_skill_repo(tmp)
+                (skill_dir / "references").mkdir()
+                (skill_dir / "references" / "big.md").write_bytes(b"x" * size)
+                if should_pass:
+                    compiled = build_index.compile_index(copy_root)
+                    self.assertIn("references/big.md", compiled["apps"]["demo-skill"]["files"])
+                else:
+                    with self.assertRaises(ValueError, msg=f"static file size={size}"):
+                        build_index.compile_index(copy_root)
+
+        # BVA: total static files cap = 2 MiB (2097152 bytes).
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root, skill_dir = _seed_skill_repo(tmp)
+            (skill_dir / "references").mkdir()
+            for idx in range(4):
+                (skill_dir / "references" / f"part{idx}.md").write_bytes(b"x" * 524288)
+            compiled = build_index.compile_index(copy_root)
+            self.assertEqual(len(compiled["apps"]["demo-skill"]["files"]), 5)  # SKILL.md + 4 parts
+
+            (skill_dir / "templates").mkdir()
+            (skill_dir / "templates" / "overflow.txt").write_bytes(b"z")
+            with self.assertRaises(ValueError, msg="total static > 2 MiB"):
+                build_index.compile_index(copy_root)
+
 
 if __name__ == "__main__":
     unittest.main()
