@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "check-run",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -42,18 +42,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/check-run-0.8.1-windows-amd64.zip",
-      "sha256": "2ae094a043abd748c6aac5b44ca1b6254faed5320e9ae07eab4b4814c7fad53c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.2/check-run-0.8.2-windows-amd64.zip",
+      "sha256": "ff3a1b47f4d9657b32a0b9694bc3b143d43a5ec53c95811358560f5e7d453fe1",
       "entrypoint": "check-run.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/check-run-0.8.1-linux-amd64.tar.gz",
-      "sha256": "5180035aa008958aa8ebbe467b3d7a0828bbad1f83172bb25a431cec39072341",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.2/check-run-0.8.2-linux-amd64.tar.gz",
+      "sha256": "738a081b6908cbd16890488c6986fff586d9eeea6111070d8508b7d8f7e0b1d3",
       "entrypoint": "check-run"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.1/check-run-0.8.1-darwin-arm64.tar.gz",
-      "sha256": "fa8c58f05bdb6fc9c01b1049a4d177332d57ca30670556f1e30a510d5b090903",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.2/check-run-0.8.2-darwin-arm64.tar.gz",
+      "sha256": "ae0cee2702b27636d99ee3f85482206144dab3fdd593abe6dd257ceb8fc32c74",
       "entrypoint": "check-run"
     }
   },
