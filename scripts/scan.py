@@ -248,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             scan_tree(args.tree, deny, own_repo=args.own_repo)
             if args.tree
             else scan_history(
-                [args.range] if args.range else ["--all"], deny, own_repo=args.own_repo
+                [args.range] if args.range else ["HEAD"], deny, own_repo=args.own_repo
             )
         )
     except (OSError, RuntimeError) as err:
