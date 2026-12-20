@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -76,6 +77,40 @@ func TestGitHubApp_WiredForgeHandlers(t *testing.T) {
 	r2 := callAppRPC(t, app, 3, "forge.compare_commits", map[string]any{"base_oid": "aaa", "head_oid": "bbb"})
 	if r2["ok"] != true {
 		t.Fatalf("compare_commits failed: %#v", r2)
+	}
+}
+
+func TestGitHubApp_ProtectWorkflowsDefaultAndExplicit(t *testing.T) {
+	noop := func([]string, *string) (ExecResult, error) {
+		return ExecResult{}, nil
+	}
+
+	appDefault := newGitHubApp(noop)
+	initDefault := callAppRPC(t, appDefault, 1, "initialize", map[string]any{
+		"app":    "github",
+		"config": map[string]any{"repo": "acme/demo"},
+	})
+	if initDefault["ok"] != true {
+		t.Fatalf("initialize default failed: %#v", initDefault)
+	}
+	if len(appDefault.Meta.ProtectedPathGlobs) != 0 {
+		t.Fatalf("expected empty ProtectedPathGlobs when protect_workflows is omitted, got %v", appDefault.Meta.ProtectedPathGlobs)
+	}
+
+	appEnabled := newGitHubApp(noop)
+	initEnabled := callAppRPC(t, appEnabled, 1, "initialize", map[string]any{
+		"app": "github",
+		"config": map[string]any{
+			"repo":    "acme/demo",
+			"options": map[string]any{"protect_workflows": true},
+		},
+	})
+	if initEnabled["ok"] != true {
+		t.Fatalf("initialize protect_workflows=true failed: %#v", initEnabled)
+	}
+	wantGlobs := []string{".github/workflows/**"}
+	if !reflect.DeepEqual(appEnabled.Meta.ProtectedPathGlobs, wantGlobs) {
+		t.Fatalf("expected ProtectedPathGlobs=%v when protect_workflows=true, got %v", wantGlobs, appEnabled.Meta.ProtectedPathGlobs)
 	}
 }
 

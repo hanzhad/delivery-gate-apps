@@ -150,6 +150,104 @@ func TestNeedsOwnerProtectedPathsAndRequireOwnerLabels(t *testing.T) {
 	}
 }
 
+func TestRequireVerifiedCommitsPolicy(t *testing.T) {
+	verifiedSHA := "1111111111111111111111111111111111111111"
+	unsignedSHA := "2222222222222222222222222222222222222222"
+	missingSHA := "3333333333333333333333333333333333333333"
+
+	allVerified := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{},
+			"changed_files": []any{},
+			"commits": []any{
+				map[string]any{"sha": verifiedSHA, "message": "signed", "verified": true, "verification_reason": "valid"},
+			},
+		},
+		"context": map[string]any{"options": map[string]any{"require_verified_commits": true}},
+	})
+	if allVerified["status"] != "CLEAN" {
+		t.Fatalf("expected CLEAN when all commits verified, got %#v", allVerified)
+	}
+
+	unverifiedRes := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{},
+			"changed_files": []any{},
+			"commits": []any{
+				map[string]any{"sha": verifiedSHA, "message": "signed", "verified": true, "verification_reason": "valid"},
+				map[string]any{"sha": unsignedSHA, "message": "unsigned", "verified": false, "verification_reason": "unsigned"},
+			},
+		},
+		"context": map[string]any{"options": map[string]any{"require_verified_commits": true}},
+	})
+	if unverifiedRes["status"] != "NEEDS_OWNER" {
+		t.Fatalf("expected NEEDS_OWNER for unverified commit, got %#v", unverifiedRes)
+	}
+	reason, _ := unverifiedRes["reason"].(string)
+	if !strings.Contains(reason, unsignedSHA[:12]) || !strings.Contains(reason, "unsigned") {
+		t.Fatalf("expected reason to include unverified SHA and reason, got %q (%#v)", reason, unverifiedRes)
+	}
+	if strings.Contains(reason, verifiedSHA[:12]) {
+		t.Fatalf("did not expect verified commit SHA in reason, got %q", reason)
+	}
+
+	missingVerifiedRes := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{},
+			"changed_files": []any{},
+			"commits": []any{
+				map[string]any{"sha": missingSHA, "message": "no verification field"},
+			},
+		},
+		"context": map[string]any{"options": map[string]any{"require_verified_commits": true}},
+	})
+	if missingVerifiedRes["status"] != "NEEDS_OWNER" {
+		t.Fatalf("expected NEEDS_OWNER when verified field is missing, got %#v", missingVerifiedRes)
+	}
+	missingReason, _ := missingVerifiedRes["reason"].(string)
+	if !strings.Contains(missingReason, missingSHA[:12]) {
+		t.Fatalf("expected reason to include missing-verification commit SHA, got %q (%#v)", missingReason, missingVerifiedRes)
+	}
+
+	disabledExplicit := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{},
+			"changed_files": []any{},
+			"commits": []any{
+				map[string]any{"sha": unsignedSHA, "message": "unsigned", "verified": false, "verification_reason": "unsigned"},
+			},
+		},
+		"context": map[string]any{"options": map[string]any{"require_verified_commits": false}},
+	})
+	if disabledExplicit["status"] != "CLEAN" {
+		t.Fatalf("expected CLEAN when require_verified_commits=false, got %#v", disabledExplicit)
+	}
+
+	disabledDefault := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{},
+			"changed_files": []any{},
+			"commits": []any{
+				map[string]any{"sha": unsignedSHA, "message": "unsigned", "verified": false, "verification_reason": "unsigned"},
+			},
+		},
+		"context": map[string]any{},
+	})
+	if disabledDefault["status"] != "CLEAN" {
+		t.Fatalf("expected CLEAN when require_verified_commits is omitted, got %#v", disabledDefault)
+	}
+}
+
 func TestReadyNoMergeModesAndClean(t *testing.T) {
 	cases := []struct {
 		name   string
