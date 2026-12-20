@@ -43,6 +43,7 @@ var (
 		"protected_path_globs":        true,
 		"protected_branch_globs":      true,
 		"max_review_rejections":       true,
+		"require_verified_commits":    true,
 	}
 )
 
@@ -54,6 +55,7 @@ type policyOpts struct {
 	protectedPathGlobs       []string
 	protectedBranchGlobs     []string
 	maxReviewRejections      *int
+	requireVerifiedCommits   bool
 }
 
 func normPath(p string) string {
@@ -215,6 +217,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		"protected_path_globs":        []string{},
 		"protected_branch_globs":      []string{},
 		"max_review_rejections":       3,
+		"require_verified_commits":    false,
 	}
 	apply := func(src any) {
 		for k, v := range unwrapOptions(src) {
@@ -258,6 +261,12 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	if err != nil {
 		return policyOpts{}, err
 	}
+	reqVerified := false
+	if b, ok := merged["require_verified_commits"].(bool); ok {
+		reqVerified = b
+	} else if merged["require_verified_commits"] != nil {
+		return policyOpts{}, sdk.InvalidParamsError("require_verified_commits must be a boolean", nil)
+	}
 	return policyOpts{
 		mergePolicy:              mp,
 		manualMergeLabels:        mml,
@@ -266,6 +275,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		protectedPathGlobs:       ppg,
 		protectedBranchGlobs:     pbg,
 		maxReviewRejections:      maxRej,
+		requireVerifiedCommits:   reqVerified,
 	}, nil
 }
 
@@ -336,6 +346,33 @@ func matchedLabels(prLabels map[string]bool, target []string) []string {
 	}
 	sort.Strings(hits)
 	return hits
+}
+
+func unverifiedCommits(raw any) []string {
+	arr, _ := raw.([]any)
+	var bad []string
+	for _, item := range arr {
+		cm, ok := item.(map[string]any)
+		if !ok || cm == nil {
+			continue
+		}
+		if v, ok := cm["verified"].(bool); ok && v {
+			continue
+		}
+		sha := strings.TrimSpace(asStr(cm["sha"]))
+		if len(sha) > 12 {
+			sha = sha[:12]
+		}
+		if sha == "" {
+			sha = "unknown"
+		}
+		verReason := strings.TrimSpace(asStr(cm["verification_reason"]))
+		if verReason == "" {
+			verReason = "unverified"
+		}
+		bad = append(bad, fmt.Sprintf("%s(%s)", sha, verReason))
+	}
+	return bad
 }
 
 func newApp() *sdk.App {
@@ -421,6 +458,12 @@ func newApp() *sdk.App {
 		prLabels := lowerLabelSet(pr["labels"])
 		if hits := matchedLabels(prLabels, opts.requireOwnerLabels); len(hits) > 0 {
 			causes = append(causes, cause{"no_review_label", strings.Join(hits, ",")})
+		}
+
+		if opts.requireVerifiedCommits {
+			if bad := unverifiedCommits(pr["commits"]); len(bad) > 0 {
+				causes = append(causes, cause{"unverified_commits", "unverified_commits:" + strings.Join(bad, ",")})
+			}
 		}
 
 		if len(causes) > 0 {

@@ -73,6 +73,76 @@ func TestGitHubApp_FetchPRSnapshotAndChecks(t *testing.T) {
 	}
 }
 
+func TestGitHubApp_FetchPRSnapshotCommitVerification(t *testing.T) {
+	base := newForgeFixtureRunner(t)
+	commitsPayload := `[[
+		{
+			"sha": "1111111111111111111111111111111111111111",
+			"commit": {
+				"message": "feat: signed commit",
+				"verification": {"verified": true, "reason": "valid"}
+			},
+			"parents": [{"sha": "0000000000000000000000000000000000000000"}]
+		},
+		{
+			"sha": "2222222222222222222222222222222222222222",
+			"commit": {
+				"message": "feat: unsigned commit",
+				"verification": {"verified": false, "reason": "unsigned"}
+			},
+			"parents": [{"sha": "1111111111111111111111111111111111111111"}]
+		},
+		{
+			"sha": "3333333333333333333333333333333333333333",
+			"commit": {
+				"message": "feat: missing verification"
+			},
+			"parents": [{"sha": "2222222222222222222222222222222222222222"}]
+		}
+	]]`
+	runner := func(cmd []string, input *string) (ExecResult, error) {
+		if strings.Contains(strings.Join(cmd, " "), "pulls/12/commits") {
+			return ExecResult{Stdout: commitsPayload}, nil
+		}
+		return base(cmd, input)
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	resp := callAppRPC(t, app, 2, "forge.fetch_pr_snapshot", map[string]any{"pr_number": 12})
+	if resp["ok"] != true {
+		t.Fatalf("fetch_pr_snapshot failed: %#v", resp)
+	}
+	commits := resp["result"].(map[string]any)["commits"].([]any)
+	if len(commits) != 3 {
+		t.Fatalf("expected 3 commits, got %d: %#v", len(commits), commits)
+	}
+
+	want := []struct {
+		sha      string
+		verified bool
+		reason   string
+	}{
+		{"1111111111111111111111111111111111111111", true, "valid"},
+		{"2222222222222222222222222222222222222222", false, "unsigned"},
+		{"3333333333333333333333333333333333333333", false, ""},
+	}
+	for i, tc := range want {
+		cm := commits[i].(map[string]any)
+		if cm["sha"] != tc.sha {
+			t.Fatalf("commit[%d] sha = %v, want %s", i, cm["sha"], tc.sha)
+		}
+		gotVerified, ok := cm["verified"].(bool)
+		if !ok || gotVerified != tc.verified {
+			t.Fatalf("commit[%d] verified = %#v (ok=%v), want %v", i, cm["verified"], ok, tc.verified)
+		}
+		gotReason, ok := cm["verification_reason"].(string)
+		if !ok || gotReason != tc.reason {
+			t.Fatalf("commit[%d] verification_reason = %#v (ok=%v), want %q", i, cm["verification_reason"], ok, tc.reason)
+		}
+	}
+}
+
 func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
 	httpErrs := loadGHHTTPErrors(t)
 

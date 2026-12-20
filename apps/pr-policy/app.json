@@ -25,7 +25,8 @@
     "manual_merge_labels": "superset_of_base",
     "protected_path_globs": "superset_of_base",
     "protected_branch_globs": "superset_of_base",
-    "max_review_rejections": "increase"
+    "max_review_rejections": "increase",
+    "require_verified_commits": "false"
   },
   "migration": {
     "legacy_role": "reviewer",
@@ -125,6 +126,11 @@
           "minimum": 0,
           "default": 3,
           "description": "Maximum unique finding commits allowed before tripping CIRCUIT_BREAKER."
+        },
+        "require_verified_commits": {
+          "type": "boolean",
+          "default": false,
+          "description": "Require owner confirmation when any pull request commit lacks verified signature metadata."
         }
       },
       "additionalProperties": false

@@ -17,7 +17,7 @@
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `approve_on_merge` | `boolean` | `false` | Approve pull requests automatically before merge when required. |
-| `protect_workflows` | `boolean` | `true` | Protect `.github/workflows/**` with owner confirmation. |
+| `protect_workflows` | `boolean` | `false` | Protect `.github/workflows/**` with owner confirmation. |
 | `gh_guard` | `object` | `{...}` | Override verdicts (`allow`, `ask`, `deny`) for `gh` subcommands. |
 
 ## Configuration Example

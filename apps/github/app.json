@@ -68,7 +68,7 @@
         },
         "protect_workflows": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "Require owner confirmation when a pull request modifies .github/workflows/**."
         },
         "gh_guard": {

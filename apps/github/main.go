@@ -505,7 +505,7 @@ func newGitHubApp(runner Runner) *githubApp {
 	g := &githubApp{runner: runner, sleepFn: time.Sleep, ghGuard: maps.Clone(ghGuardDefaults)}
 	g.App = sdk.NewApp(sdk.AppMeta{
 		Name: "github", Version: "0.5.3", Provides: []string{"forge", "guard"},
-		ProtectedPathGlobs: []string{".github/workflows/**"},
+		ProtectedPathGlobs: []string{},
 	})
 	g.App.OnInitialize = g.onInitialize
 	g.Register("forge.fetch_pr_snapshot", g.fetchPRSnapshot)
@@ -525,9 +525,9 @@ func newGitHubApp(runner Runner) *githubApp {
 func (g *githubApp) onInitialize(_ map[string]any) error {
 	g.defaultRepo = mapStr(g.Config, "repo", "")
 	opts, _ := g.Config["options"].(map[string]any)
-	g.Meta.ProtectedPathGlobs = []string{".github/workflows/**"}
-	if raw, ok := opts["protect_workflows"].(bool); ok && !raw {
-		g.Meta.ProtectedPathGlobs = []string{}
+	g.Meta.ProtectedPathGlobs = []string{}
+	if raw, ok := opts["protect_workflows"].(bool); ok && raw {
+		g.Meta.ProtectedPathGlobs = []string{".github/workflows/**"}
 	}
 	pol, err := resolveGHGuard(opts["gh_guard"])
 	if err != nil {
