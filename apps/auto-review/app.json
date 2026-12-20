@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "auto-review",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -24,18 +24,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/auto-review-0.7.0-windows-amd64.zip",
-      "sha256": "3b91a83df832987b19a323f0453ff238040dc36d10ffcae6172daedd8db45b2a",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/auto-review-0.8.0-windows-amd64.zip",
+      "sha256": "5fc155c6426a5e6fea200761a35c2a19fb3eef0e30b2ed92b7838d4aaa0f6649",
       "entrypoint": "auto-review.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/auto-review-0.7.0-linux-amd64.tar.gz",
-      "sha256": "88a345d63b23335d12cb3e8704636890f05610dea9fbfbfbef62eb3a48ac6960",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/auto-review-0.8.0-linux-amd64.tar.gz",
+      "sha256": "242cd9549edcb8056e5dabac72e0cf670daf79a095921bdb39d5e2ce25530a9d",
       "entrypoint": "auto-review"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.7.0/auto-review-0.7.0-darwin-arm64.tar.gz",
-      "sha256": "a863f301d8db70676a921df7df117b0bc10da21a0a6b0ae1eab859b3343cb633",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.0/auto-review-0.8.0-darwin-arm64.tar.gz",
+      "sha256": "25c4fb101e5372dc80e846ae978e19020b09255621b08efbb0d533e5da1f15b3",
       "entrypoint": "auto-review"
     }
   },
