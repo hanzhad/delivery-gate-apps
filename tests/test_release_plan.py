@@ -265,6 +265,106 @@ class ReleasePlanTests(unittest.TestCase):
                 self.assertIn("app.json", names)
                 self.assertIn("AGENTS.md", names)
 
+    def test_build_go_app_packages_readme_and_non_test_go_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            app_dir = _write_app(root, "starter", runtime="go")
+            readme_text = "# starter\n\nUsage details.\n"
+            main_go_text = "package main\nfunc main() {}\n"
+            helper_go_text = "package main\nfunc main() { println(\"helper\") }\n"
+            (app_dir / "AGENTS.md").write_text("# starter\n", encoding="utf-8")
+            (app_dir / "README.md").write_text(readme_text, encoding="utf-8")
+            (app_dir / "main.go").write_text(main_go_text, encoding="utf-8")
+            (app_dir / "main_test.go").write_text(
+                "package main\nimport \"testing\"\nfunc TestStarter(t *testing.T) {}\n",
+                encoding="utf-8",
+            )
+            helper_dir = app_dir / "cmd" / "helper"
+            helper_dir.mkdir(parents=True, exist_ok=True)
+            (helper_dir / "main.go").write_text(helper_go_text, encoding="utf-8")
+            out_dir = Path(tmp) / "dist"
+
+            def fake_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> None:
+                out_flag_idx = cmd.index("-o") + 1
+                target = Path(cmd[out_flag_idx])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"stub-binary")
+
+            results = release_plan.build_go_app(
+                root, "starter", "0.6.0", out_dir, runner=fake_runner
+            )
+            by_name = {p.name: p for p, _digest in results}
+
+            win_path = by_name["starter-0.6.0-windows-amd64.zip"]
+            with zipfile.ZipFile(win_path) as zf:
+                zip_names = set(zf.namelist())
+                self.assertIn("README.md", zip_names)
+                self.assertIn("src/main.go", zip_names)
+                self.assertIn("src/cmd/helper/main.go", zip_names)
+                self.assertNotIn("src/main_test.go", zip_names)
+                self.assertNotIn("main_test.go", zip_names)
+                self.assertEqual(zf.read("README.md").decode("utf-8"), readme_text)
+                self.assertEqual(zf.read("src/main.go").decode("utf-8"), main_go_text)
+                self.assertEqual(zf.read("src/cmd/helper/main.go").decode("utf-8"), helper_go_text)
+
+            lin_path = by_name["starter-0.6.0-linux-amd64.tar.gz"]
+            with tarfile.open(lin_path, "r:gz") as tf:
+                tar_names = set(tf.getnames())
+                self.assertIn("README.md", tar_names)
+                self.assertIn("src/main.go", tar_names)
+                self.assertIn("src/cmd/helper/main.go", tar_names)
+                self.assertNotIn("src/main_test.go", tar_names)
+                self.assertNotIn("main_test.go", tar_names)
+                self.assertEqual(tf.extractfile("README.md").read().decode("utf-8"), readme_text)
+                self.assertEqual(tf.extractfile("src/main.go").read().decode("utf-8"), main_go_text)
+                self.assertEqual(
+                    tf.extractfile("src/cmd/helper/main.go").read().decode("utf-8"),
+                    helper_go_text,
+                )
+
+    def test_build_go_app_rejects_symlinked_readme_and_go_sources(self) -> None:
+        def fake_runner(cmd: list[str], cwd: Path, env: dict[str, str]) -> None:
+            out_flag_idx = cmd.index("-o") + 1
+            target = Path(cmd[out_flag_idx])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b"stub-binary")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo-readme"
+            app_dir = _write_app(root, "starter", runtime="go")
+            outside_md = Path(tmp) / "outside.md"
+            outside_md.write_text("# external\n", encoding="utf-8")
+            (app_dir / "README.md").unlink()
+            (app_dir / "README.md").symlink_to(outside_md)
+            with self.assertRaises(RuntimeError):
+                release_plan.build_go_app(
+                    root, "starter", "0.6.0", Path(tmp) / "dist-readme", runner=fake_runner
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo-go-root"
+            app_dir = _write_app(root, "starter", runtime="go")
+            outside_go = Path(tmp) / "outside.go"
+            outside_go.write_text("package main\n", encoding="utf-8")
+            (app_dir / "helper.go").symlink_to(outside_go)
+            with self.assertRaises(RuntimeError):
+                release_plan.build_go_app(
+                    root, "starter", "0.6.0", Path(tmp) / "dist-go-root", runner=fake_runner
+                )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo-go-nested"
+            app_dir = _write_app(root, "starter", runtime="go")
+            outside_go = Path(tmp) / "outside_nested.go"
+            outside_go.write_text("package main\nfunc main() {}\n", encoding="utf-8")
+            helper_dir = app_dir / "cmd" / "helper"
+            helper_dir.mkdir(parents=True, exist_ok=True)
+            (helper_dir / "main.go").symlink_to(outside_go)
+            with self.assertRaises(RuntimeError):
+                release_plan.build_go_app(
+                    root, "starter", "0.6.0", Path(tmp) / "dist-go-nested", runner=fake_runner
+                )
+
     def test_git_previous_tag_and_cli_github_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

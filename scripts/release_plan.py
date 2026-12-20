@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DOC_FILES = ("AGENTS.md", "SKILL.md")
+DOC_FILES = ("AGENTS.md", "SKILL.md", "README.md")
 GO_PLATFORMS: tuple[tuple[str, str, str], ...] = (
     ("linux-amd64", "linux", "amd64"),
     ("windows-amd64", "windows", "amd64"),
@@ -135,6 +135,38 @@ def _copy_tree(src: Path, dst: Path) -> None:
             shutil.copy2(item, target)
 
 
+def _copy_go_sources(app_dir: Path, dst_dir: Path, *, exclude_dir: Path | None = None) -> None:
+    exclude_rel: Path | None = None
+    if exclude_dir is not None:
+        try:
+            rel = exclude_dir.resolve().relative_to(app_dir.resolve())
+        except ValueError:
+            rel = None
+        if rel is not None and rel != Path("."):
+            exclude_rel = rel
+
+    def _walk(current: Path) -> None:
+        for item in sorted(current.iterdir()):
+            if item.name.startswith("."):
+                continue
+            rel = item.relative_to(app_dir)
+            if exclude_rel is not None and rel == exclude_rel:
+                continue
+            if item.is_symlink():
+                if item.is_dir() or item.suffix == ".go":
+                    raise RuntimeError(f"Refusing symlink in build input: {item}")
+                continue
+            if item.is_dir():
+                _walk(item)
+                continue
+            if item.is_file() and item.suffix == ".go" and not item.name.endswith("_test.go"):
+                target = dst_dir / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(item, target)
+
+    _walk(app_dir)
+
+
 def _package_archive(stage_dir: Path, archive_path: Path, plat: str) -> str:
     archive_path.parent.mkdir(parents=True, exist_ok=True)
     if plat.startswith("windows"):
@@ -192,10 +224,12 @@ def build_go_app(
                     raise RuntimeError(f"Refusing symlink in build input: {doc_path}")
                 if doc_path.is_file():
                     shutil.copy2(doc_path, stage_dir / doc_name)
+            bundle_dir: Path | None = None
             if isinstance(bundle_rel, str) and bundle_rel:
                 bundle_dir = app_dir / bundle_rel
                 if bundle_dir.is_dir():
                     _copy_tree(bundle_dir, stage_dir / bundle_dir.name)
+            _copy_go_sources(app_dir, stage_dir / "src", exclude_dir=bundle_dir)
 
             ext = "zip" if goos == "windows" else "tar.gz"
             archive_path = out_dir / f"{app_name}-{clean_ver}-{plat}.{ext}"
