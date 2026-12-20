@@ -28,6 +28,7 @@
 | `protected_path_globs` | `string[]` | `[]` | File globs that require owner confirmation before merge. |
 | `protected_branch_globs` | `string[]` | `[]` | Branch globs disallowed for staging branches. |
 | `max_review_rejections` | `integer \| null` | `3` | Maximum unique finding commits before `CIRCUIT_BREAKER` trips. |
+| `require_verified_commits` | `boolean` | `false` | Require owner confirmation when any pull request commit lacks verified signature metadata. |
 
 ## Configuration Example
 

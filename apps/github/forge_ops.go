@@ -191,7 +191,17 @@ func (g *githubApp) fetchPRSnapshot(params map[string]any) (any, error) {
 				}
 			}
 		}
-		commits = append(commits, map[string]any{"sha": mapStr(cm, "sha", ""), "message": mapStr(cm["commit"], "message", ""), "parents": parents})
+		commitObj, _ := cm["commit"].(map[string]any)
+		verObj, _ := commitObj["verification"].(map[string]any)
+		verified, _ := verObj["verified"].(bool)
+		verReason := mapStr(verObj, "reason", "")
+		commits = append(commits, map[string]any{
+			"sha":                 mapStr(cm, "sha", ""),
+			"message":             mapStr(commitObj, "message", ""),
+			"parents":             parents,
+			"verified":            verified,
+			"verification_reason": verReason,
+		})
 	}
 	rawReviews, err := ghList(g.runner, "repos/"+repo+"/"+base+"/reviews", "")
 	if err != nil {
