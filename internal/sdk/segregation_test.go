@@ -30,15 +30,24 @@ var expectedCatalogApps = []string{
 	"executors",
 	"github",
 	"github-issues",
+	"host-tools-guard",
 	"human-approval",
 	"linear",
 	"local-worktree",
 	"pr-auto-assign",
 	"pr-policy",
+	"secrets-guard",
 	"self-review",
+	"ssh-guard",
 	"starter",
 	"task-spec",
 	"test-writer",
+}
+
+var declarativeGuardApps = map[string]bool{
+	"host-tools-guard": true,
+	"secrets-guard":    true,
+	"ssh-guard":        true,
 }
 
 var forbiddenManifestKeys = []string{
@@ -318,8 +327,21 @@ func TestAppSegregation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("walk apps/%s: %v", appName, err)
 			}
-			if !hasGoTest {
+			if !hasGoTest && !declarativeGuardApps[appName] {
 				t.Errorf("apps/%s: missing *_test.go", appName)
+			}
+			if declarativeGuardApps[appName] {
+				askRules, _ := mf.Guard["ask_rules"].([]any)
+				if len(askRules) == 0 {
+					t.Errorf("apps/%s/app.json: missing guard.ask_rules", appName)
+				}
+				for idx, rawRule := range askRules {
+					rule, _ := rawRule.(map[string]any)
+					pat, _ := rule["pattern"].(string)
+					if _, err := regexp.Compile(pat); err != nil {
+						t.Errorf("apps/%s/app.json guard.ask_rules[%d] invalid RE2 pattern %q: %v", appName, idx, pat, err)
+					}
+				}
 			}
 		}
 	})

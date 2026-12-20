@@ -127,7 +127,7 @@ class SyncReleaseChecksumsTests(unittest.TestCase):
                 app_name = app_json.parent.name
                 manifest = json.loads(raw.decode("utf-8"))
                 self.assertEqual(manifest["version"], "0.9.0")
-                for plat, art in manifest["artifacts"].items():
+                for plat, art in manifest.get("artifacts", {}).items():
                     filename, digest = expected[(app_name, plat)]
                     self.assertEqual(
                         art["url"],

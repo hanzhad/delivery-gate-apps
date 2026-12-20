@@ -131,8 +131,9 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
         self.assertNotIn("has_python", workflow)
 
     def test_all_apps_are_go_only_with_no_legacy_python_files(self) -> None:
+        declarative_guards = {"host-tools-guard", "secrets-guard", "ssh-guard"}
         app_manifests = sorted((REPO_ROOT / "apps").glob("*/app.json"))
-        self.assertEqual(len(app_manifests), 20, "Expected 20 apps under apps/*/app.json")
+        self.assertEqual(len(app_manifests), 23, "Expected 23 apps under apps/*/app.json")
         self.assertEqual(
             list((REPO_ROOT / "apps").rglob("*.py")),
             [],
@@ -142,7 +143,8 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
         self.assertFalse((REPO_ROOT / "shared" / "dg_proto.py").exists())
         for manifest_path in app_manifests:
             app_dir = manifest_path.parent
-            self.assertTrue((app_dir / "main.go").is_file(), f"Missing main.go in {app_dir.name}")
+            if app_dir.name not in declarative_guards:
+                self.assertTrue((app_dir / "main.go").is_file(), f"Missing main.go in {app_dir.name}")
             raw = manifest_path.read_text(encoding="utf-8")
             self.assertNotIn(".py", raw, f"Legacy .py reference remains in {manifest_path}")
 

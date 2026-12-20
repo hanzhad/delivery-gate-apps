@@ -190,6 +190,19 @@ def _is_pure_skill(manifest: Mapping[str, Any]) -> bool:
     return kind == "skill" or (isinstance(provides, list) and provides == ["skill"])
 
 
+def _is_declarative_guard(manifest: Mapping[str, Any]) -> bool:
+    """Return True when the manifest declares a declarative-only guard app."""
+    if manifest.get("kind") != "guard" or manifest.get("provides") != ["guard"]:
+        return False
+    if manifest.get("command") or manifest.get("entrypoint"):
+        return False
+    guard = manifest.get("guard")
+    if not isinstance(guard, Mapping):
+        return False
+    ask_rules = guard.get("ask_rules")
+    return isinstance(ask_rules, list) and len(ask_rules) > 0
+
+
 def _validate_pure_skill_manifest(manifest: Mapping[str, Any], source: Path) -> None:
     """Enforce zero-code manifest rules for pure skill apps."""
     if manifest.get("kind") != "skill" or manifest.get("provides") != ["skill"]:
@@ -514,6 +527,18 @@ def compile_index(
             app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
             app_files.update(_validate_and_hash_skill_tree(app_dir, app_json_path))
             artifacts = manifest.get("artifacts") or {}
+        elif _is_declarative_guard(manifest):
+            raw_art = manifest.get("artifacts")
+            if raw_art is not None and (not isinstance(raw_art, Mapping) or len(raw_art) > 0):
+                raise ValueError(
+                    f"Declarative guard app must not declare artifacts in {app_json_path}"
+                )
+            app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
+            for doc_name in DOC_FILES:
+                doc_path = app_dir / doc_name
+                if doc_path.exists() or doc_path.is_symlink():
+                    app_files[doc_name] = _validate_doc_file(doc_path)
+            artifacts = {}
         else:
             app_files = _validate_manifest_files(app_dir, manifest, app_json_path)
             for doc_name in DOC_FILES:

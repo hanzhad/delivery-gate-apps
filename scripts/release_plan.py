@@ -27,12 +27,26 @@ GoRunner = Callable[[list[str], Path, dict[str, str]], None]
 
 
 def detect_app_runtime(app_dir: Path) -> str:
-    """Return 'go' when app_dir has Go entrypoints, otherwise 'python'."""
+    """Return 'go', 'declarative', or 'python' for an app directory."""
     if (app_dir / "main.go").is_file():
         return "go"
     cmd_dir = app_dir / "cmd"
     if cmd_dir.is_dir() and any(cmd_dir.rglob("*.go")):
         return "go"
+    app_json = app_dir / "app.json"
+    if app_json.is_file():
+        manifest = json.loads(app_json.read_text(encoding="utf-8"))
+        kind = manifest.get("kind")
+        provides = manifest.get("provides")
+        has_exec = bool(manifest.get("command") or manifest.get("entrypoint"))
+        guard = manifest.get("guard")
+        has_ask_rules = isinstance(guard, Mapping) and isinstance(guard.get("ask_rules"), list)
+        if not has_exec and (
+            kind == "skill"
+            or provides == ["skill"]
+            or (kind == "guard" and provides == ["guard"] and has_ask_rules)
+        ):
+            return "declarative"
     return "python"
 
 

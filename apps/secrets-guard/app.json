@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "name": "secrets-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Deny tool access to .env files, *.pem certificates, and *.key files while allowing env templates.",
+  "tags": [
+    "guard",
+    "secrets",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "guard": {
+    "ask_rules": [
+      {
+        "action": "deny",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\])\\.env(?:[\\s'\",;)]|$)",
+        "reason": "Secret file (.env) is protected by secrets-guard"
+      },
+      {
+        "action": "deny",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\])\\.env\\.(?:[^est\\s'\"/,;)]|e(?:$|[\\s'\",;)]|[^x\\s'\"/,;)]|x(?:$|[\\s'\",;)]|[^a\\s'\"/,;)]|a(?:$|[\\s'\",;)]|[^m\\s'\"/,;)]|m(?:$|[\\s'\",;)]|[^p\\s'\"/,;)]|p(?:$|[\\s'\",;)]|[^l\\s'\"/,;)]|l(?:$|[\\s'\",;)]|[^e\\s'\"/,;)]|e[^\\s'\"/,;)]))))))|s(?:$|[\\s'\",;)]|[^a\\s'\"/,;)]|a(?:$|[\\s'\",;)]|[^m\\s'\"/,;)]|m(?:$|[\\s'\",;)]|[^p\\s'\"/,;)]|p(?:$|[\\s'\",;)]|[^l\\s'\"/,;)]|l(?:$|[\\s'\",;)]|[^e\\s'\"/,;)]|e[^\\s'\"/,;)])))))|t(?:$|[\\s'\",;)]|[^e\\s'\"/,;)]|e(?:$|[\\s'\",;)]|[^m\\s'\"/,;)]|m(?:$|[\\s'\",;)]|[^p\\s'\"/,;)]|p(?:$|[\\s'\",;)]|[^l\\s'\"/,;)]|l(?:$|[\\s'\",;)]|[^a\\s'\"/,;)]|a(?:$|[\\s'\",;)]|[^t\\s'\"/,;)]|t(?:$|[\\s'\",;)]|[^e\\s'\"/,;)]|e[^\\s'\"/,;)]))))))))",
+        "reason": "Secret file (.env.*) is protected by secrets-guard"
+      },
+      {
+        "action": "deny",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\])[^\\s'\"(=/:\\\\]+\\.(?:pem|key)(?:[\\s'\",;)]|$)",
+        "reason": "Private key or certificate (*.pem, *.key) is protected by secrets-guard"
+      }
+    ]
+  },
+  "agent": {
+    "when_to_use": "Enable secrets-guard globally or in a project to block reads and writes of .env, *.pem, and *.key files.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "secrets-guard": {}
+      }
+    }
+  }
+}

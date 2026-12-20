@@ -108,6 +108,9 @@ def sync_release_checksums(
     for app_json_path in target_paths:
         app_name = app_json_path.parent.name
         manifest = json.loads(app_json_path.read_text(encoding="utf-8"))
+        if build_index._is_pure_skill(manifest) or build_index._is_declarative_guard(manifest):
+            manifests.append((app_json_path, manifest))
+            continue
         artifacts = manifest.get("artifacts", {})
         if not isinstance(artifacts, dict) or not artifacts:
             raise ValueError(f"{app_json_path}: missing artifacts map")
@@ -123,12 +126,12 @@ def sync_release_checksums(
     for app_json_path, manifest in manifests:
         app_name = app_json_path.parent.name
         manifest["version"] = clean_ver
-        artifacts = manifest["artifacts"]
-        assert isinstance(artifacts, dict)
-        for plat, art in artifacts.items():
-            filename, digest = checksums[(app_name, plat)]
-            art["url"] = f"https://github.com/{repo}/releases/download/{norm_tag}/{filename}"
-            art["sha256"] = digest
+        artifacts = manifest.get("artifacts")
+        if isinstance(artifacts, dict) and artifacts:
+            for plat, art in artifacts.items():
+                filename, digest = checksums[(app_name, plat)]
+                art["url"] = f"https://github.com/{repo}/releases/download/{norm_tag}/{filename}"
+                art["sha256"] = digest
         rendered = json.dumps(manifest, indent=2) + "\n"
         app_json_path.write_bytes(rendered.encode("utf-8"))
         updated_paths.append(app_json_path)
