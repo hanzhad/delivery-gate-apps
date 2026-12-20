@@ -335,3 +335,118 @@ func TestGuardCLISessionRewriteDoesNotBypassDenyOrAsk(t *testing.T) {
 		t.Fatalf("expected ask for park without --reason or --session, got %#v", res3.Decision)
 	}
 }
+
+func TestGuardMCPSessionIDInjectionAllTools(t *testing.T) {
+	tools := []string{
+		"exec", "write", "edit", "put", "read", "grep", "glob", "diff", "park", "release",
+		"slot_exec", "slot_write", "slot_edit", "slot_put", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_release",
+		"mcp_agent_devcontainers_orchestrator_exec",
+	}
+	holderTools := map[string]bool{
+		"park": true, "release": true, "slot_park": true, "slot_release": true,
+	}
+	workerCtx := map[string]any{
+		"is_coordinator":  false,
+		"session_id":      "worker-42",
+		"root_session_id": "root-99",
+	}
+	fallbackCtx := map[string]any{
+		"is_coordinator": false,
+		"session_id":     "solo-7",
+	}
+
+	for _, tool := range tools {
+		t.Run(tool+"/omitted_injects_root_session", func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_id": "slot-1"},
+				"context":   workerCtx,
+			}, "")
+			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+				t.Fatalf("expected rewrite for %s with omitted session_id, got %#v", tool, res.Decision)
+			}
+			if got := res.Decision.RewrittenArgs["session_id"]; got != "root-99" {
+				t.Fatalf("rewritten session_id for %s = %#v, want %q", tool, got, "root-99")
+			}
+		})
+
+		t.Run(tool+"/ctx_session_rewrites_to_root_session", func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_id": "slot-1", "session_id": "worker-42"},
+				"context":   workerCtx,
+			}, "")
+			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+				t.Fatalf("expected rewrite for %s with ctx session_id, got %#v", tool, res.Decision)
+			}
+			if got := res.Decision.RewrittenArgs["session_id"]; got != "root-99" {
+				t.Fatalf("rewritten session_id for %s = %#v, want %q", tool, got, "root-99")
+			}
+		})
+
+		t.Run(tool+"/fallback_to_session_id_without_root", func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_id": "slot-1"},
+				"context":   fallbackCtx,
+			}, "")
+			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+				t.Fatalf("expected rewrite for %s with fallback session_id, got %#v", tool, res.Decision)
+			}
+			if got := res.Decision.RewrittenArgs["session_id"]; got != "solo-7" {
+				t.Fatalf("rewritten session_id for %s = %#v, want %q", tool, got, "solo-7")
+			}
+		})
+
+		t.Run(tool+"/matching_root_session_passes_through", func(t *testing.T) {
+			args := map[string]any{"slot_id": "slot-1", "session_id": "root-99"}
+			if holderTools[tool] {
+				args["holder"] = "root-99"
+			}
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      args,
+				"context":   workerCtx,
+			}, "")
+			if res.Decision != nil {
+				t.Fatalf("expected nil decision for %s with matching root session_id, got %#v", tool, res.Decision)
+			}
+		})
+	}
+}
+
+func TestGuardMCPSessionIDRejectsForeignAndMissingContext(t *testing.T) {
+	tools := []string{
+		"exec", "write", "edit", "put", "read", "grep", "glob", "diff", "park", "release",
+		"slot_exec", "slot_write", "slot_edit", "slot_put", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_release",
+	}
+	workerCtx := map[string]any{
+		"is_coordinator":  false,
+		"session_id":      "worker-42",
+		"root_session_id": "root-99",
+	}
+
+	for _, tool := range tools {
+		t.Run(tool+"/foreign_session_denied", func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_id": "slot-1", "session_id": "foreign-999"},
+				"context":   workerCtx,
+			}, "")
+			if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+				t.Fatalf("expected deny for %s with foreign session_id, got %#v", tool, res.Decision)
+			}
+		})
+
+		t.Run(tool+"/missing_context_session_denied", func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_id": "slot-1"},
+				"context":   map[string]any{"is_coordinator": false},
+			}, "")
+			if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+				t.Fatalf("expected deny for %s with empty context session, got %#v", tool, res.Decision)
+			}
+		})
+	}
+}

@@ -21,6 +21,7 @@ var (
 	genericHolders       = setOf("agent", "worker", "coordinator", "subagent", "user", "default", "owner", "main", "assistant")
 	roSearchTools        = setOf("read_file", "grep_search", "find_by_name", "list_dir", "slot_read", "slot_grep", "slot_glob", "read", "grep", "glob")
 	mcpBindTools         = setOf("acquire", "resume", "park", "release", "slot_acquire", "slot_resume", "slot_park", "slot_release")
+	mcpSessionTools      = setOf("exec", "write", "edit", "put", "read", "grep", "glob", "diff", "slot_exec", "slot_write", "slot_edit", "slot_put", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_status")
 	coordMutTools        = setOf("slot_write", "slot_edit", "slot_put", "write", "edit", "put")
 	slotExecTools        = setOf("slot_exec", "exec")
 	cliOperatorBlocked   = setOf("auth-unlock", "auth-lock", "auth-status", "daemon", "pause", "quota", "rescue", "reap", "gc")
@@ -395,34 +396,33 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 		return sdk.GuardDenyResult("coordinator barrier")
 	}
 
-	if mcpBindTools[ts] {
-		if argMap, ok := args.(map[string]any); ok {
-			eff := strings.TrimSpace(firstNonEmpty(strVal(ctx["root_session_id"]), strVal(ctx["session_id"])))
-			ctxSID := strings.TrimSpace(strVal(ctx["session_id"]))
-			if eff == "" {
-				return sdk.GuardDenyResult("missing root_session_id for " + ts)
-			}
-			fields := []string{"holder"}
-			if ts == "acquire" || ts == "resume" || ts == "slot_acquire" || ts == "slot_resume" {
-				fields = []string{"holder", "session_id"}
-			}
-			rw := map[string]any{}
-			for _, f := range fields {
-				rawVal, exists := argMap[f]
-				sv := strings.TrimSpace(strVal(rawVal))
-				if !exists || rawVal == nil || sv == "" {
+	if mcpBindTools[ts] || mcpSessionTools[ts] || strings.HasPrefix(ts, "slot_") {
+		argMap, _ := args.(map[string]any)
+		eff := strings.TrimSpace(firstNonEmpty(strVal(ctx["root_session_id"]), strVal(ctx["session_id"])))
+		ctxSID := strings.TrimSpace(strVal(ctx["session_id"]))
+		if eff == "" {
+			return sdk.GuardDenyResult("missing root_session_id for " + ts)
+		}
+		fields := []string{"session_id"}
+		if mcpBindTools[ts] {
+			fields = []string{"holder", "session_id"}
+		}
+		rw := map[string]any{}
+		for _, f := range fields {
+			rawVal, exists := argMap[f]
+			sv := strings.TrimSpace(strVal(rawVal))
+			if !exists || rawVal == nil || sv == "" {
+				rw[f] = eff
+			} else if sv != eff {
+				if (ctxSID != "" && sv == ctxSID) || (f == "holder" && genericHolders[strings.ToLower(sv)]) {
 					rw[f] = eff
-				} else if sv != eff {
-					if (ctxSID != "" && sv == ctxSID) || (f == "holder" && genericHolders[strings.ToLower(sv)]) {
-						rw[f] = eff
-					} else {
-						return sdk.GuardDenyResult("foreign " + f + " for " + ts)
-					}
+				} else {
+					return sdk.GuardDenyResult("foreign " + f + " for " + ts)
 				}
 			}
-			if len(rw) > 0 {
-				return sdk.GuardRewriteResult("bind "+ts+" to session", "", rw)
-			}
+		}
+		if len(rw) > 0 {
+			return sdk.GuardRewriteResult("bind "+ts+" to session", "", rw)
 		}
 	}
 
