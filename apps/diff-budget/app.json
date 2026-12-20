@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "diff-budget",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -47,18 +47,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.3/diff-budget-0.8.3-windows-amd64.zip",
-      "sha256": "3e1d60eb13c40767092786e0fede92ccff29fb13d1bb3b8b033be99c067238c0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-windows-amd64.zip",
+      "sha256": "bfa0fcaba1d6a3719e9f826831fec3fdff5c7a0a7f99d92e829861d05ad5e4ad",
       "entrypoint": "diff-budget.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.3/diff-budget-0.8.3-linux-amd64.tar.gz",
-      "sha256": "1fe5320732d305a0bd78616ab6328ef918c817f3a5b50c1a4b6f4d6abff90c5d",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-linux-amd64.tar.gz",
+      "sha256": "297075e2389af8949d65baef1b37f2000af2021a394f24249bc9dc6a6822a562",
       "entrypoint": "diff-budget"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.3/diff-budget-0.8.3-darwin-arm64.tar.gz",
-      "sha256": "5569467aba245d5036aed84cf9c64f6ce1fe76f265b1b848ea58051f5786b188",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-darwin-arm64.tar.gz",
+      "sha256": "eb6456a9168d37b4c3dd075991dde16a147d79987fcb2ebd324307e5a4fcb1b4",
       "entrypoint": "diff-budget"
     }
   },
