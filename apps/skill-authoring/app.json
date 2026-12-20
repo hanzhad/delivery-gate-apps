@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "skill-authoring",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Author, refactor, and audit Antigravity skill bundles with strict verb routing, progressive disclosure, and compliance checks.",
+  "tags": [
+    "skill",
+    "authoring",
+    "documentation",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when creating a new SKILL.md, splitting an oversized skill, adding multi-stack references, or auditing a skill bundle.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "skill-authoring": {}
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "fast-tests",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Author defect-falsifying millisecond zero-boot tests, boundary matrices, semantic snapshots, and contract-verified fakes.",
+  "tags": [
+    "skill",
+    "testing",
+    "fast-tests",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when writing new unit, service, CLI, HTTP, template, or UI tests, hardening vacuous assertions, or replacing slow browser checks with in-process snapshots.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "fast-tests": {}
+      }
+    }
+  }
+}

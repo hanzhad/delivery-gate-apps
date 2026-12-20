@@ -430,6 +430,37 @@
         ]
       }
     },
+    "fast-tests": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Author defect-falsifying millisecond zero-boot tests, boundary matrices, semantic snapshots, and contract-verified fakes.",
+      "tags": [
+        "skill",
+        "testing",
+        "fast-tests",
+        "global"
+      ],
+      "readme": "apps/fast-tests/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/fast-tests/app.json",
+      "manifest_sha256": "0d54c888deae2b4c304b7bf952c18a0e4f5d3a2e173aa1d387fa0ce2ea4dd826",
+      "files": {
+        "SKILL.md": "9e9fc1467f6c635288fa7f565e7157ffab77c09b4df4cde11a51cbfe37ba6617",
+        "references/fakes-and-e2e-cap.md": "59f6579559a6694499595d434a04bbaa75a876ac464dafc9444420cf0f668f76",
+        "references/fault-falsification.md": "3fb3843e8b5480c1b8c08218677bcd01c8ea4449cd4146ec4bec70a5d1cbe8f0",
+        "references/stack-snapshots.md": "3a8b876edb32490742ffd4c3726e98ea7b1a022fc951b671a20ac1eff65db26f"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "github": {
       "version": "0.8.4",
       "api_version": 1,
@@ -681,6 +712,35 @@
         }
       }
     },
+    "pin-vault": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Store, inspect, and unlock local PIN-protected secrets via pin-vault and pipe tokens to receivers on stdin.",
+      "tags": [
+        "skill",
+        "secrets",
+        "pin-vault",
+        "security",
+        "global"
+      ],
+      "readme": "apps/pin-vault/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pin-vault/app.json",
+      "manifest_sha256": "7cbeb51b4d7d46179ecc08eddc60ccef5b185425b083876089d1a6fded3ac29e",
+      "files": {
+        "SKILL.md": "5dbbb64772ebcb443bb3fadbdaccf52c46e0f22a1024d786a5f92699a5f9960d"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "pr-auto-assign": {
       "version": "0.8.4",
       "api_version": 1,
@@ -846,6 +906,35 @@
         }
       }
     },
+    "skill-authoring": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Author, refactor, and audit Antigravity skill bundles with strict verb routing, progressive disclosure, and compliance checks.",
+      "tags": [
+        "skill",
+        "authoring",
+        "documentation",
+        "global"
+      ],
+      "readme": "apps/skill-authoring/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/skill-authoring/app.json",
+      "manifest_sha256": "1ebc740095f5c468b8a71f57ac359bc51619d98a702a881724cf760465257b1c",
+      "files": {
+        "SKILL.md": "b75e23a549236aadedc42692ef9ec521d6ca7b4373450132aa6db07960a6d762",
+        "references/templates-and-checklist.md": "2621ea2392c6effe785e2c8d6deaa14d0d22cf6713ee1bd3021ee50906a6b0b8"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "ssh-guard": {
       "version": "0.1.0",
       "api_version": 1,
@@ -957,6 +1046,37 @@
         }
       }
     },
+    "test-audit": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Audit existing test suites and CI pipelines to specify behavior-preserving overhauls across any stack.",
+      "tags": [
+        "skill",
+        "testing",
+        "audit",
+        "ci",
+        "global"
+      ],
+      "readme": "apps/test-audit/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-audit/app.json",
+      "manifest_sha256": "f91c4ea4e18a1ba23ffbd147ec6a2a54983901d1c85ca1327d1b5fd275e75102",
+      "files": {
+        "SKILL.md": "f3ff19c8d486432d5305fa419af8018a69d8bce53136fb6986bd50f0927f1252",
+        "references/db-and-ci-contracts.md": "1cfaa7f6971408b500d26b76fe84f66a93070429aec39c89cbc9c0bbd18f2e4c",
+        "references/ledger-and-waves.md": "ce812012986a18c4d898b18d31049bf481947952b11d8a0bc2185ab07f687ee3"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "test-writer": {
       "version": "0.8.4",
       "api_version": 1,
@@ -1012,6 +1132,66 @@
           ]
         }
       }
+    },
+    "ui-architecture": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Enforce a three-zone compositional UI primitive DAG and DESIGN.md token locks in under 50 ms across four stacks.",
+      "tags": [
+        "skill",
+        "ui",
+        "architecture",
+        "design-system",
+        "global"
+      ],
+      "readme": "apps/ui-architecture/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-architecture/app.json",
+      "manifest_sha256": "8f7633fe9e014b6ab243232020ddb9a60233b594ff65fc4e9b367c216784b866",
+      "files": {
+        "SKILL.md": "1c5f7655e2254a0f7009a2a4d86a8d404c1f333970a76657e4a50c6904ec2eea",
+        "references/stack-zone-linters.md": "6f562fdb56e85d125ee0d6ae648c721b2f0deba6130f4c76656cbb7f898d4193"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
+    "ui-delivery": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "summary": "Orchestrate end-to-end UI/UX redesigns and multi-screen rebuilds from Stitch DESIGN.md to millisecond-verified code.",
+      "tags": [
+        "skill",
+        "ui",
+        "design",
+        "delivery",
+        "global"
+      ],
+      "readme": "apps/ui-delivery/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-delivery/app.json",
+      "manifest_sha256": "e2bd148d71c877adb2523dbe2e898dea568014bffa19ba538e8eec03a0ddd2dc",
+      "files": {
+        "SKILL.md": "a5716eda51b53e98198147346558026e33e5441efdf66f0a8a48a0dbaa4ea6d2",
+        "references/anti-slop-archetypes.md": "43dab284f6652a821d5633c7d644e1e823cf0743f5c77c43d674c94c12710cc5"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
     }
   },
   "presets": {
