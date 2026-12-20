@@ -472,6 +472,48 @@ func TestFSEditPreservesWhitespaceOnlyValues(t *testing.T) {
 	}
 }
 
+func TestAcquireAndResumePopulateRepoFromSlot(t *testing.T) {
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, _ := decodeIPC(t, cmd, stdin)
+		switch method {
+		case "acquire":
+			return 0, ipcOK(map[string]any{
+				"slot_id": "slot-cross-1",
+				"holder":  "root-1",
+				"state":   "active",
+				"repos": []any{
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/hanzhad/handbook.git"},
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git", "branch": "fix/ado"},
+				},
+			}), "", nil
+		case "resume":
+			return 0, ipcOK(map[string]any{
+				"slot_id":   "slot-cross-1",
+				"holder":    "root-1",
+				"state":     "active",
+				"repo_root": "/projects/hanzhad/delivery-gate-apps",
+			}), "", nil
+		default:
+			return 1, "", "unexpected ipc method: " + method, nil
+		}
+	})
+	initApp(t, app, map[string]any{"repo": "acme/host", "options": map[string]any{"transport": "docker"}}, map[string]any{})
+
+	acq, perr := rpc(t, app, "workspace.acquire", map[string]any{
+		"project_root": "hanzhad/delivery-gate-apps", "holder": "root-1", "session_id": "w-1",
+	})
+	if perr != nil || acq["repo"] != "hanzhad/delivery-gate-apps" {
+		t.Fatalf("acquire repo mismatch: got=%#v err=%v", acq, perr)
+	}
+
+	res, perr := rpc(t, app, "workspace.resume", map[string]any{
+		"project_root": "hanzhad/delivery-gate-apps", "workspace_id": "slot-cross-1", "holder": "root-1", "session_id": "w-1",
+	})
+	if perr != nil || res["repo"] != "hanzhad/delivery-gate-apps" {
+		t.Fatalf("resume repo mismatch: got=%#v err=%v", res, perr)
+	}
+}
+
 func TestSDKAppContract(t *testing.T) {
 	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
 		_, app := newADOApp(nil)
