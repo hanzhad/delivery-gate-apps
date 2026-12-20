@@ -138,7 +138,7 @@ func (a *adoApp) acquire(p map[string]any) (any, error) {
 	if sid == "" {
 		return nil, sdk.BlockedInfraError("ipc acquire returned no slot_id", nil)
 	}
-	res := adostate.LeaseDict(sid, firstNonEmpty(root, "."), firstNonEmpty(strVal(d["holder"]), holder), adostate.SHA256Hex(sidIn), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), "")
+	res := adostate.LeaseDict(sid, firstNonEmpty(root, "."), firstNonEmpty(strVal(d["holder"]), holder), adostate.SHA256Hex(sidIn), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), adostate.SlotRepo(d))
 	res["devcontainer_source"], res["devcontainer_sha256"] = strVal(d["devcontainer_source"]), strVal(d["devcontainer_sha256"])
 	return res, nil
 }
@@ -169,7 +169,7 @@ func (a *adoApp) resume(p map[string]any) (any, error) {
 		return nil, err
 	}
 	delete(d, "lease_token")
-	return adostate.LeaseDict(firstNonEmpty(strVal(d["slot_id"]), wid), root, firstNonEmpty(strVal(d["holder"]), holder), firstNonEmpty(adostate.SHA256Hex(sidIn), strVal(d["session_sha256"])), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), ""), nil
+	return adostate.LeaseDict(firstNonEmpty(strVal(d["slot_id"]), wid), root, firstNonEmpty(strVal(d["holder"]), holder), firstNonEmpty(adostate.SHA256Hex(sidIn), strVal(d["session_sha256"])), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), adostate.SlotRepo(d)), nil
 }
 
 func (a *adoApp) status(p map[string]any) (any, error) {

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -388,6 +389,84 @@ func SlotBranch(s map[string]any) string {
 	return ""
 }
 
+var repoRootRe = regexp.MustCompile(`(?:^|/)projects/([^/\s]+)/([^/\s]+)/?$`)
+
+func validRepoSeg(seg string) bool {
+	return seg != "" && seg != "." && seg != ".."
+}
+
+func splitOwnerRepo(rawPath string) (string, bool) {
+	p := strings.TrimSuffix(strings.Trim(rawPath, "/"), ".git")
+	p = strings.Trim(p, "/")
+	parts := strings.Split(p, "/")
+	if len(parts) == 2 && validRepoSeg(parts[0]) && validRepoSeg(parts[1]) {
+		return parts[0] + "/" + parts[1], true
+	}
+	return "", false
+}
+
+func normalizeRemoteRepo(raw string) string {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return ""
+	}
+	if strings.Contains(u, "://") {
+		parsed, err := url.Parse(u)
+		if err != nil || strings.EqualFold(parsed.Scheme, "file") {
+			return u
+		}
+		if slug, ok := splitOwnerRepo(parsed.Path); ok {
+			return slug
+		}
+		return u
+	}
+	if at := strings.Index(u, "@"); at >= 0 {
+		if colon := strings.Index(u[at+1:], ":"); colon >= 0 {
+			if slug, ok := splitOwnerRepo(u[at+1+colon+1:]); ok {
+				return slug
+			}
+		}
+	}
+	return u
+}
+
+// SlotRepo returns the normalized owner/repo (or raw remote_url) from a slot status object.
+func SlotRepo(s map[string]any) string {
+	if s == nil {
+		return ""
+	}
+	if repo := strings.TrimSpace(strVal(s["repo"])); repo != "" {
+		return repo
+	}
+	fallback := ""
+	for _, r := range toSlice(s["repos"]) {
+		rm, ok := r.(map[string]any)
+		if !ok {
+			continue
+		}
+		remote := strings.TrimSpace(strVal(rm["remote_url"]))
+		if remote == "" {
+			continue
+		}
+		norm := normalizeRemoteRepo(remote)
+		if strings.EqualFold(strings.TrimSpace(strVal(rm["mode"])), "rw") {
+			return norm
+		}
+		if fallback == "" {
+			fallback = norm
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	if root := strings.ReplaceAll(strings.TrimSpace(strVal(s["repo_root"])), "\\", "/"); root != "" {
+		if m := repoRootRe.FindStringSubmatch(root); len(m) == 3 && validRepoSeg(m[1]) && validRepoSeg(m[2]) {
+			return m[1] + "/" + m[2]
+		}
+	}
+	return ""
+}
+
 // SlotRepoHead returns the first non-empty repo head_sha from a slot status object.
 func SlotRepoHead(s map[string]any) string {
 	for _, r := range toSlice(s["repos"]) {
@@ -407,7 +486,7 @@ func CollectLeases(d map[string]any, root, targetWID string) []map[string]any {
 		if !ok || sid == "" || !SlotMatch(sid, targetWID) {
 			continue
 		}
-		out = append(out, LeaseDict(sid, firstNonEmpty(strVal(s["repo_root"]), root), strVal(s["holder"]), strVal(s["session_sha256"]), SlotBranch(s), MapState(strVal(s["state"])), strVal(s["repo"])))
+		out = append(out, LeaseDict(sid, firstNonEmpty(strVal(s["repo_root"]), root), strVal(s["holder"]), strVal(s["session_sha256"]), SlotBranch(s), MapState(strVal(s["state"])), SlotRepo(s)))
 	}
 	return out
 }
