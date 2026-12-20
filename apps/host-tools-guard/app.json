@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "name": "host-tools-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
+  "tags": [
+    "guard",
+    "host-tools",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "guard": {
+    "ask_rules": [
+      {
+        "action": "ask",
+        "exec_only": true,
+        "pattern": "(?i)(?:^|\\s|[/\\\\])(?:sudo|winget|choco)(?:\\.exe|\\.cmd|\\.bat)?(?:\\s|$)",
+        "reason": "Confirm host tool invocation (sudo, winget, or choco)"
+      }
+    ]
+  },
+  "agent": {
+    "when_to_use": "Enable host-tools-guard globally or in a project to require confirmation before running sudo, winget, or choco.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "host-tools-guard": {}
+      }
+    }
+  }
+}

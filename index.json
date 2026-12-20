@@ -520,6 +520,34 @@
         "plan_sync"
       ]
     },
+    "host-tools-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
+      "tags": [
+        "guard",
+        "host-tools",
+        "security",
+        "global"
+      ],
+      "readme": "apps/host-tools-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-tools-guard/app.json",
+      "manifest_sha256": "11bd4a7c60be6066557a2c75b680d58835200ac968a8a28e3403e5d9d4496f26",
+      "files": {
+        "AGENTS.md": "0639b4fd324fae0b4f6cdf12e287d4184f95ddefc627a9b0f808980cb3e37353"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "human-approval": {
       "version": "0.8.3",
       "api_version": 1,
@@ -747,6 +775,34 @@
         }
       }
     },
+    "secrets-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Deny tool access to .env files, *.pem certificates, and *.key files while allowing env templates.",
+      "tags": [
+        "guard",
+        "secrets",
+        "security",
+        "global"
+      ],
+      "readme": "apps/secrets-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/secrets-guard/app.json",
+      "manifest_sha256": "887a3c4dda8fb0de818c83de70b61e8a4030ca53bb0e1f11f3c812974360d71f",
+      "files": {
+        "AGENTS.md": "f95b8e42d70c5ed281429809d35b42c4328b49612542a90be1a5487a08a824f0"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "self-review": {
       "version": "0.8.3",
       "api_version": 1,
@@ -789,6 +845,34 @@
           "entrypoint": "self-review"
         }
       }
+    },
+    "ssh-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "summary": "Deny tool access to ~/.ssh and .ssh credential paths while allowing ssh CLI invocations.",
+      "tags": [
+        "guard",
+        "ssh",
+        "security",
+        "global"
+      ],
+      "readme": "apps/ssh-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ssh-guard/app.json",
+      "manifest_sha256": "e6eddee324c43407036987734a841f05906f39334176afcbf14dcf10444fdc66",
+      "files": {
+        "AGENTS.md": "a62c9a2d11ababdd812a0c422a074622a57e278c09561941e95625c5b3b0faed"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
     },
     "starter": {
       "version": "0.8.3",

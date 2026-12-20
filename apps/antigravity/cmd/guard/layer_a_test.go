@@ -11,11 +11,6 @@ func TestLayerASecretsAndAllowedEnvTemplates(t *testing.T) {
 	stateDir := filepath.Join(tmp, "state")
 
 	for _, sec := range []string{
-		".env",
-		".env.production",
-		"~/.ssh/id_ed25519",
-		"cert.pem",
-		"priv.key",
 		".delivery-gate/.env",
 		".delivery-gate/.gitignore",
 		".delivery-gate/rules",
@@ -23,14 +18,28 @@ func TestLayerASecretsAndAllowedEnvTemplates(t *testing.T) {
 	} {
 		res := evalLayerA("read_file", map[string]any{"TargetFile": sec}, tmp, homeDir, stateDir, false)
 		if res["decision"] != "deny" {
-			t.Fatalf("secret %q: decision = %v, want deny", sec, res["decision"])
+			t.Fatalf("self-protection path %q: decision = %v, want deny", sec, res["decision"])
 		}
 	}
 
-	for _, allowed := range []string{".env.example", ".env.sample", ".env.template", ".delivery-gate/config.json"} {
-		res := evalLayerA("read_file", map[string]any{"TargetFile": allowed}, tmp, homeDir, stateDir, false)
-		if res["decision"] != "allow" {
-			t.Fatalf("allowed path %q: decision = %v, want allow", allowed, res["decision"])
+	for _, allowed := range []string{
+		"~/.ssh/mediastick",
+		"~/.ssh/id_ed25519",
+		".env",
+		".env.local",
+		".env.production",
+		"server.key",
+		"cert.pem",
+		".env.example",
+		".env.sample",
+		".env.template",
+		".delivery-gate/config.json",
+	} {
+		for _, tool := range []string{"read_file", "write_file"} {
+			res := evalLayerA(tool, map[string]any{"TargetFile": allowed}, tmp, homeDir, stateDir, false)
+			if res["decision"] != "allow" {
+				t.Fatalf("%s allowed path %q: decision = %v, want allow", tool, allowed, res["decision"])
+			}
 		}
 	}
 }
@@ -100,11 +109,6 @@ func TestLayerAShellUnwrappingHostToolsAndTrustCLI(t *testing.T) {
 	stateDir := filepath.Join(tmp, "state")
 
 	for _, cmd := range []string{
-		`bash -c "sudo apt update"`,
-		`env FOO=1 sh -c "winget install foo"`,
-		`pwsh -Command "choco upgrade bar"`,
-		`pwsh -ExecutionPolicy Bypass -Command "sudo apt update"`,
-		`cmd /c sudo whoami`,
 		`delivery-gate app install demo`,
 		`delivery-gate app source add https://example.com/index.json --name corp`,
 		`delivery-gate preset update official/base`,
@@ -125,6 +129,14 @@ func TestLayerAShellUnwrappingHostToolsAndTrustCLI(t *testing.T) {
 	}
 
 	for _, safeCmd := range []string{
+		"sudo apt update",
+		"winget install foo",
+		"choco install bar",
+		`bash -c "sudo apt update"`,
+		`env FOO=1 sh -c "winget install foo"`,
+		`pwsh -Command "choco upgrade bar"`,
+		`pwsh -ExecutionPolicy Bypass -Command "sudo apt update"`,
+		`cmd /c sudo whoami`,
 		"delivery-gate app list",
 		"delivery-gate config get --resolved",
 		"git status 2>&1",

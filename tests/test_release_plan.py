@@ -26,6 +26,32 @@ import sync_release_checksums  # noqa: E402
 def _write_app(root: Path, name: str, *, runtime: str = "python", extra_cmd: str = "") -> Path:
     app_dir = root / "apps" / name
     app_dir.mkdir(parents=True, exist_ok=True)
+    if runtime == "declarative":
+        manifest = {
+            "schema": 1,
+            "name": name,
+            "version": "0.5.3",
+            "api_version": 1,
+            "kind": "guard",
+            "provides": ["guard"],
+            "scopes": ["global", "project"],
+            "summary": f"Declarative guard app {name}.",
+            "tags": ["guard"],
+            "guard": {
+                "ask_rules": [
+                    {
+                        "action": "ask",
+                        "exec_only": True,
+                        "pattern": r"(?:^|\s)sudo(?:\s|$)",
+                        "reason": "confirm sudo",
+                    }
+                ]
+            },
+        }
+        (app_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+        (app_dir / "README.md").write_text(f"# {name}\n", encoding="utf-8")
+        (app_dir / "AGENTS.md").write_text(f"# {name}\n\nGuard rules.\n", encoding="utf-8")
+        return app_dir
     manifest = {
         "schema": 1,
         "name": name,
@@ -381,13 +407,45 @@ class ReleasePlanTests(unittest.TestCase):
         self.assertNotIn("scripts/build_nuitka.py", workflow)
         self.assertIn("--incremental", workflow)
 
+    def test_declarative_guard_runtime_and_release_plan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_app(root, "alpha-go", runtime="go")
+            _write_app(root, "gamma-py", runtime="python")
+            _write_app(root, "demo-guard", runtime="declarative")
+
+            self.assertEqual(
+                release_plan.detect_app_runtime(root / "apps" / "demo-guard"),
+                "declarative",
+            )
+            self.assertEqual(
+                release_plan.discover_apps(root),
+                {
+                    "alpha-go": "go",
+                    "demo-guard": "declarative",
+                    "gamma-py": "python",
+                },
+            )
+
+            only_guard = release_plan.plan_release(root, ["apps/demo-guard/app.json"])
+            self.assertEqual(only_guard["go_apps"], [])
+            self.assertEqual(only_guard["python_apps"], [])
+            self.assertFalse(only_guard["has_go"])
+            self.assertFalse(only_guard["has_python"])
+
+            forced = release_plan.plan_release(root, [], force_all=True)
+            self.assertEqual(forced["go_apps"], ["alpha-go"])
+            self.assertEqual(forced["python_apps"], ["gamma-py"])
+            self.assertNotIn("demo-guard", forced["go_apps"])
+            self.assertNotIn("demo-guard", forced["python_apps"])
+
     def test_repo_discovers_all_20_apps_as_go(self) -> None:
         discovered = release_plan.discover_apps(REPO_ROOT)
-        self.assertEqual(len(discovered), 20)
-        self.assertTrue(
-            all(runtime == "go" for runtime in discovered.values()),
-            f"Expected all apps to be Go, got: {discovered}",
-        )
+        self.assertEqual(len(discovered), 23)
+        declarative_apps = {name for name, rt in discovered.items() if rt == "declarative"}
+        go_apps = {name for name, rt in discovered.items() if rt == "go"}
+        self.assertEqual(declarative_apps, {"ssh-guard", "secrets-guard", "host-tools-guard"})
+        self.assertEqual(len(go_apps), 20)
 
 
 if __name__ == "__main__":

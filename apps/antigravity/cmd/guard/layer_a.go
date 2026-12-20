@@ -34,7 +34,6 @@ var (
 	pathKeys   = []string{"TargetFile", "target_file", "Path", "path", "file_path", "AbsolutePath", "DirectoryPath", "SearchPath", "SearchDirectory", "target_path", "destination", "dest", "source", "src"}
 	mutCmds    = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp", "set-content", "add-content", "out-file", "remove-item", "move-item", "copy-item", "new-item", "rename-item", "clear-content", "del", "erase", "rd", "copy", "move", "ren", "rename")
 	mutGit     = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")
-	repCmds    = setOf("sudo", "winget", "choco")
 	envOK      = setOf(".env.example", ".env.sample", ".env.template")
 	pwValFlags = setOf("-executionpolicy", "-ep", "-windowstyle", "-w", "-outputformat", "-of", "-inputformat", "-if", "-workingdirectory", "-wd", "-configurationname", "-settingsfile", "-custompipename")
 	decRank    = map[string]int{"allow": 0, "rewrite": 1, "ask": 2, "force_ask": 2, "deny": 3}
@@ -344,23 +343,12 @@ func splitFlagVals(raw string) []string {
 	return []string{s}
 }
 
-func secHit(raw, sshHome string) string {
+func secHit(raw string) string {
 	for _, it := range splitFlagVals(raw) {
 		if it == "" {
 			continue
 		}
 		lo := multiSlashRe.ReplaceAllString(normSlash(expandHomeVars(it)), "/")
-		if lo == "~/.ssh" || lo == ".ssh" || strings.HasPrefix(lo, "~/.ssh/") || strings.HasPrefix(lo, ".ssh/") ||
-			strings.Contains(lo, "/.ssh/") || strings.HasSuffix(lo, "/.ssh") || inDir(lo, sshHome) {
-			return "~/.ssh/**"
-		}
-		base := path.Base(strings.TrimRight(lo, "/"))
-		if base == ".env" || (strings.HasPrefix(base, ".env.") && !envOK[base]) {
-			return ".env"
-		}
-		if len(base) > 4 && (strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key")) {
-			return "*" + base[len(base)-4:]
-		}
 		for _, m := range dgSubRe.FindAllStringSubmatch(lo, -1) {
 			sub := ""
 			if len(m) > 1 && strings.Trim(m[1], "/") != "" {
@@ -504,8 +492,8 @@ func mergeDecision(cur, nxt map[string]any) map[string]any {
 	return cur
 }
 
-func checkPathToken(raw, cwd, sshHome, gh, homeDir, stateDir string, mut, hasCfg bool) map[string]any {
-	if hit := secHit(raw, sshHome); hit != "" {
+func checkPathToken(raw, cwd, gh, homeDir, stateDir string, mut, hasCfg bool) map[string]any {
+	if hit := secHit(raw); hit != "" {
 		return map[string]any{"decision": "deny", "reason": fmt.Sprintf("secret (%s)", hit)}
 	}
 	if mut {
@@ -522,11 +510,10 @@ func checkPathToken(raw, cwd, sshHome, gh, homeDir, stateDir string, mut, hasCfg
 func evalLayerA(ts string, ea map[string]any, cwd, homeDir, stateDir string, hasCfg bool) map[string]any {
 	dec := map[string]any{"decision": "allow"}
 	home, _ := os.UserHomeDir()
-	sshHome := strings.TrimRight(normSlash(filepath.Join(home, ".ssh")), "/")
 	gh := strings.TrimRight(normSlash(filepath.Join(home, ".gemini", "config", "plugins", "delivery-gate")), "/")
 
 	for _, p := range extractPaths(ea) {
-		if deny := checkPathToken(p, cwd, sshHome, gh, homeDir, stateDir, mutTools[ts], hasCfg); deny != nil {
+		if deny := checkPathToken(p, cwd, gh, homeDir, stateDir, mutTools[ts], hasCfg); deny != nil {
 			return deny
 		}
 	}
@@ -576,12 +563,9 @@ func evalLayerA(ts string, ea map[string]any, cwd, homeDir, stateDir string, has
 		}
 		mut := mutTools[ts] || (ts == "run_command" && isCmdMut(toks, hasRedir(kp) || hasRedir(sp)))
 		for _, st := range append(append([]shellTok{}, kp...), sp...) {
-			if deny := checkPathToken(st.text, cwd, sshHome, gh, homeDir, stateDir, mut, hasCfg); deny != nil {
+			if deny := checkPathToken(st.text, cwd, gh, homeDir, stateDir, mut, hasCfg); deny != nil {
 				return deny
 			}
-		}
-		if ts == "run_command" && repCmds[cmdName(toks[0])] {
-			return map[string]any{"decision": "force_ask", "reason": fmt.Sprintf("confirm host tool '%s'", cmdName(toks[0]))}
 		}
 		if reason := trustCLIReason(toks); reason != "" {
 			return map[string]any{"decision": "force_ask", "reason": reason}

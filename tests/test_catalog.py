@@ -50,7 +50,12 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "claude-code": REPO_ROOT / "apps" / "claude-code" / "main.go",
     "cursor": REPO_ROOT / "apps" / "cursor" / "main.go",
 }
-AGENT_FACING_APPS = frozenset(APP_ENTRYPOINTS) - {"antigravity", "claude-code", "cursor"}
+DECLARATIVE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
+AGENT_FACING_APPS = (frozenset(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS) - {
+    "antigravity",
+    "claude-code",
+    "cursor",
+}
 
 
 def _sha256(path: Path) -> str:
@@ -99,8 +104,9 @@ class CatalogValidationTests(unittest.TestCase):
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertEqual(index["schema"], 1)
         self.assertEqual(index["name"], "official")
-        self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS))
+        self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS)
         self.assertEqual(len(APP_ENTRYPOINTS), 20)
+        self.assertEqual(len(DECLARATIVE_GUARD_APPS), 3)
         self.assertTrue(
             all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
             "Every catalog app entrypoint must be a Go main.go file",
@@ -130,7 +136,10 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(
                 entry["prerequisites"], manifest["agent"]["prerequisites"]
             )
-            self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
+            if name in DECLARATIVE_GUARD_APPS:
+                self.assertEqual(entry["artifacts"], {}, f"{name} must have empty artifacts")
+            else:
+                self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
             entry_files = entry.get("files", {})
             for doc_name in ("AGENTS.md", "SKILL.md"):
                 doc_path = REPO_ROOT / "apps" / name / doc_name
@@ -159,7 +168,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertTrue(meta["url"].endswith(f"/presets/{name}/preset.json"))
 
     def test_every_app_json_schema_and_portable_config_example(self) -> None:
-        for name in APP_ENTRYPOINTS:
+        for name in sorted(set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS):
             app_dir = REPO_ROOT / "apps" / name
             self.assertTrue((app_dir / "README.md").is_file(), f"missing README in {name}")
             if name in AGENT_FACING_APPS:
@@ -1173,6 +1182,127 @@ class CatalogValidationTests(unittest.TestCase):
             (skill_dir / "templates" / "overflow.txt").write_bytes(b"z")
             with self.assertRaises(ValueError, msg="total static > 2 MiB"):
                 build_index.compile_index(copy_root)
+
+    def test_declarative_global_guard_apps_and_re2_rules(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        lookaround_re = re.compile(r"\(\?(?:[=!]|<[=!])")
+
+        compiled_rules: dict[str, list[tuple[dict[str, Any], re.Pattern[str]]]] = {}
+        for name in sorted(DECLARATIVE_GUARD_APPS):
+            self.assertIn(name, index["apps"], f"{name} missing from index.json")
+            entry = index["apps"][name]
+            self.assertEqual(entry["kind"], "guard", name)
+            self.assertEqual(entry["provides"], ["guard"], name)
+            self.assertEqual(entry.get("scopes"), ["global", "project"], name)
+            self.assertEqual(entry["artifacts"], {}, name)
+
+            app_dir = REPO_ROOT / "apps" / name
+            readme_path = app_dir / "README.md"
+            agents_path = app_dir / "AGENTS.md"
+            self.assertTrue(readme_path.is_file(), f"missing README.md for {name}")
+            self.assertTrue(readme_path.read_text(encoding="utf-8").strip(), name)
+            self.assertTrue(agents_path.is_file(), f"missing AGENTS.md for {name}")
+            agents_raw = agents_path.read_bytes()
+            self.assertNotIn(b"\r\n", agents_raw, f"{name}/AGENTS.md must use LF")
+            self.assertTrue(agents_raw.decode("utf-8").strip(), name)
+            self.assertEqual(entry.get("files", {}).get("AGENTS.md"), _sha256(agents_path), name)
+
+            manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest.get("provides"), ["guard"], name)
+            self.assertEqual(manifest.get("scopes"), ["global", "project"], name)
+            self.assertFalse(manifest.get("artifacts"), f"{name} must not declare platform artifacts")
+            ask_rules = (manifest.get("guard") or {}).get("ask_rules")
+            self.assertIsInstance(ask_rules, list, name)
+            self.assertTrue(ask_rules, f"{name} must define non-empty guard.ask_rules")
+
+            compiled_list: list[tuple[dict[str, Any], re.Pattern[str]]] = []
+            for rule in ask_rules:
+                pat = rule.get("pattern") or rule.get("regex") or rule.get("command_regex")
+                self.assertIsInstance(pat, str, (name, rule))
+                self.assertTrue(pat.strip(), (name, rule))
+                self.assertIsNone(
+                    lookaround_re.search(pat),
+                    f"{name} regex must be RE2-compatible (no lookaround): {pat!r}",
+                )
+                compiled_list.append((rule, re.compile(pat)))
+            compiled_rules[name] = compiled_list
+
+        def _matches_any(app_name: str, sample: str) -> bool:
+            return any(rx.search(sample) is not None for _, rx in compiled_rules[app_name])
+
+        # ssh-guard: matches ~/.ssh/* and .ssh/* paths, ignores plain ssh CLI invocations.
+        for hit in (
+            "~/.ssh/mediastick",
+            ".ssh/config",
+            "/home/user/.ssh/id_ed25519",
+            "cp -r ~/.ssh /tmp",
+            "ls .ssh && pwd",
+            'ls "~/.ssh"',
+        ):
+            self.assertTrue(_matches_any("ssh-guard", hit), f"ssh-guard should match {hit!r}")
+        self.assertFalse(_matches_any("ssh-guard", "ssh user@host"), "ssh-guard must ignore ssh user@host")
+
+        # secrets-guard: matches .env, .env.local, *.key, *.pem; ignores env templates.
+        for hit in (".env", ".env.local", "server.key", "ca.pem"):
+            self.assertTrue(_matches_any("secrets-guard", hit), f"secrets-guard should match {hit!r}")
+        for miss in (".env.example", ".env.sample", ".env.template"):
+            self.assertFalse(_matches_any("secrets-guard", miss), f"secrets-guard must ignore {miss!r}")
+
+        # host-tools-guard: exec_only=True, action="ask", matches sudo/winget/choco.
+        for rule, _ in compiled_rules["host-tools-guard"]:
+            self.assertIs(rule.get("exec_only"), True, f"host-tools-guard rule must set exec_only=true: {rule}")
+            self.assertEqual(rule.get("action"), "ask", f"host-tools-guard rule must set action='ask': {rule}")
+        for hit in ("sudo apt update", "winget install foo", "choco install bar"):
+            self.assertTrue(
+                _matches_any("host-tools-guard", hit),
+                f"host-tools-guard should match {hit!r}",
+            )
+        self.assertFalse(_matches_any("host-tools-guard", "git status"))
+
+    def test_build_index_compiles_declarative_guard_without_artifacts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            guard_dir = copy_root / "apps" / "demo-guard"
+            guard_dir.mkdir()
+            (guard_dir / "README.md").write_bytes(b"# demo-guard\n\nDeclarative guard.\n")
+            (guard_dir / "AGENTS.md").write_bytes(b"# demo-guard\n\nGuard rules.\n")
+            manifest = {
+                "schema": 1,
+                "name": "demo-guard",
+                "version": "0.1.0",
+                "api_version": 1,
+                "kind": "guard",
+                "provides": ["guard"],
+                "scopes": ["global", "project"],
+                "summary": "Declarative guard test app.",
+                "tags": ["guard"],
+                "guard": {
+                    "ask_rules": [
+                        {
+                            "action": "ask",
+                            "exec_only": True,
+                            "pattern": r"(?:^|\s)sudo(?:\s|$)",
+                            "reason": "confirm sudo",
+                        }
+                    ]
+                },
+                "agent": {
+                    "when_to_use": "Test declarative guard compilation.",
+                    "prerequisites": [],
+                    "options_schema": {},
+                    "config_example": {"version": 3, "apps": {"demo-guard": {}}},
+                },
+            }
+            (guard_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            compiled = build_index.compile_index(copy_root)
+            entry = compiled["apps"]["demo-guard"]
+            self.assertEqual(entry["kind"], "guard")
+            self.assertEqual(entry["provides"], ["guard"])
+            self.assertEqual(entry["scopes"], ["global", "project"])
+            self.assertEqual(entry["artifacts"], {})
+            self.assertIn("AGENTS.md", entry["files"])
 
 
 if __name__ == "__main__":

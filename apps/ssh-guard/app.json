@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "name": "ssh-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Deny tool access to ~/.ssh and .ssh credential paths while allowing ssh CLI invocations.",
+  "tags": [
+    "guard",
+    "ssh",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "guard": {
+    "ask_rules": [
+      {
+        "action": "deny",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\~])\\.ssh(?:[/\\\\\\s'\",;)]|$)",
+        "reason": "SSH credential path (~/.ssh/**) is protected by ssh-guard"
+      }
+    ]
+  },
+  "agent": {
+    "when_to_use": "Enable ssh-guard globally or in a project to block reads and writes under ~/.ssh and .ssh directories.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "ssh-guard": {}
+      }
+    }
+  }
+}
