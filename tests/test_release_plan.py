@@ -441,10 +441,23 @@ class ReleasePlanTests(unittest.TestCase):
 
     def test_repo_discovers_all_20_apps_as_go(self) -> None:
         discovered = release_plan.discover_apps(REPO_ROOT)
-        self.assertEqual(len(discovered), 23)
+        self.assertEqual(len(discovered), 29)
         declarative_apps = {name for name, rt in discovered.items() if rt == "declarative"}
         go_apps = {name for name, rt in discovered.items() if rt == "go"}
-        self.assertEqual(declarative_apps, {"ssh-guard", "secrets-guard", "host-tools-guard"})
+        self.assertEqual(
+            declarative_apps,
+            {
+                "ssh-guard",
+                "secrets-guard",
+                "host-tools-guard",
+                "fast-tests",
+                "pin-vault",
+                "skill-authoring",
+                "test-audit",
+                "ui-architecture",
+                "ui-delivery",
+            },
+        )
         self.assertEqual(len(go_apps), 20)
 
 
