@@ -1231,7 +1231,14 @@ class CatalogValidationTests(unittest.TestCase):
             return any(rx.search(sample) is not None for _, rx in compiled_rules[app_name])
 
         # ssh-guard: matches ~/.ssh/* and .ssh/* paths, ignores plain ssh CLI invocations.
-        for hit in ("~/.ssh/mediastick", ".ssh/config", "/home/user/.ssh/id_ed25519"):
+        for hit in (
+            "~/.ssh/mediastick",
+            ".ssh/config",
+            "/home/user/.ssh/id_ed25519",
+            "cp -r ~/.ssh /tmp",
+            "ls .ssh && pwd",
+            'ls "~/.ssh"',
+        ):
             self.assertTrue(_matches_any("ssh-guard", hit), f"ssh-guard should match {hit!r}")
         self.assertFalse(_matches_any("ssh-guard", "ssh user@host"), "ssh-guard must ignore ssh user@host")
 

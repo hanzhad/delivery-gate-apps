@@ -23,7 +23,7 @@
     "ask_rules": [
       {
         "action": "deny",
-        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\~])\\.ssh(?:[/\\\\]|$)",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\~])\\.ssh(?:[/\\\\\\s'\",;)]|$)",
         "reason": "SSH credential path (~/.ssh/**) is protected by ssh-guard"
       }
     ]

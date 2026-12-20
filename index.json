@@ -864,7 +864,7 @@
       "readme": "apps/ssh-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ssh-guard/app.json",
-      "manifest_sha256": "9e5f1bb2f93e2f8bc56cf8aa15911fb2436fbd18ab66ddeaaea8d90427c98aa7",
+      "manifest_sha256": "e6eddee324c43407036987734a841f05906f39334176afcbf14dcf10444fdc66",
       "files": {
         "AGENTS.md": "a62c9a2d11ababdd812a0c422a074622a57e278c09561941e95625c5b3b0faed"
       },
