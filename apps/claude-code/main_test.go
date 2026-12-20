@@ -68,7 +68,7 @@ func TestManifestIsolationAndGuardMappings(t *testing.T) {
 	}
 	gd, _ := mf["guard"].(map[string]any)
 	pp, _ := gd["protected_paths"].([]any)
-	if len(pp) != 2 || pp[0] != ".claude/rules/dg-*.md" || pp[1] != ".claude/skills/dg-*/**" {
+	if len(pp) != 4 || pp[0] != ".claude/rules/dg-*.md" || pp[1] != ".claude/skills/dg-*/**" || pp[2] != "**/.claude/rules/dg-*.md" || pp[3] != "**/.claude/skills/dg-*/**" {
 		t.Fatalf("protected_paths = %#v", pp)
 	}
 	execTools, _ := gd["exec_tools"].([]any)
@@ -383,7 +383,9 @@ type syncRulesEnvelope struct {
 
 type syncRulesReply struct {
 	OK          bool     `json:"ok"`
+	Scope       string   `json:"scope,omitempty"`
 	ProjectRoot string   `json:"project_root"`
+	TargetDir   string   `json:"target_dir,omitempty"`
 	Written     []string `json:"written"`
 	Pruned      []string `json:"pruned"`
 	Removed     []string `json:"removed"`
@@ -633,6 +635,285 @@ func TestHarnessSyncRulesPresetProjectionPruningAndSecurity(t *testing.T) {
 		})
 		if symResp[0].OK || symResp[0].Error == nil || symResp[0].Error.Code != "PERMISSION_DENIED" {
 			t.Fatalf("symlink target: got %#v, want PERMISSION_DENIED", symResp[0])
+		}
+	}
+}
+
+func TestManifestDeclaresGlobalCapabilitiesAndProtectedPaths(t *testing.T) {
+	raw, err := os.ReadFile("app.json")
+	if err != nil {
+		t.Fatalf("read app.json: %v", err)
+	}
+	var mf map[string]any
+	if err := json.Unmarshal(raw, &mf); err != nil {
+		t.Fatalf("unmarshal app.json: %v", err)
+	}
+	caps, _ := mf["capabilities"].([]any)
+	if len(caps) != 1 || caps[0] != "global_rules_sync" {
+		t.Fatalf("manifest capabilities = %#v, want [global_rules_sync]", caps)
+	}
+	gd, _ := mf["guard"].(map[string]any)
+	rawProtected, _ := gd["protected_paths"].([]any)
+	protected := make([]string, 0, len(rawProtected))
+	for _, v := range rawProtected {
+		if s, ok := v.(string); ok {
+			protected = append(protected, s)
+		}
+	}
+	for _, want := range []string{
+		"**/.claude/rules/dg-*.md",
+		"**/.claude/skills/dg-*/**",
+	} {
+		if !slices.Contains(protected, want) {
+			t.Fatalf("guard.protected_paths = %v, missing %q", protected, want)
+		}
+	}
+	pr, pw := io.Pipe()
+	var out bytes.Buffer
+	errCh := make(chan error, 1)
+	go func() { errCh <- newClaudeCodeApp().ServeStdio(pr, &out) }()
+	_, _ = pw.Write([]byte("{\"api_version\":1,\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"))
+	_ = pw.Close()
+	if err := <-errCh; err != nil {
+		t.Fatalf("ServeStdio initialize: %v", err)
+	}
+	var initEnv map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &initEnv); err != nil {
+		t.Fatalf("unmarshal initialize: %v", err)
+	}
+	res, _ := initEnv["result"].(map[string]any)
+	initCaps, _ := res["capabilities"].([]any)
+	if len(initCaps) != 1 || initCaps[0] != "global_rules_sync" {
+		t.Fatalf("initialize capabilities = %#v, want [global_rules_sync]", initCaps)
+	}
+}
+
+func TestHarnessSyncRulesGlobalScopeStaticFilesAndPruning(t *testing.T) {
+	globalDir := t.TempDir()
+	unmanagedSkill := filepath.Join(globalDir, "skills", "dg-unmanaged")
+	if err := os.MkdirAll(unmanagedSkill, 0o755); err != nil {
+		t.Fatalf("mkdir unmanaged skill: %v", err)
+	}
+	unmanagedSkillBody := "# User unmanaged skill\n"
+	if err := os.WriteFile(filepath.Join(unmanagedSkill, "SKILL.md"), []byte(unmanagedSkillBody), 0o644); err != nil {
+		t.Fatalf("write unmanaged skill: %v", err)
+	}
+	orphanDir := filepath.Join(globalDir, "skills", "dg-orphan")
+	if err := os.MkdirAll(orphanDir, 0o755); err != nil {
+		t.Fatalf("mkdir orphan dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(orphanDir, "notes.txt"), []byte("keep me"), 0o644); err != nil {
+		t.Fatalf("write orphan note: %v", err)
+	}
+
+	resps := runSyncRulesPipe(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+			"scope":      "global",
+			"target_dir": globalDir,
+			"apps": []any{
+				map[string]any{
+					"app":       "fast-tests",
+					"agents_md": "# Fast Tests Rule",
+					"skill_md":  "# Fast Tests Skill",
+					"files": map[string]any{
+						"references/fault-falsification.md": "# Faults\n",
+						"templates/matrix.go":               "package matrix\n",
+						"assets/diagram.svg":                "<svg/>\n",
+					},
+				},
+			},
+			"presets": []any{
+				map[string]any{
+					"provider":  "official",
+					"name":      "host-safety",
+					"agents_md": "# Host Safety",
+				},
+			},
+		}},
+		{"api_version": 1, "id": 2, "method": "harness.sync_rules", "params": map[string]any{
+			"scope":      "global",
+			"target_dir": globalDir,
+			"apps": []any{
+				map[string]any{
+					"app":       "fast-tests",
+					"agents_md": "# Fast Tests Rule",
+					"skill_md":  "# Fast Tests Skill",
+					"files": map[string]any{
+						"references/new-guide.md": "# New Guide\n",
+						"templates/matrix.go":     "package matrix\n",
+					},
+				},
+			},
+			"presets": []any{
+				map[string]any{
+					"provider":  "official",
+					"name":      "host-safety",
+					"agents_md": "# Host Safety",
+				},
+			},
+		}},
+		{"api_version": 1, "id": 3, "method": "harness.sync_rules", "params": map[string]any{
+			"scope":      "global",
+			"target_dir": globalDir,
+			"apps":       []any{},
+			"presets":    []any{},
+		}},
+	})
+	if len(resps) != 3 {
+		t.Fatalf("got %d responses, want 3", len(resps))
+	}
+	if !resps[0].OK || resps[0].Result == nil {
+		t.Fatalf("tick 1 failed: %#v", resps[0])
+	}
+	if resps[0].Result.Scope != "global" || resps[0].Result.TargetDir != globalDir || resps[0].Result.ProjectRoot != "" {
+		t.Fatalf("tick 1 scope/target/project = %q/%q/%q, want global/%q/\"\"", resps[0].Result.Scope, resps[0].Result.TargetDir, resps[0].Result.ProjectRoot, globalDir)
+	}
+	wantWritten1 := []string{
+		"rules/dg-fast-tests.md",
+		"skills/dg-fast-tests/SKILL.md",
+		"skills/dg-fast-tests/assets/diagram.svg",
+		"skills/dg-fast-tests/references/fault-falsification.md",
+		"skills/dg-fast-tests/templates/matrix.go",
+		"rules/dg-preset-official--host-safety.md",
+	}
+	if !slices.Equal(resps[0].Result.Written, wantWritten1) {
+		t.Fatalf("tick 1 written = %v, want %v", resps[0].Result.Written, wantWritten1)
+	}
+	if !resps[1].OK || resps[1].Result == nil {
+		t.Fatalf("tick 2 failed: %#v", resps[1])
+	}
+	wantRemoved2 := []string{
+		"skills/dg-fast-tests/assets/diagram.svg",
+		"skills/dg-fast-tests/references/fault-falsification.md",
+	}
+	if !slices.Equal(resps[1].Result.Removed, wantRemoved2) {
+		t.Fatalf("tick 2 removed = %v, want %v", resps[1].Result.Removed, wantRemoved2)
+	}
+	if !slices.Equal(resps[1].Result.Skipped, []string{"skills/dg-orphan", "skills/dg-unmanaged/SKILL.md"}) {
+		t.Fatalf("tick 2 skipped = %v, want [skills/dg-orphan skills/dg-unmanaged/SKILL.md]", resps[1].Result.Skipped)
+	}
+	if !resps[2].OK || resps[2].Result == nil {
+		t.Fatalf("tick 3 failed: %#v", resps[2])
+	}
+	wantRemoved3 := []string{
+		"rules/dg-fast-tests.md",
+		"rules/dg-preset-official--host-safety.md",
+		"skills/dg-fast-tests/SKILL.md",
+	}
+	if !slices.Equal(resps[2].Result.Removed, wantRemoved3) {
+		t.Fatalf("tick 3 removed = %v, want %v", resps[2].Result.Removed, wantRemoved3)
+	}
+	if _, err := os.Stat(filepath.Join(globalDir, "skills", "dg-fast-tests")); !os.IsNotExist(err) {
+		t.Fatalf("expected dg-fast-tests dir removed, err=%v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(unmanagedSkill, "SKILL.md")); err != nil || string(got) != unmanagedSkillBody {
+		t.Fatalf("unmanaged skill altered: %q err=%v", string(got), err)
+	}
+	if got, err := os.ReadFile(filepath.Join(orphanDir, "notes.txt")); err != nil || string(got) != "keep me" {
+		t.Fatalf("orphan dir altered: %q err=%v", string(got), err)
+	}
+}
+
+func TestHarnessSyncRulesStaticFilesSecurityAndSizeCaps(t *testing.T) {
+	globalDir := t.TempDir()
+	badCases := []struct {
+		id     string
+		params map[string]any
+	}{
+		{"invalid_scope", map[string]any{"scope": "local", "target_dir": globalDir}},
+		{"traversal_parent", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "bad", "skill_md": "# S", "files": map[string]any{"../escape.md": "x"}}},
+		}},
+		{"traversal_nested", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "bad", "skill_md": "# S", "files": map[string]any{"references/../escape.md": "x"}}},
+		}},
+		{"disallowed_root_dir", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "bad", "skill_md": "# S", "files": map[string]any{"scripts/evil.sh": "x"}}},
+		}},
+		{"backslash_path", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "bad", "skill_md": "# S", "files": map[string]any{"references\\a.md": "x"}}},
+		}},
+		{"files_without_skill_md", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "bad", "files": map[string]any{"references/a.md": "x"}}},
+		}},
+		{"agents_md_over_24kib", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "big", "agents_md": strings.Repeat("a", 24*1024+1)}},
+		}},
+		{"preset_agents_md_over_24kib", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"presets": []any{map[string]any{"provider": "official", "name": "big", "agents_md": strings.Repeat("a", 24*1024+1)}},
+		}},
+		{"static_file_over_512kib", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "big", "skill_md": "# S", "files": map[string]any{"references/huge.md": strings.Repeat("b", 512*1024+1)}}},
+		}},
+		{"app_files_total_over_2mib", map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{"app": "big", "skill_md": "# S", "files": map[string]any{
+				"references/1.md": strings.Repeat("c", 512*1024),
+				"references/2.md": strings.Repeat("c", 512*1024),
+				"references/3.md": strings.Repeat("c", 512*1024),
+				"references/4.md": strings.Repeat("c", 512*1024),
+				"references/5.md": "x",
+			}}},
+		}},
+	}
+	for _, tc := range badCases {
+		t.Run(tc.id, func(t *testing.T) {
+			r := runSyncRulesPipe(t, []map[string]any{
+				{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": tc.params},
+			})
+			if r[0].OK || r[0].Error == nil || r[0].Error.Code != "INVALID_PARAMS" {
+				t.Fatalf("%s: got %#v, want INVALID_PARAMS", tc.id, r[0])
+			}
+		})
+	}
+
+	okResp := runSyncRulesPipe(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+			"scope": "global", "target_dir": globalDir,
+			"apps": []any{map[string]any{
+				"app":       "exact-limit",
+				"agents_md": strings.Repeat("a", 24*1024),
+				"skill_md":  "# Exact",
+				"files": map[string]any{
+					"references/max.md": strings.Repeat("b", 512*1024),
+				},
+			}},
+		}},
+	})
+	if !okResp[0].OK {
+		t.Fatalf("exact limit failed: %#v", okResp[0])
+	}
+
+	if runtime.GOOS != "windows" {
+		outside := filepath.Join(t.TempDir(), "outside.txt")
+		_ = os.WriteFile(outside, []byte("secret"), 0o644)
+		symRef := filepath.Join(globalDir, "skills", "dg-exact-limit", "references", "link.md")
+		if err := os.Symlink(outside, symRef); err != nil {
+			t.Fatalf("symlink: %v", err)
+		}
+		symResp := runSyncRulesPipe(t, []map[string]any{
+			{"api_version": 1, "id": 1, "method": "harness.sync_rules", "params": map[string]any{
+				"scope": "global", "target_dir": globalDir,
+				"apps": []any{map[string]any{
+					"app":      "exact-limit",
+					"skill_md": "# Exact",
+					"files":    map[string]any{"references/link.md": "overwrite"},
+				}},
+			}},
+		})
+		if symResp[0].OK || symResp[0].Error == nil || symResp[0].Error.Code != "PERMISSION_DENIED" {
+			t.Fatalf("symlink static file: got %#v, want PERMISSION_DENIED", symResp[0])
+		}
+		if got, _ := os.ReadFile(outside); string(got) != "secret" {
+			t.Fatalf("symlink target mutated: %q", string(got))
 		}
 	}
 }
