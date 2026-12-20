@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -256,12 +257,47 @@ func resolveTargetAndBin(params map[string]any, env map[string]string) (string, 
 	return target, resolveDGBin(params, env, isWin(stringParam(params, "os_name"))), err
 }
 
-type syncEntry struct{ app, agentsMD, skillMD string }
-
+type syncEntry struct {
+	app, agentsMD, skillMD string
+	files                  map[string]string
+}
 type presetSyncEntry struct{ provider, name, agentsMD string }
+
+const maxAgentsMD, maxStaticFile, maxAppFiles = 24 << 10, 512 << 10, 2 << 20
 
 func validIdent(raw string) bool {
 	return raw != "" && raw != "." && raw != ".." && appIdentRe.MatchString(raw)
+}
+
+func normalizeStaticFiles(raw any) (map[string]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil, sdk.InvalidParamsError("files must be a mapping", nil)
+	}
+	out, total := make(map[string]string, len(m)), 0
+	for rel, v := range m {
+		content, ok := v.(string)
+		if !ok {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("file content for %q must be a string", rel), nil)
+		}
+		parts := strings.Split(rel, "/")
+		if rel == "" || strings.ContainsAny(rel, "\x00\\") || len(parts) < 2 || (parts[0] != "references" && parts[0] != "templates" && parts[0] != "assets") {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid static file path: %q", rel), nil)
+		}
+		for _, p := range parts {
+			if p == "" || p == "." || p == ".." {
+				return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid static file path: %q", rel), nil)
+			}
+		}
+		if total += len(content); len(content) > maxStaticFile || total > maxAppFiles {
+			return nil, sdk.InvalidParamsError(fmt.Sprintf("static file %q exceeds size limit", rel), nil)
+		}
+		out[rel] = content
+	}
+	return out, nil
 }
 
 func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
@@ -308,10 +344,14 @@ func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
 		if ref != "" && ref != provider+"/"+name {
 			return nil, sdk.InvalidParamsError(fmt.Sprintf("mismatched preset identifier: %q vs %s/%s", ref, provider, name), nil)
 		}
+		agentsMD := pick(m, "agents_md", "AGENTS.md", "content")
+		if len(agentsMD) > maxAgentsMD {
+			return nil, sdk.InvalidParamsError("preset agents_md exceeds 24 KiB", nil)
+		}
 		out = append(out, presetSyncEntry{
 			provider: provider,
 			name:     name,
-			agentsMD: pick(m, "agents_md", "AGENTS.md", "content"),
+			agentsMD: agentsMD,
 		})
 	}
 	return out, nil
@@ -342,12 +382,27 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid app identifier: %v", rawKey), nil)
 		}
 		if val == nil {
-			return append(out, syncEntry{slug, "", ""}), nil
+			return append(out, syncEntry{app: slug}), nil
 		}
 		if m, ok := val.(map[string]any); ok {
-			return append(out, syncEntry{slug, pick(m, "agents_md", "AGENTS.md", "content"), pick(m, "skill_md", "SKILL.md")}), nil
+			agentsMD, skillMD := pick(m, "agents_md", "AGENTS.md", "content"), pick(m, "skill_md", "SKILL.md")
+			if len(agentsMD) > maxAgentsMD {
+				return nil, sdk.InvalidParamsError("agents_md exceeds 24 KiB", nil)
+			}
+			files, err := normalizeStaticFiles(m["files"])
+			if err != nil {
+				return nil, err
+			}
+			if len(files) > 0 && strings.TrimSpace(skillMD) == "" {
+				return nil, sdk.InvalidParamsError("static files require non-empty skill_md", nil)
+			}
+			return append(out, syncEntry{slug, agentsMD, skillMD, files}), nil
 		}
-		return append(out, syncEntry{slug, fmt.Sprint(val), ""}), nil
+		agentsMD := fmt.Sprint(val)
+		if len(agentsMD) > maxAgentsMD {
+			return nil, sdk.InvalidParamsError("agents_md exceeds 24 KiB", nil)
+		}
+		return append(out, syncEntry{app: slug, agentsMD: agentsMD}), nil
 	}
 	var out []syncEntry
 	switch typed := raw.(type) {
@@ -428,6 +483,68 @@ func writeManagedFile(dst, stopAt, content, kind string) error {
 	return os.WriteFile(dst, []byte(content), 0o644)
 }
 
+func syncSkillStaticFiles(skillDir, stopAt, relPrefix string, files map[string]string) ([]string, []string, error) {
+	var written, removed []string
+	keys := make([]string, 0, len(files))
+	for k := range files {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, rel := range keys {
+		dst := filepath.Join(skillDir, filepath.FromSlash(rel))
+		if err := noLinks(dst, stopAt); err != nil {
+			return nil, nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return nil, nil, err
+		}
+		if err := noLinks(dst, stopAt); err != nil {
+			return nil, nil, err
+		}
+		if err := os.WriteFile(dst, []byte(files[rel]), 0o644); err != nil {
+			return nil, nil, err
+		}
+		written = append(written, relPrefix+rel)
+	}
+	for _, sub := range []string{"assets", "references", "templates"} {
+		subDir := filepath.Join(skillDir, sub)
+		var stale, dirs []string
+		err := filepath.WalkDir(subDir, func(wp string, d fs.DirEntry, werr error) error {
+			if os.IsNotExist(werr) && wp == subDir {
+				return nil
+			}
+			if werr != nil {
+				return werr
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return permErr("symlink disallowed: %s", wp)
+			}
+			if d.IsDir() {
+				dirs = append(dirs, wp)
+				return nil
+			}
+			relPath, _ := filepath.Rel(skillDir, wp)
+			slashRel := filepath.ToSlash(relPath)
+			if _, keep := files[slashRel]; !keep {
+				stale, removed = append(stale, wp), append(removed, relPrefix+slashRel)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, fp := range stale {
+			_ = os.Remove(fp)
+		}
+		sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+		for _, d := range dirs {
+			_ = os.Remove(d)
+		}
+	}
+	sort.Strings(removed)
+	return written, removed, nil
+}
+
 func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[string]bool) ([]string, []string, error) {
 	var removed, skipped []string
 	matches, _ := filepath.Glob(filepath.Join(dir, globPat))
@@ -446,12 +563,26 @@ func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[strin
 		}
 		data, err := os.ReadFile(target)
 		if err != nil {
+			if subfile != "" && os.IsNotExist(err) {
+				if info, lerr := os.Lstat(cand); lerr == nil && info.IsDir() {
+					skipped = append(skipped, relPrefix+name)
+				}
+			}
 			continue
 		}
 		if strings.Contains(string(data), managedMarkerPrefix) {
-			_ = os.Remove(target)
 			if subfile != "" {
-				_ = os.Remove(cand)
+				if err := filepath.WalkDir(cand, func(wp string, d fs.DirEntry, werr error) error {
+					if werr == nil && d.Type()&os.ModeSymlink != 0 {
+						return permErr("symlink disallowed: %s", wp)
+					}
+					return werr
+				}); err != nil {
+					return nil, nil, err
+				}
+				_ = os.RemoveAll(cand)
+			} else {
+				_ = os.Remove(target)
 			}
 			removed = append(removed, rel)
 		} else {
@@ -462,7 +593,7 @@ func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[strin
 }
 
 func newCursorApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{Name: "cursor", Version: "0.3.0", Provides: []string{"harness"}})
+	app := sdk.NewApp(sdk.AppMeta{Name: "cursor", Version: "0.3.0", Provides: []string{"harness"}, Capabilities: []string{"global_rules_sync"}})
 
 	app.Register("harness.install", func(params map[string]any) (any, error) {
 		target, dgBin, err := resolveTargetAndBin(params, app.Env)
@@ -571,16 +702,37 @@ func newCursorApp() *sdk.App {
 	})
 
 	app.Register("harness.sync_rules", func(params map[string]any) (any, error) {
-		rawRoot := stringParam(params, "project_root")
-		if rawRoot == "" {
-			return nil, sdk.InvalidParamsError("project_root is required", nil)
+		scope := stringParam(params, "scope")
+		if scope == "" {
+			scope = "project"
 		}
-		projectRoot := expandHome(rawRoot)
-		if err := noLinks(projectRoot, ""); err != nil {
-			return nil, err
+		if scope != "project" && scope != "global" {
+			return nil, sdk.InvalidParamsError("scope must be 'project' or 'global'", nil)
 		}
-		if info, err := os.Stat(projectRoot); err != nil || !info.IsDir() {
-			return nil, sdk.NewError(sdk.ErrCodeNotFound, fmt.Sprintf("project_root not found: %s", projectRoot), nil)
+		var projectRoot, baseDir, stopAt string
+		rulesRelPrefix, skillsRelPrefix := ".cursor/rules/", ".cursor/skills/"
+		if scope == "global" {
+			var err error
+			if baseDir, err = targetDir(params); err != nil {
+				return nil, err
+			}
+			if err := noLinks(baseDir, ""); err != nil {
+				return nil, err
+			}
+			stopAt, rulesRelPrefix, skillsRelPrefix = baseDir, "rules/", "skills/"
+		} else {
+			rawRoot := stringParam(params, "project_root")
+			if rawRoot == "" {
+				return nil, sdk.InvalidParamsError("project_root is required", nil)
+			}
+			projectRoot = expandHome(rawRoot)
+			if err := noLinks(projectRoot, ""); err != nil {
+				return nil, err
+			}
+			if info, err := os.Stat(projectRoot); err != nil || !info.IsDir() {
+				return nil, sdk.NewError(sdk.ErrCodeNotFound, fmt.Sprintf("project_root not found: %s", projectRoot), nil)
+			}
+			baseDir, stopAt = filepath.Join(projectRoot, ".cursor"), projectRoot
 		}
 		entries, err := normEntries(params)
 		if err != nil {
@@ -590,7 +742,6 @@ func newCursorApp() *sdk.App {
 		if err != nil {
 			return nil, err
 		}
-		baseDir := filepath.Join(projectRoot, ".cursor")
 		rulesDir, skillsDir := filepath.Join(baseDir, "rules"), filepath.Join(baseDir, "skills")
 		for _, d := range []string{baseDir, rulesDir, skillsDir} {
 			if isLink(d) {
@@ -603,18 +754,25 @@ func newCursorApp() *sdk.App {
 			if agentsMD := strings.TrimSpace(ent.agentsMD); agentsMD != "" {
 				rname := "dg-" + ent.app + ".mdc"
 				activeRules[rname] = true
-				if err := writeManagedFile(filepath.Join(rulesDir, rname), projectRoot, renderManagedMD(ent.app, agentsMD, true), "rule"); err != nil {
+				if err := writeManagedFile(filepath.Join(rulesDir, rname), stopAt, renderManagedMD(ent.app, agentsMD, true), "rule"); err != nil {
 					return nil, err
 				}
-				written = append(written, ".cursor/rules/"+rname)
+				written = append(written, rulesRelPrefix+rname)
 			}
 			if skillMD := strings.TrimSpace(ent.skillMD); skillMD != "" {
 				sdirName := "dg-" + ent.app
 				activeSkills[sdirName] = true
-				if err := writeManagedFile(filepath.Join(skillsDir, sdirName, "SKILL.md"), projectRoot, renderManagedMD(ent.app, skillMD, false), "skill"); err != nil {
+				skillDir := filepath.Join(skillsDir, sdirName)
+				if err := writeManagedFile(filepath.Join(skillDir, "SKILL.md"), stopAt, renderManagedMD(ent.app, skillMD, false), "skill"); err != nil {
 					return nil, err
 				}
-				written = append(written, ".cursor/skills/"+sdirName+"/SKILL.md")
+				written = append(written, skillsRelPrefix+sdirName+"/SKILL.md")
+				fw, fr, err := syncSkillStaticFiles(skillDir, stopAt, skillsRelPrefix+sdirName+"/", ent.files)
+				if err != nil {
+					return nil, err
+				}
+				written = append(written, fw...)
+				removed = append(removed, fr...)
 			}
 		}
 		for _, p := range presets {
@@ -625,22 +783,22 @@ func newCursorApp() *sdk.App {
 			rname := fmt.Sprintf("dg-preset-%s--%s.mdc", p.provider, p.name)
 			marker := fmt.Sprintf("<!-- delivery-gate:managed preset=%s/%s -->", p.provider, p.name)
 			activeRules[rname] = true
-			if err := writeManagedFile(filepath.Join(rulesDir, rname), projectRoot, renderManagedMDWithMarker(marker, agentsMD, true), "rule"); err != nil {
+			if err := writeManagedFile(filepath.Join(rulesDir, rname), stopAt, renderManagedMDWithMarker(marker, agentsMD, true), "rule"); err != nil {
 				return nil, err
 			}
-			written = append(written, ".cursor/rules/"+rname)
+			written = append(written, rulesRelPrefix+rname)
 		}
-		remR, skpR, err := pruneStaleManaged(rulesDir, "dg-*.mdc", ".cursor/rules/", "", activeRules)
+		remR, skpR, err := pruneStaleManaged(rulesDir, "dg-*.mdc", rulesRelPrefix, "", activeRules)
 		if err != nil {
 			return nil, err
 		}
-		remS, skpS, err := pruneStaleManaged(skillsDir, "dg-*", ".cursor/skills/", "SKILL.md", activeSkills)
+		remS, skpS, err := pruneStaleManaged(skillsDir, "dg-*", skillsRelPrefix, "SKILL.md", activeSkills)
 		if err != nil {
 			return nil, err
 		}
 		removed = append(append(removed, remR...), remS...)
 		skipped = append(append(skipped, skpR...), skpS...)
-		return map[string]any{"ok": true, "project_root": projectRoot, "written": written, "pruned": removed, "removed": removed, "skipped": skipped}, nil
+		return map[string]any{"ok": true, "scope": scope, "project_root": projectRoot, "target_dir": baseDir, "written": written, "pruned": removed, "removed": removed, "skipped": skipped}, nil
 	})
 
 	return app

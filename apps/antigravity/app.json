@@ -8,6 +8,9 @@
     "harness",
     "guard"
   ],
+  "capabilities": [
+    "global_rules_sync"
+  ],
   "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
   "tags": [
     "antigravity",
@@ -22,6 +25,8 @@
   "guard": {
     "protected_paths": [
       ".gemini/config/plugins/delivery-gate/**",
+      "**/.gemini/config/plugins/delivery-gate/rules/dg-*.md",
+      "**/.gemini/config/plugins/delivery-gate/skills/dg-*/**",
       ".agents/rules/dg-*.md",
       ".agents/skills/dg-*/**"
     ],

@@ -7,6 +7,9 @@
   "provides": [
     "harness"
   ],
+  "capabilities": [
+    "global_rules_sync"
+  ],
   "summary": "Install Claude Code plugin hooks, MCP servers, and per-project rule projections for delivery-gate.",
   "tags": [
     "claude-code",
@@ -21,7 +24,9 @@
   "guard": {
     "protected_paths": [
       ".claude/rules/dg-*.md",
-      ".claude/skills/dg-*/**"
+      ".claude/skills/dg-*/**",
+      "**/.claude/rules/dg-*.md",
+      "**/.claude/skills/dg-*/**"
     ],
     "mutating_tools": [
       "Bash",
