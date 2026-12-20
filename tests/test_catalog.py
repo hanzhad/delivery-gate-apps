@@ -21,7 +21,7 @@ import build_index  # noqa: E402
 import sync_release_checksums  # noqa: E402
 
 VALID_PROVIDES = frozenset(
-    {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets"}
+    {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets", "skill"}
 )
 IDENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 URL_SCHEME_RE = re.compile(r"(?:https?|ssh|git|file)://", re.I)
@@ -51,6 +51,17 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "cursor": REPO_ROOT / "apps" / "cursor" / "main.go",
 }
 DECLARATIVE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
+PURE_SKILL_APPS = frozenset(
+    {
+        "fast-tests",
+        "pin-vault",
+        "skill-authoring",
+        "test-audit",
+        "ui-architecture",
+        "ui-delivery",
+    }
+)
+EXCLUDED_HANDBOOK_SKILLS = frozenset({"spawn-architect", "stress-test-idea", "vps-ci-runners"})
 AGENT_FACING_APPS = (frozenset(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS) - {
     "antigravity",
     "claude-code",
@@ -104,9 +115,13 @@ class CatalogValidationTests(unittest.TestCase):
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertEqual(index["schema"], 1)
         self.assertEqual(index["name"], "official")
-        self.assertEqual(set(index["apps"]), set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS)
+        self.assertEqual(
+            set(index["apps"]),
+            set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
+        )
         self.assertEqual(len(APP_ENTRYPOINTS), 20)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 3)
+        self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
             all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
             "Every catalog app entrypoint must be a Go main.go file",
@@ -136,7 +151,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(
                 entry["prerequisites"], manifest["agent"]["prerequisites"]
             )
-            if name in DECLARATIVE_GUARD_APPS:
+            if name in DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS:
                 self.assertEqual(entry["artifacts"], {}, f"{name} must have empty artifacts")
             else:
                 self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
@@ -168,7 +183,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertTrue(meta["url"].endswith(f"/presets/{name}/preset.json"))
 
     def test_every_app_json_schema_and_portable_config_example(self) -> None:
-        for name in sorted(set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS):
+        for name in sorted(set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS):
             app_dir = REPO_ROOT / "apps" / name
             self.assertTrue((app_dir / "README.md").is_file(), f"missing README in {name}")
             if name in AGENT_FACING_APPS:
@@ -1303,6 +1318,79 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(entry["scopes"], ["global", "project"])
             self.assertEqual(entry["artifacts"], {})
             self.assertIn("AGENTS.md", entry["files"])
+
+    def test_pure_skill_apps_zero_code_and_index_hashes(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        for excluded in sorted(EXCLUDED_HANDBOOK_SKILLS):
+            self.assertNotIn(excluded, index["apps"], f"{excluded} must not be added to catalog")
+            self.assertFalse((REPO_ROOT / "apps" / excluded).exists(), excluded)
+
+        forbidden_manifest_keys = (
+            "command",
+            "entrypoint",
+            "default_hooks",
+            "mcp_tools",
+            "guard",
+            "env_allowlist",
+            "env_prefixes",
+        )
+        for name in sorted(PURE_SKILL_APPS):
+            app_dir = REPO_ROOT / "apps" / name
+            self.assertTrue(app_dir.is_dir(), f"missing skill app dir {app_dir}")
+            self.assertIn(name, index["apps"], f"{name} missing from index.json")
+
+            entry = index["apps"][name]
+            self.assertEqual(entry["kind"], "skill", name)
+            self.assertEqual(entry["provides"], ["skill"], name)
+            self.assertEqual(entry.get("scopes"), ["global", "project"], name)
+            self.assertEqual(entry["artifacts"], {}, name)
+
+            manifest_path = app_dir / "app.json"
+            manifest_raw = manifest_path.read_bytes()
+            self.assertNotIn(b"\r\n", manifest_raw, f"{name}/app.json must use LF")
+            manifest = json.loads(manifest_raw.decode("utf-8"))
+            self.assertEqual(manifest.get("kind"), "skill", name)
+            self.assertEqual(manifest.get("provides"), ["skill"], name)
+            self.assertEqual(manifest.get("scopes"), ["global", "project"], name)
+            self.assertEqual(manifest.get("artifacts"), {}, f"{name} must declare empty artifacts")
+            for bad_key in forbidden_manifest_keys:
+                self.assertNotIn(bad_key, manifest, f"{name} must not declare {bad_key}")
+
+            readme_path = app_dir / "README.md"
+            self.assertTrue(readme_path.is_file(), f"missing README.md for {name}")
+            readme_raw = readme_path.read_bytes()
+            self.assertNotIn(b"\r\n", readme_raw, f"{name}/README.md must use LF")
+            self.assertTrue(readme_raw.decode("utf-8").strip(), name)
+
+            expected_files: dict[str, str] = {}
+            for child in sorted(app_dir.iterdir()):
+                self.assertFalse(child.is_symlink(), f"symlink forbidden: {child}")
+                if child.is_dir():
+                    self.assertIn(child.name, build_index.SKILL_STATIC_DIRS, child)
+                    for nested in sorted(child.rglob("*")):
+                        self.assertFalse(nested.is_symlink(), f"symlink forbidden: {nested}")
+                        if nested.is_file():
+                            self.assertEqual(nested.stat().st_mode & 0o111, 0, f"exec bit forbidden: {nested}")
+                            self.assertNotIn(
+                                nested.suffix.lower(),
+                                build_index.FORBIDDEN_SKILL_EXTENSIONS,
+                                f"forbidden extension: {nested}",
+                            )
+                            raw = nested.read_bytes()
+                            self.assertNotIn(b"\r\n", raw, f"CRLF forbidden: {nested}")
+                            for magic in build_index.FORBIDDEN_MAGIC_PREFIXES:
+                                self.assertFalse(raw.startswith(magic), f"forbidden magic: {nested}")
+                            expected_files[nested.relative_to(app_dir).as_posix()] = hashlib.sha256(raw).hexdigest()
+                else:
+                    self.assertIn(child.name, build_index.SKILL_TOP_FILES, child)
+                    self.assertEqual(child.stat().st_mode & 0o111, 0, f"exec bit forbidden: {child}")
+                    raw = child.read_bytes()
+                    self.assertNotIn(b"\r\n", raw, f"CRLF forbidden: {child}")
+                    if child.name in ("SKILL.md", "AGENTS.md"):
+                        expected_files[child.name] = hashlib.sha256(raw).hexdigest()
+
+            self.assertIn("SKILL.md", expected_files, f"{name} must include SKILL.md")
+            self.assertEqual(entry.get("files"), dict(sorted(expected_files.items())), name)
 
 
 if __name__ == "__main__":

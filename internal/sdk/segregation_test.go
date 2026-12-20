@@ -28,26 +28,41 @@ var expectedCatalogApps = []string{
 	"diff-budget",
 	"downstream-remind",
 	"executors",
+	"fast-tests",
 	"github",
 	"github-issues",
 	"host-tools-guard",
 	"human-approval",
 	"linear",
 	"local-worktree",
+	"pin-vault",
 	"pr-auto-assign",
 	"pr-policy",
 	"secrets-guard",
 	"self-review",
+	"skill-authoring",
 	"ssh-guard",
 	"starter",
 	"task-spec",
+	"test-audit",
 	"test-writer",
+	"ui-architecture",
+	"ui-delivery",
 }
 
 var declarativeGuardApps = map[string]bool{
 	"host-tools-guard": true,
 	"secrets-guard":    true,
 	"ssh-guard":        true,
+}
+
+var pureSkillApps = map[string]bool{
+	"fast-tests":      true,
+	"pin-vault":       true,
+	"skill-authoring": true,
+	"test-audit":      true,
+	"ui-architecture": true,
+	"ui-delivery":     true,
 }
 
 var forbiddenManifestKeys = []string{
@@ -327,7 +342,7 @@ func TestAppSegregation(t *testing.T) {
 			if err != nil {
 				t.Fatalf("walk apps/%s: %v", appName, err)
 			}
-			if !hasGoTest && !declarativeGuardApps[appName] {
+			if !hasGoTest && !declarativeGuardApps[appName] && !pureSkillApps[appName] {
 				t.Errorf("apps/%s: missing *_test.go", appName)
 			}
 			if declarativeGuardApps[appName] {
@@ -538,6 +553,12 @@ func TestAppSegregation(t *testing.T) {
 						}
 					}
 					for _, chk := range activeChecks {
+						if pureSkillApps[appName] && filepath.Base(target) == "SKILL.md" {
+							norm := strings.ReplaceAll(chk.token, "_", "-")
+							if pureSkillApps[norm] || norm == "antigravity" {
+								continue
+							}
+						}
 						if containsToken(cleaned, chk.token, chk.includeHyphen) {
 							findings = append(findings, fmt.Sprintf("%s:%d: mentions sibling app %q", relSlash, idx+1, chk.token))
 						}

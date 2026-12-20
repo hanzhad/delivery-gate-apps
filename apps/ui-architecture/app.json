@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "name": "ui-architecture",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Enforce a three-zone compositional UI primitive DAG and DESIGN.md token locks in under 50 ms across four stacks.",
+  "tags": [
+    "skill",
+    "ui",
+    "architecture",
+    "design-system",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when scaffolding or refactoring a UI component kit, composing form or overlay primitives, or configuring static Zone A0, A1, and B boundaries.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "ui-architecture": {}
+      }
+    }
+  }
+}

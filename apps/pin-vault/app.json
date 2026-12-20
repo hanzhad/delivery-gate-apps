@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "name": "pin-vault",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Store, inspect, and unlock local PIN-protected secrets via pin-vault and pipe tokens to receivers on stdin.",
+  "tags": [
+    "skill",
+    "secrets",
+    "pin-vault",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when a workflow needs a PIN-protected local credential or non-secret vault metadata from pin-vault.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "pin-vault": {}
+      }
+    }
+  }
+}

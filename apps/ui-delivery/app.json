@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "name": "ui-delivery",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Orchestrate end-to-end UI/UX redesigns and multi-screen rebuilds from Stitch DESIGN.md to millisecond-verified code.",
+  "tags": [
+    "skill",
+    "ui",
+    "design",
+    "delivery",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when designing, redesigning, rebuilding, or polishing UI flows across TypeScript, PHP, Go, and Rust.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "ui-delivery": {}
+      }
+    }
+  }
+}
