@@ -2,16 +2,11 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,27 +26,6 @@ var (
 		"2006-01-02 15:04:05.999999999", "2006-01-02 15:04:05", "2006-01-02",
 	}
 )
-
-type execResult struct {
-	exitCode       int
-	stdout, stderr string
-}
-
-type cmdRunner func(cmd []string) (execResult, error)
-
-func runCmd(cmd []string) (execResult, error) {
-	c := exec.Command(cmd[0], cmd[1:]...)
-	var outBuf, errBuf bytes.Buffer
-	c.Stdout, c.Stderr = &outBuf, &errBuf
-	if err := c.Run(); err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
-			return execResult{ee.ExitCode(), outBuf.String(), errBuf.String()}, nil
-		}
-		return execResult{1, "", err.Error()}, err
-	}
-	return execResult{0, outBuf.String(), errBuf.String()}, nil
-}
 
 func truthy(v any) bool {
 	switch x := v.(type) {
@@ -126,7 +100,7 @@ func asMap(v any) map[string]any {
 }
 
 func shaHit(sha, head string) bool {
-	return sha != "" && len(sha) >= 7 && (strings.HasPrefix(head, sha) || strings.HasPrefix(sha, head))
+	return sha != "" && head != "" && len(sha) >= 7 && (strings.HasPrefix(head, sha) || strings.HasPrefix(sha, head))
 }
 
 func parseTSKey(raw string) (int, int64) {
@@ -168,135 +142,38 @@ func trustedSet(opts map[string]any) map[string]bool {
 	return out
 }
 
+func passiveHealth() map[string]any {
+	return map[string]any{
+		"auto_review": map[string]any{
+			"registered": true,
+			"enabled":    true,
+			"paused":     false,
+		},
+	}
+}
+
 type autoReviewApp struct {
-	sdkApp          *sdk.App
-	runner          cmdRunner
-	isDefaultRunner bool
-	projectsFile    string
-	defaultSSH      string
-	defaultOpts     map[string]any
-	defaultRepo     string
-	isWindowsFn     func() bool
-	lookPathFn      func(string) (string, error)
-	exePathsFn      func() []string
+	sdkApp      *sdk.App
+	defaultOpts map[string]any
+	defaultRepo string
 }
 
-func defaultExePaths() []string {
-	var paths []string
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		paths = append(paths, exe)
-	}
-	if len(os.Args) > 0 && os.Args[0] != "" {
-		paths = append(paths, os.Args[0])
-	}
-	return paths
-}
-
-func newAutoReviewApp(runner cmdRunner) *autoReviewApp {
-	isDef := runner == nil
-	if isDef {
-		runner = runCmd
-	}
+func newAutoReviewApp() *autoReviewApp {
 	a := &autoReviewApp{
 		sdkApp: sdk.NewApp(sdk.AppMeta{
 			Name: "auto-review", Version: "0.3.0", Provides: []string{"reviewer"}, CountsTowardBreaker: true,
 		}),
-		runner: runner, isDefaultRunner: isDef, defaultOpts: map[string]any{},
-		isWindowsFn: func() bool { return runtime.GOOS == "windows" },
-		lookPathFn:  exec.LookPath,
-		exePathsFn:  defaultExePaths,
+		defaultOpts: map[string]any{},
 	}
 	a.sdkApp.OnInitialize = func(_ map[string]any) error {
 		a.defaultRepo = strVal(a.sdkApp.Config["repo"])
 		a.defaultOpts = maps.Clone(asMap(a.sdkApp.Config["options"]))
-		if a.defaultSSH == "" && a.defaultOpts["ssh_target"] != nil {
-			a.defaultSSH = strings.TrimSpace(strVal(a.defaultOpts["ssh_target"]))
-		}
 		return nil
 	}
 	a.sdkApp.Register("reviewer.health", a.health)
 	a.sdkApp.Register("reviewer.evaluate", a.evaluate)
 	a.sdkApp.Register("reviewer.format_rollup_bypass_marker", a.formatRollupBypassMarker)
 	return a
-}
-
-func (a *autoReviewApp) normResolved(p string) (string, bool) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", false
-	}
-	if realP, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = realP
-	}
-	if a.isWindowsFn() {
-		abs = strings.ToLower(abs)
-	}
-	return abs, true
-}
-
-func (a *autoReviewApp) isSelfBinary(candidate string) bool {
-	cand, ok := a.normResolved(candidate)
-	if !ok {
-		return false
-	}
-	for _, raw := range a.exePathsFn() {
-		if raw != "" {
-			if self, ok := a.normResolved(raw); ok && cand == self {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (a *autoReviewApp) whichAutoReview() string {
-	isWin := a.isWindowsFn()
-	if !isWin {
-		found, err := a.lookPathFn("auto-review")
-		if err != nil || found == "" {
-			return ""
-		}
-		if !a.isSelfBinary(found) {
-			return found
-		}
-	}
-	pathEnv := os.Getenv("PATH")
-	if pathEnv == "" {
-		return ""
-	}
-	sep, exts := string(os.PathListSeparator), []string{""}
-	if isWin {
-		sep = ";"
-		pe := firstNonEmpty(os.Getenv("PATHEXT"), ".COM;.EXE;.BAT;.CMD")
-		exts = nil
-		for _, e := range strings.Split(pe, ";") {
-			if e != "" {
-				exts = append(exts, strings.ToLower(e))
-			}
-		}
-	}
-	for _, rawDir := range strings.Split(pathEnv, sep) {
-		entry := strings.Trim(strings.TrimSpace(rawDir), `"`)
-		if entry == "" || entry == "." {
-			continue
-		}
-		if info, err := os.Stat(entry); err != nil || !info.IsDir() {
-			continue
-		}
-		names := []string{"auto-review"}
-		for _, ext := range exts {
-			if ext != "" {
-				names = append(names, "auto-review"+ext)
-			}
-		}
-		for _, name := range names {
-			cand := filepath.Join(entry, name)
-			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() && (isWin || fi.Mode()&0o111 != 0) && !a.isSelfBinary(cand) {
-				return cand
-			}
-		}
-	}
-	return ""
 }
 
 func (a *autoReviewApp) mergeOpts(ctx map[string]any) map[string]any {
@@ -319,92 +196,8 @@ func (a *autoReviewApp) mergeOpts(ctx map[string]any) map[string]any {
 	return opts
 }
 
-func (a *autoReviewApp) buildCmd(sub string, opts map[string]any) []string {
-	envTg := firstNonEmpty(a.sdkApp.Env["AUTO_REVIEW_SSH_TARGET"], os.Getenv("AUTO_REVIEW_SSH_TARGET"))
-	tg := strings.TrimSpace(firstNonEmpty(strVal(opts["ssh_target"]), a.defaultSSH, envTg))
-	localBin := a.whichAutoReview()
-	if tg == "" && a.isDefaultRunner && a.isWindowsFn() && localBin == "" {
-		if wsl, err := a.lookPathFn("wsl.exe"); err == nil && wsl != "" {
-			tg = "wsl"
-		}
-	}
-	if strings.EqualFold(tg, "wsl") {
-		return []string{"wsl.exe", "--", "bash", "-lc", fmt.Sprintf("auto-review %s --json", sub)}
-	}
-	if tg != "" && !strings.EqualFold(tg, "local") {
-		return []string{"ssh", "-T", tg, fmt.Sprintf("auto-review %s --json", sub)}
-	}
-	return []string{firstNonEmpty(localBin, "auto-review"), sub, "--json"}
-}
-
-func (a *autoReviewApp) readRegistry(opts map[string]any) (any, error) {
-	pf := firstNonEmpty(a.projectsFile, strings.TrimSpace(os.Getenv("AUTO_REVIEW_PROJECTS_FILE")))
-	var raw []byte
-	if pf != "" {
-		if fi, err := os.Stat(pf); err == nil && !fi.IsDir() {
-			var err error
-			if raw, err = os.ReadFile(pf); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if raw == nil {
-		res, err := a.runner(a.buildCmd("list", opts))
-		if err != nil {
-			return nil, err
-		}
-		if res.exitCode != 0 {
-			return nil, errors.New(firstNonEmpty(res.stderr, "list"))
-		}
-		raw = []byte(res.stdout)
-	}
-	var data any
-	if err := json.Unmarshal(raw, &data); err != nil {
-		return nil, err
-	}
-	return data, nil
-}
-
-func (a *autoReviewApp) health(params map[string]any) (any, error) {
-	ctx := asMap(params)
-	if nested, ok := ctx["context"].(map[string]any); ok && nested != nil {
-		ctx = nested
-	}
-	repo := firstNonEmpty(strVal(ctx["repo"]), a.defaultRepo)
-	defaultHealth := map[string]any{"auto_review": map[string]any{"registered": false, "enabled": false, "paused": false}}
-	data, err := a.readRegistry(a.mergeOpts(ctx))
-	if err != nil {
-		return defaultHealth, nil
-	}
-	rl, ent := strings.ToLower(repo), data
-	if m, ok := data.(map[string]any); ok {
-		if p, exists := m["projects"]; exists {
-			ent = p
-		}
-	}
-	var hit map[string]any
-	switch x := ent.(type) {
-	case map[string]any:
-		for k, v := range x {
-			if vm, ok := v.(map[string]any); ok && strings.ToLower(k) == rl {
-				hit = vm
-				break
-			}
-		}
-	case []any:
-		for _, item := range x {
-			if e, ok := item.(map[string]any); ok && lw(e["repo"]) == rl {
-				hit = e
-				break
-			}
-		}
-	}
-	if hit == nil {
-		return defaultHealth, nil
-	}
-	return map[string]any{"auto_review": map[string]any{
-		"registered": true, "enabled": boolOpt(hit, "enabled", true), "paused": boolOpt(hit, "paused", false),
-	}}, nil
+func (a *autoReviewApp) health(_ map[string]any) (any, error) {
+	return passiveHealth(), nil
 }
 
 func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
@@ -413,76 +206,7 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 		return nil, sdk.InvalidParamsError("missing pr", nil)
 	}
 	ctxMap := asMap(params["context"])
-	repo := firstNonEmpty(strVal(ctxMap["repo"]), strVal(pr["repo"]), a.defaultRepo)
 	opts := a.mergeOpts(ctxMap)
-	hParams := maps.Clone(ctxMap)
-	hParams["repo"], hParams["options"] = repo, opts
-	hAny, _ := a.health(hParams)
-	h := hAny.(map[string]any)
-	ar := h["auto_review"].(map[string]any)
-	blocked := func(msg string) map[string]any {
-		return map[string]any{"status": "BLOCKED_INFRA", "reason": msg, "finding_commits": []string{}, "health": h}
-	}
-
-	if !(ar["registered"].(bool) && ar["enabled"].(bool) && !ar["paused"].(bool)) {
-		return blocked("unavailable"), nil
-	}
-	res, err := a.runner(a.buildCmd("status", opts))
-	if err != nil {
-		return blocked(err.Error()), nil
-	}
-	if res.exitCode != 0 {
-		return blocked(firstNonEmpty(res.stderr, "status")), nil
-	}
-	var st map[string]any
-	if err := json.Unmarshal([]byte(res.stdout), &st); err != nil {
-		return blocked(err.Error()), nil
-	}
-
-	rp := strings.ToLower(repo)
-	owner := ""
-	if rp != "" {
-		owner = strings.SplitN(rp, "/", 2)[0]
-	}
-	repoSlug := strings.ReplaceAll(rp, "/", "-")
-	if toks, ok := st["tokens"].([]any); ok {
-		for _, item := range toks {
-			tok, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			nm, tokRepo, pb := lw(tok["name"]), lw(tok["repo"]), strings.TrimSpace(strVal(tok["problem"]))
-			if pb == "" {
-				continue
-			}
-			repoMatch := (tokRepo != "" && tokRepo == rp) ||
-				(repoSlug != "" && strings.Contains(nm, repoSlug)) ||
-				(owner != "" && (strings.Contains(nm, "-"+owner+".") || strings.HasSuffix(nm, "-"+owner) || strings.HasPrefix(nm, owner+".") || nm == owner))
-			if repoMatch || pb == "short" {
-				return blocked(nm + ":" + pb), nil
-			}
-		}
-	}
-
-	harnesses := asMap(st["harnesses"])
-	act := firstNonEmpty(strVal(opts["harness"]), strVal(st["active_harness"]))
-	targets := harnesses
-	if act != "" {
-		if info, exists := harnesses[act]; exists {
-			targets = map[string]any{act: info}
-		}
-	}
-	tKeys := make([]string, 0, len(targets))
-	for k := range targets {
-		tKeys = append(tKeys, k)
-	}
-	sort.Strings(tKeys)
-	for _, hn := range tKeys {
-		if info, ok := targets[hn].(map[string]any); ok && lw(info["state"]) == "fault" {
-			return blocked(hn + ":fault"), nil
-		}
-	}
-
 	head := strings.ToLower(firstNonEmpty(strVal(ctxMap["head_sha"]), strVal(pr["head_sha"])))
 	allowSkippedLowRisk := boolOpt(opts, "allow_skipped_low_risk", false)
 	trusted, prAuthor := trustedSet(opts), strings.TrimSpace(lw(pr["author"]))
@@ -570,7 +294,12 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 	case "refused_size":
 		status = "REFUSED_SIZE"
 	}
-	return map[string]any{"status": status, "reason": firstNonEmpty(latest, "awaiting"), "finding_commits": fcs, "health": h}, nil
+	return map[string]any{
+		"status":          status,
+		"reason":          firstNonEmpty(latest, "awaiting"),
+		"finding_commits": fcs,
+		"health":          passiveHealth(),
+	}, nil
 }
 
 func (a *autoReviewApp) formatRollupBypassMarker(params map[string]any) (any, error) {
@@ -578,4 +307,4 @@ func (a *autoReviewApp) formatRollupBypassMarker(params map[string]any) (any, er
 	return map[string]any{"marker": marker}, nil
 }
 
-func main() { os.Exit(sdk.RunCLI(newAutoReviewApp(nil).sdkApp, os.Args[1:], os.Stdin, os.Stdout)) }
+func main() { os.Exit(sdk.RunCLI(newAutoReviewApp().sdkApp, os.Args[1:], os.Stdin, os.Stdout)) }

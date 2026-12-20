@@ -44,7 +44,7 @@ Use `apps/starter/AGENTS.md` as the reference template and follow these authorin
 | :--- | :--- | :--- | :--- |
 | `agent-devcontainers-orchestrator` | — | `workspace`, `guard` | Manage isolated `devcontainer-orchestrator` slots, lease tokens, filesystem operations, and slot command guards. |
 | `antigravity` | — | `harness`, `guard` | Install the Antigravity plugin bundle, MCP server definitions, standalone `guard` binary, and per-project rule projections. |
-| `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts and daemon health via the `auto-review` CLI. |
+| `auto-review` | — | `reviewer` | Evaluate automated pull request review verdicts from pull request review and comment markers. |
 | `check-run` | — | `reviewer` | Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters. |
 | `claude-code` | — | `harness` | Install Claude Code plugin hooks, MCP servers, and per-project rule projections for `delivery-gate`. |
 | `cursor` | — | `harness` | Install Cursor hooks, MCP server definitions, and per-project `.mdc` rule projections for `delivery-gate`. |

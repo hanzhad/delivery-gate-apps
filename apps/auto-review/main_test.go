@@ -3,10 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -44,31 +41,42 @@ func runFrames(t *testing.T, app *autoReviewApp, frames ...map[string]any) []map
 	return resps
 }
 
-func readyRunner(statusPayload map[string]any) cmdRunner {
-	return func(cmd []string) (execResult, error) {
-		if strings.Contains(strings.Join(cmd, " "), "list") {
-			b, _ := json.Marshal(map[string]any{"projects": map[string]any{"acme/demo": map[string]any{"enabled": true, "paused": false}}})
-			return execResult{exitCode: 0, stdout: string(b)}, nil
-		}
-		b, _ := json.Marshal(statusPayload)
-		return execResult{exitCode: 0, stdout: string(b)}, nil
+func assertPassiveHealthy(t *testing.T, health map[string]any) {
+	t.Helper()
+	ar, ok := health["auto_review"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing auto_review health object: %#v", health)
+	}
+	if ar["registered"] != true || ar["enabled"] != true || ar["paused"] != false {
+		t.Fatalf("expected passive healthy status, got %#v", ar)
 	}
 }
 
-func TestHealthEvaluateAndWSLFallbackCommand(t *testing.T) {
-	var cmds [][]string
-	app := newAutoReviewApp(func(cmd []string) (execResult, error) {
-		cmds = append(cmds, slices.Clone(cmd))
-		if strings.Contains(strings.Join(cmd, " "), "list") {
-			return execResult{stdout: `{"projects":{"acme/demo":{"enabled":true,"paused":false}}}`}, nil
-		}
-		return execResult{stdout: `{"tokens":[],"active_harness":"codex","harnesses":{"codex":{"state":"ready"}}}`}, nil
-	})
+func TestPassiveHealthAndEvaluateWithoutCLIOrEnv(t *testing.T) {
+	// Clear PATH and point legacy env vars at nonexistent targets to prove zero subprocess or file I/O.
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AUTO_REVIEW_SSH_TARGET", "unreachable.invalid")
+	t.Setenv("AUTO_REVIEW_PROJECTS_FILE", "/nonexistent/auto-review-projects.json")
+
 	headSHA := strings.Repeat("a", 40)
+	app := newAutoReviewApp()
 	resps := runFrames(t, app,
-		map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
 		map[string]any{
-			"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+			"api_version": 1, "id": 1, "method": "initialize",
+			"params": map[string]any{
+				"app": "auto-review",
+				"config": map[string]any{
+					"repo":    "acme/demo",
+					"options": map[string]any{"ssh_target": "wsl", "harness": "codex"},
+				},
+			},
+		},
+		map[string]any{
+			"api_version": 1, "id": 2, "method": "reviewer.health",
+			"params": map[string]any{"repo": "acme/demo", "options": map[string]any{"ssh_target": "ssh-host"}},
+		},
+		map[string]any{
+			"api_version": 1, "id": 3, "method": "reviewer.evaluate",
 			"params": map[string]any{
 				"pr": map[string]any{
 					"repo": "acme/demo", "number": 5, "head_sha": headSHA,
@@ -81,271 +89,323 @@ func TestHealthEvaluateAndWSLFallbackCommand(t *testing.T) {
 				},
 				"context": map[string]any{
 					"repo": "acme/demo", "pr_number": 5, "head_sha": headSHA,
-					"options": map[string]any{"ssh_target": "wsl", "trusted_logins": []any{"acme"}},
+					"options": map[string]any{"ssh_target": "wsl", "harness": "codex", "trusted_logins": []any{"acme"}},
 					"gates":   map[string]any{"allow_commit_status": false, "reviewers": []any{}},
 				},
 			},
 		},
 		map[string]any{
-			"api_version": 1, "id": 3, "method": "reviewer.format_rollup_bypass_marker",
+			"api_version": 1, "id": 4, "method": "reviewer.format_rollup_bypass_marker",
 			"params": map[string]any{"head_sha": headSHA, "slice_count": 3},
 		},
-		map[string]any{"api_version": 1, "id": 4, "method": "shutdown", "params": map[string]any{}},
+		map[string]any{"api_version": 1, "id": 5, "method": "shutdown", "params": map[string]any{}},
 	)
+
 	for i, r := range resps {
 		if ok, _ := r["ok"].(bool); !ok {
 			t.Fatalf("resp %d not ok: %#v", i, r)
 		}
 	}
+
 	initRes := resps[0]["result"].(map[string]any)
-	if initRes["name"] != "auto-review" || initRes["version"] != "0.3.0" || initRes["counts_toward_breaker"] != true {
+	if initRes["name"] != "auto-review" || initRes["counts_toward_breaker"] != true {
 		t.Fatalf("unexpected initRes: %#v", initRes)
 	}
-	if resps[1]["result"].(map[string]any)["status"] != "CLEAN" {
-		t.Fatalf("expected CLEAN, got %#v", resps[1]["result"])
+
+	assertPassiveHealthy(t, resps[1]["result"].(map[string]any))
+
+	evalRes := resps[2]["result"].(map[string]any)
+	if evalRes["status"] != "CLEAN" || evalRes["reason"] != "clean" {
+		t.Fatalf("expected CLEAN/clean, got %#v", evalRes)
 	}
-	if len(cmds) == 0 || !slices.Contains(cmds[0], "wsl.exe") {
-		t.Fatalf("expected wsl.exe in cmd, got %#v", cmds)
-	}
-	marker := resps[2]["result"].(map[string]any)["marker"].(string)
-	if !strings.Contains(marker, `"slices":3`) || !strings.Contains(marker, `"source":"pr-gate-rollup"`) {
-		t.Fatalf("unexpected rollup marker: %q", marker)
+	assertPassiveHealthy(t, evalRes["health"].(map[string]any))
+
+	wantMarker := `<!-- auto-review: {"sha":"` + headSHA + `","verdict":"clean","source":"pr-gate-rollup","slices":3} -->`
+	if got := resps[3]["result"].(map[string]any)["marker"]; got != wantMarker {
+		t.Fatalf("rollup marker = %q, want %q", got, wantMarker)
 	}
 }
 
-func TestTokenAndHarnessBlockedInfra(t *testing.T) {
-	head := strings.Repeat("b", 40)
-	blockedPayloads := []map[string]any{
-		{"tokens": []any{map[string]any{"name": "gh-acme.token", "kind": "forge", "problem": "expired"}}},
-		{"tokens": []any{map[string]any{"name": "acme-demo.token", "problem": "revoked"}}},
-		{"tokens": []any{map[string]any{"name": "custom.token", "repo": "acme/demo", "problem": "expired"}}},
-		{"tokens": []any{map[string]any{"name": "llm.token", "problem": "short"}}},
-		{"tokens": []any{}, "active_harness": "codex", "harnesses": map[string]any{"codex": map[string]any{"state": "fault"}}},
-	}
-	for i, payload := range blockedPayloads {
-		app := newAutoReviewApp(readyRunner(payload))
-		resps := runFrames(t, app,
-			map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
-			map[string]any{
-				"api_version": 1, "id": 2, "method": "reviewer.evaluate",
-				"params": map[string]any{
-					"pr":      map[string]any{"repo": "acme/demo", "number": 1, "head_sha": head, "reviews": []any{}, "comments": []any{}},
-					"context": map[string]any{"repo": "acme/demo", "head_sha": head, "options": map[string]any{"ssh_target": "local"}},
-				},
-			},
-			map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
-		)
-		res := resps[1]["result"].(map[string]any)
-		if res["status"] != "BLOCKED_INFRA" {
-			t.Fatalf("case %d: expected BLOCKED_INFRA, got %#v", i, res)
-		}
-	}
-
-	// Unrelated owner token with non-"short" problem does not block acme/demo.
-	appOK := newAutoReviewApp(readyRunner(map[string]any{
-		"tokens": []any{map[string]any{"name": "gh-other.token", "problem": "expired"}},
-	}))
-	resps := runFrames(t, appOK,
-		map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
-		map[string]any{
-			"api_version": 1, "id": 2, "method": "reviewer.evaluate",
-			"params": map[string]any{
-				"pr":      map[string]any{"repo": "acme/demo", "number": 1, "head_sha": head, "reviews": []any{}, "comments": []any{}},
-				"context": map[string]any{"repo": "acme/demo", "head_sha": head, "options": map[string]any{"ssh_target": "local"}},
-			},
-		},
-		map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
-	)
-	if resps[1]["result"].(map[string]any)["status"] != "WAIT" {
-		t.Fatalf("expected WAIT for unrelated token, got %#v", resps[1]["result"])
-	}
-
-	// Daemon error or unregistered repo returns BLOCKED_INFRA.
-	appErr := newAutoReviewApp(func(_ []string) (execResult, error) {
-		return execResult{exitCode: 1, stderr: "daemon down"}, errors.New("daemon down")
-	})
-	errResps := runFrames(t, appErr,
-		map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
-		map[string]any{
-			"api_version": 1, "id": 2, "method": "reviewer.evaluate",
-			"params": map[string]any{
-				"pr":      map[string]any{"repo": "acme/demo", "head_sha": head},
-				"context": map[string]any{"repo": "acme/demo", "head_sha": head},
-			},
-		},
-		map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
-	)
-	if errResps[1]["result"].(map[string]any)["status"] != "BLOCKED_INFRA" {
-		t.Fatalf("expected BLOCKED_INFRA on daemon error, got %#v", errResps[1]["result"])
-	}
-}
-
-func TestAllowSkippedLowRiskAndTrustedLogins(t *testing.T) {
+func TestEvaluateVerdictAndBoundaryMatrix(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	head := strings.Repeat("c", 40)
-	evalMarker := func(verdict, markerAuthor, prAuthor string, isBot bool, opts, initOpts, extraCtx map[string]any) map[string]any {
-		app := newAutoReviewApp(readyRunner(map[string]any{"tokens": []any{}, "harnesses": map[string]any{}}))
-		initParams := map[string]any{"app": "auto-review"}
-		if initOpts != nil {
-			initParams["config"] = map[string]any{"repo": "acme/demo", "options": initOpts}
-		}
-		ctxOpts := map[string]any{"ssh_target": "local"}
-		for k, v := range opts {
-			ctxOpts[k] = v
-		}
-		ctx := map[string]any{"repo": "acme/demo", "head_sha": head, "options": ctxOpts}
-		for k, v := range extraCtx {
-			ctx[k] = v
-		}
-		resps := runFrames(t, app,
-			map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": initParams},
-			map[string]any{
-				"api_version": 1, "id": 2, "method": "reviewer.evaluate",
-				"params": map[string]any{
-					"pr": map[string]any{
-						"repo": "acme/demo", "number": 9, "author": prAuthor, "head_sha": head,
-						"reviews": []any{map[string]any{
-							"author": markerAuthor, "is_bot": isBot, "state": "COMMENTED",
-							"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
-							"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"` + verdict + `"} -->`,
-						}},
-						"comments": []any{},
-					},
-					"context": ctx,
-				},
-			},
-			map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
-		)
-		return resps[1]["result"].(map[string]any)
-	}
+	stale := strings.Repeat("f", 40)
 
-	if got := evalMarker("skipped_low_risk", "review-bot", "alice", false, map[string]any{"trusted_logins": []any{"review-bot"}}, nil, map[string]any{"docs_only": true})["status"]; got != "NEEDS_OWNER" {
-		t.Fatalf("default skipped_low_risk: got %v, want NEEDS_OWNER", got)
-	}
-	if got := evalMarker("skipped_low_risk", "review-bot", "alice", false, map[string]any{"trusted_logins": []any{"review-bot"}, "allow_skipped_low_risk": true}, nil, nil)["status"]; got != "CLEAN" {
-		t.Fatalf("context allow_skipped_low_risk=true: got %v, want CLEAN", got)
-	}
-	if got := evalMarker("skipped_low_risk", "review-bot", "alice", false, map[string]any{"trusted_logins": []any{"review-bot"}}, map[string]any{"allow_skipped_low_risk": true}, nil)["status"]; got != "CLEAN" {
-		t.Fatalf("init allow_skipped_low_risk=true: got %v, want CLEAN", got)
-	}
-
-	trustCases := []struct {
-		name    string
-		author  string
-		isBot   bool
-		trusted []any
-		want    string
+	cases := []struct {
+		name         string
+		initOpts     map[string]any
+		ctxOpts      map[string]any
+		extraCtx     map[string]any
+		headSHA      string
+		prAuthor     string
+		reviews      []any
+		comments     []any
+		wantStatus   string
+		wantReason   string
+		wantFindings []string
 	}{
-		{"omitted_rejects_owner", "acme", false, nil, "WAIT"},
-		{"omitted_rejects_pr_author", "alice", false, nil, "WAIT"},
-		{"omitted_accepts_bot", "auto-review[bot]", true, nil, "CLEAN"},
-		{"explicit_accepts_listed", "ci-reviewer", false, []any{"ci-reviewer"}, "CLEAN"},
-		{"explicit_rejects_unlisted", "auto-review[bot]", true, []any{"ci-reviewer"}, "WAIT"},
+		{
+			name:         "no_markers_waits",
+			headSHA:      head,
+			prAuthor:     "alice",
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "clean_7char_prefix_boundary_L",
+			headSHA:  head,
+			prAuthor: "alice",
+			comments: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true,
+				"created_at": "2026-12-15T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head[:7] + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{},
+		},
+		{
+			name:     "6char_prefix_below_boundary_L_minus_1_waits",
+			headSHA:  head,
+			prAuthor: "alice",
+			comments: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true,
+				"created_at": "2026-12-15T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head[:6] + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "stale_sha_rejected",
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true, "state": "COMMENTED",
+				"commit_oid": stale, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + stale + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "dismissed_review_ignored",
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true, "state": "DISMISSED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "skipped_low_risk_defaults_to_needs_owner",
+			ctxOpts:  map[string]any{"trusted_logins": []any{"review-bot"}},
+			extraCtx: map[string]any{"docs_only": true},
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "review-bot", "is_bot": false, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"skipped_low_risk"} -->`,
+			}},
+			wantStatus:   "NEEDS_OWNER",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:     "skipped_low_risk_allowed_via_context_option",
+			ctxOpts:  map[string]any{"trusted_logins": []any{"review-bot"}, "allow_skipped_low_risk": true},
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "review-bot", "is_bot": false, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"skipped_low_risk"} -->`,
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:     "skipped_low_risk_allowed_via_init_option",
+			initOpts: map[string]any{"allow_skipped_low_risk": true},
+			ctxOpts:  map[string]any{"trusted_logins": []any{"review-bot"}},
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "review-bot", "is_bot": false, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"skipped_low_risk"} -->`,
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:     "refused_size_verdict",
+			headSHA:  head,
+			prAuthor: "alice",
+			comments: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true,
+				"created_at": "2026-12-15T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head + `","verdict":"refused_size"} -->`,
+			}},
+			wantStatus:   "REFUSED_SIZE",
+			wantReason:   "refused_size",
+			wantFindings: []string{},
+		},
+		{
+			name:     "omitted_trusted_logins_rejects_human",
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "acme", "is_bot": false, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "omitted_trusted_logins_rejects_pr_author_bot",
+			headSHA:  head,
+			prAuthor: "auto-review[bot]",
+			reviews: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "explicit_trusted_logins_accepts_listed_and_rejects_unlisted",
+			ctxOpts:  map[string]any{"trusted_logins": []any{"ci-reviewer"}},
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "auto-review[bot]", "is_bot": true, "state": "COMMENTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T10:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:     "legacy_findings_review_and_newer_findings_comment",
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED",
+				"commit_oid": stale, "submitted_at": "2026-12-15T09:00:00Z",
+				"body": "Automated review. Not an approval.\nFix bug.",
+			}},
+			comments: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true,
+				"created_at": "2026-12-15T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head[:7] + `","verdict":"findings"} -->`,
+			}},
+			wantStatus:   "FINDINGS",
+			wantReason:   "findings",
+			wantFindings: []string{head[:7], stale},
+		},
+		{
+			name:     "chronological_findings_then_clean_on_head_returns_clean_and_keeps_finding_commits",
+			headSHA:  head,
+			prAuthor: "alice",
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED",
+				"commit_oid": head, "submitted_at": "2026-12-15T09:00:00Z",
+				"body": `<!-- auto-review: {"sha":"` + head + `","verdict":"findings"} -->`,
+			}},
+			comments: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true,
+				"created_at": "2026-12-15T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{head},
+		},
 	}
-	for _, tc := range trustCases {
+
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var opts map[string]any
-			if tc.trusted != nil {
-				opts = map[string]any{"trusted_logins": tc.trusted}
+			app := newAutoReviewApp()
+			initParams := map[string]any{"app": "auto-review"}
+			if tc.initOpts != nil {
+				initParams["config"] = map[string]any{"repo": "acme/demo", "options": tc.initOpts}
 			}
-			if got := evalMarker("clean", tc.author, "alice", tc.isBot, opts, nil, nil)["status"]; got != tc.want {
-				t.Fatalf("got %v, want %s", got, tc.want)
+			ctx := map[string]any{"repo": "acme/demo", "head_sha": tc.headSHA}
+			if tc.ctxOpts != nil {
+				ctx["options"] = tc.ctxOpts
 			}
+			for k, v := range tc.extraCtx {
+				ctx[k] = v
+			}
+			reviews := tc.reviews
+			if reviews == nil {
+				reviews = []any{}
+			}
+			comments := tc.comments
+			if comments == nil {
+				comments = []any{}
+			}
+
+			resps := runFrames(t, app,
+				map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": initParams},
+				map[string]any{
+					"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+					"params": map[string]any{
+						"pr": map[string]any{
+							"repo": "acme/demo", "number": 9, "author": tc.prAuthor, "head_sha": tc.headSHA,
+							"reviews": reviews, "comments": comments,
+						},
+						"context": ctx,
+					},
+				},
+				map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
+			)
+			res := resps[1]["result"].(map[string]any)
+			if res["status"] != tc.wantStatus || res["reason"] != tc.wantReason {
+				t.Fatalf("got status=%v reason=%v, want status=%s reason=%s (full=%#v)", res["status"], res["reason"], tc.wantStatus, tc.wantReason, res)
+			}
+			rawFcs := res["finding_commits"].([]any)
+			gotFcs := make([]string, len(rawFcs))
+			for i, v := range rawFcs {
+				gotFcs[i] = v.(string)
+			}
+			if !slices.Equal(gotFcs, tc.wantFindings) {
+				t.Fatalf("finding_commits = %#v, want %#v", gotFcs, tc.wantFindings)
+			}
+			assertPassiveHealthy(t, res["health"].(map[string]any))
 		})
 	}
 }
 
-func TestFindingsLegacyMarkerAndComments(t *testing.T) {
-	head := strings.Repeat("d", 40)
-	oldSHA := strings.Repeat("e", 40)
-	app := newAutoReviewApp(readyRunner(map[string]any{"tokens": []any{}, "harnesses": map[string]any{}}))
+func TestEvaluateMissingPRReturnsInvalidParams(t *testing.T) {
+	app := newAutoReviewApp()
 	resps := runFrames(t, app,
 		map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
-		map[string]any{
-			"api_version": 1, "id": 2, "method": "reviewer.evaluate",
-			"params": map[string]any{
-				"pr": map[string]any{
-					"repo": "acme/demo", "author": "alice", "head_sha": head,
-					"reviews": []any{
-						map[string]any{
-							"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED",
-							"commit_oid": oldSHA, "submitted_at": "2026-12-15T09:00:00Z",
-							"body": "Automated review. Not an approval.\nFix bug.",
-						},
-					},
-					"comments": []any{
-						map[string]any{
-							"author": "bot[bot]", "is_bot": true, "created_at": "2026-12-15T10:00:00Z",
-							"body": `<!-- auto-review: {"sha":"` + head[:7] + `","verdict":"findings"} -->`,
-						},
-					},
-				},
-				"context": map[string]any{"repo": "acme/demo", "head_sha": head, "options": map[string]any{"ssh_target": "local"}},
-			},
-		},
+		map[string]any{"api_version": 1, "id": 2, "method": "reviewer.evaluate", "params": map[string]any{"context": map[string]any{}}},
 		map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
 	)
-	res := resps[1]["result"].(map[string]any)
-	if res["status"] != "FINDINGS" {
-		t.Fatalf("expected FINDINGS, got %#v", res)
-	}
-	fcs := res["finding_commits"].([]any)
-	if len(fcs) != 2 || fcs[0] != head[:7] || fcs[1] != oldSHA {
-		t.Fatalf("unexpected finding_commits: %#v", fcs)
+	if ok, _ := resps[1]["ok"].(bool); ok {
+		t.Fatalf("expected error response for missing pr, got %#v", resps[1])
 	}
 }
 
-func TestSSHTargetAndWindowsSelfShadowing(t *testing.T) {
-	app := newAutoReviewApp(nil)
-	runFrames(t, app,
-		map[string]any{
-			"api_version": 1, "id": 1, "method": "initialize",
-			"params": map[string]any{"app": "auto-review", "env": map[string]any{"AUTO_REVIEW_SSH_TARGET": "review-host"}},
-		},
-		map[string]any{"api_version": 1, "id": 2, "method": "shutdown", "params": map[string]any{}},
-	)
-	got := app.buildCmd("status", map[string]any{})
-	want := []string{"ssh", "-T", "review-host", "auto-review status --json"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("buildCmd=%#v, want %#v", got, want)
-	}
-
-	// Windows self-shadowing falls back to WSL.
-	winApp := newAutoReviewApp(nil)
-	winApp.isWindowsFn = func() bool { return true }
-	winApp.lookPathFn = func(name string) (string, error) {
-		if name == "wsl.exe" {
-			return `C:\Windows\System32\wsl.exe`, nil
-		}
-		return "", errors.New("not found")
-	}
-	t.Setenv("PATH", "")
-	t.Setenv("AUTO_REVIEW_SSH_TARGET", "")
-	winCmd := winApp.buildCmd("list", map[string]any{})
-	wantWSL := []string{"wsl.exe", "--", "bash", "-lc", "auto-review list --json"}
-	if !slices.Equal(winCmd, wantWSL) {
-		t.Fatalf("winCmd=%#v, want %#v", winCmd, wantWSL)
-	}
-
-	// Sibling binary in PATH next to another executable is discovered.
-	tmp := t.TempDir()
-	cliName := "auto-review"
-	if runtime.GOOS == "windows" {
-		cliName = "auto-review.exe"
-	}
-	cliPath := filepath.Join(tmp, cliName)
-	if err := os.WriteFile(cliPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("write fake cli: %v", err)
-	}
-	sibApp := newAutoReviewApp(nil)
-	sibApp.exePathsFn = func() []string { return []string{filepath.Join(tmp, "other-bin")} }
-	t.Setenv("PATH", tmp)
-	found := sibApp.whichAutoReview()
-	if found == "" {
-		t.Fatalf("expected sibling cli %s to be found", cliPath)
-	}
-}
-
-func TestManifestCountsTowardBreaker(t *testing.T) {
+func TestManifestDecoupledFromCLI(t *testing.T) {
 	raw, err := os.ReadFile("app.json")
 	if err != nil {
 		t.Fatalf("read app.json: %v", err)
@@ -355,12 +415,33 @@ func TestManifestCountsTowardBreaker(t *testing.T) {
 		t.Fatalf("unmarshal app.json: %v", err)
 	}
 	if mf["name"] != "auto-review" || mf["counts_toward_breaker"] != true {
-		t.Fatalf("unexpected manifest: %#v", mf)
+		t.Fatalf("unexpected manifest header: %#v", mf)
+	}
+	if prefixes, ok := mf["env_prefixes"].([]any); !ok || len(prefixes) != 0 {
+		t.Fatalf("expected empty env_prefixes after CLI removal, got %#v", mf["env_prefixes"])
+	}
+	agent := mf["agent"].(map[string]any)
+	schema := agent["options_schema"].(map[string]any)
+	if schema["additionalProperties"] != true {
+		t.Fatalf("expected additionalProperties=true for legacy config compatibility, got %#v", schema["additionalProperties"])
+	}
+	props := schema["properties"].(map[string]any)
+	if _, hasSSH := props["ssh_target"]; hasSSH {
+		t.Fatalf("ssh_target must be removed from options_schema.properties")
+	}
+	if _, hasHarness := props["harness"]; hasHarness {
+		t.Fatalf("harness must be removed from options_schema.properties")
+	}
+	if _, hasTrusted := props["trusted_logins"]; !hasTrusted {
+		t.Fatalf("trusted_logins must remain in options_schema.properties")
+	}
+	if _, hasAllow := props["allow_skipped_low_risk"]; !hasAllow {
+		t.Fatalf("allow_skipped_low_risk must remain in options_schema.properties")
 	}
 }
 
 func TestSDKAppContract(t *testing.T) {
 	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newAutoReviewApp(nil).sdkApp
+		return newAutoReviewApp().sdkApp
 	})
 }

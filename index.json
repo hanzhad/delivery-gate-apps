@@ -107,7 +107,7 @@
         "reviewer"
       ],
       "aliases": [],
-      "summary": "Evaluate automated pull request review verdicts and daemon health via the auto-review CLI.",
+      "summary": "Evaluate automated pull request review verdicts from pull request review and comment markers.",
       "tags": [
         "auto-review",
         "reviewer",
@@ -117,12 +117,12 @@
       ],
       "readme": "apps/auto-review/README.md",
       "prerequisites": [
-        "auto-review daemon registered for the target repository (local, WSL, or SSH)"
+        "Automated review bot or workflow posting <!-- auto-review: {...} --> markers on pull requests"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "9c51c3f6ad53a06c5b918271e197b0fba203b87431c1f5677b25f5f7b76ccfdf",
+      "manifest_sha256": "61895af9c10c6f78c3a1b0da31761cb5805f541868df767adb63321fd060b782",
       "files": {
-        "AGENTS.md": "b88bcda0ef56e9a822a345841e3e3730f8013e154acbcd2c703d3cd27e3e563d"
+        "AGENTS.md": "56e67308346513199dd17dc2bd045326c66acabe5996fa3fefc2b4c6c3fdb043"
       },
       "artifacts": {
         "windows-amd64": {
