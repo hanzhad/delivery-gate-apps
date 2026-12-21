@@ -27,7 +27,8 @@
     "lint_check": "any_change",
     "allow_commit_status": "true",
     "names": "any_change",
-    "name": "any_change"
+    "name": "any_change",
+    "exclude_names": "any_change"
   },
   "summary": "Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters.",
   "tags": [
@@ -96,6 +97,13 @@
         "name": {
           "type": "string",
           "description": "Single check-run or step name required to pass."
+        },
+        "exclude_names": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Case-insensitive check-run names excluded from evaluation."
         }
       },
       "additionalProperties": false

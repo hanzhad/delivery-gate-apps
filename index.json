@@ -119,7 +119,7 @@
       "aliases": [],
       "default": false,
       "required": false,
-      "summary": "Evaluate automated pull request review verdicts from pull request review and comment markers.",
+      "summary": "Evaluate automated pull request review verdicts from native GitHub pull request reviews and check runs.",
       "tags": [
         "auto-review",
         "reviewer",
@@ -129,12 +129,12 @@
       ],
       "readme": "apps/auto-review/README.md",
       "prerequisites": [
-        "Automated review bot or workflow posting <!-- auto-review: {...} --> markers on pull requests"
+        "Automated review bot submitting native GitHub pull request reviews or trusted GitHub App check runs"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "2e0e865a52aece081c197a3cb2485f5cc3357e1eae6dae121b03167774ab2cdd",
+      "manifest_sha256": "f582674c5b378757739ba7ba9c051a981e50f33947a36283f0707bcfe2e59686",
       "files": {
-        "AGENTS.md": "56e67308346513199dd17dc2bd045326c66acabe5996fa3fefc2b4c6c3fdb043"
+        "AGENTS.md": "789385894214c18edaa59c8b6ff4c3ec608a7855d3319188660ded6d03976814"
       },
       "artifacts": {
         "windows-amd64": {
@@ -220,7 +220,7 @@
       "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "cdd5ca55511d561c964b398bf16f5e02bc53434b21e2c7320b82ce6027a5fd9f",
+      "manifest_sha256": "29f189069eb5b38c69101b19fc1402808a1e61cdf9f8f3c2230b28b815dfa37a",
       "files": {
         "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
       },

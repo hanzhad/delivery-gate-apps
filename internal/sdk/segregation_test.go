@@ -114,8 +114,9 @@ var antigravityGuardExtraEnv = map[string]bool{
 
 var (
 	urlRepoRe      = regexp.MustCompile(`https://github\.com/hanzhad/[^\s"')]+`)
-	gqlCursorRe    = regexp.MustCompile(`(?:\bendCursor\b|"after":\s*cursor|\bcursor\s*=\s*page_info\b|\bnot\s+cursor\b|\bcursor\s*:=\s*StrVal\(|\bcursor\s*==\s*"")`)
-	twNonProdRe    = regexp.MustCompile(`\.github/\*\*`)
+	gqlCursorRe      = regexp.MustCompile(`(?:\bendCursor\b|"after":\s*cursor|\bcursor\s*=\s*page_info\b|\bnot\s+cursor\b|\bcursor\s*:=\s*StrVal\(|\bcursor\s*==\s*"")`)
+	twNonProdRe      = regexp.MustCompile(`\.github/\*\*`)
+	arCheckRunModeRe = regexp.MustCompile(`"check_run"`)
 	forbiddenPyImp = []string{"from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"}
 )
 
@@ -569,6 +570,10 @@ func TestAppSegregation(t *testing.T) {
 					case "test-writer":
 						if strings.Contains(cleaned, ".github/**") {
 							cleaned = twNonProdRe.ReplaceAllString(cleaned, "<NON_PROD_GLOB>")
+						}
+					case "auto-review":
+						if strings.Contains(cleaned, `"check_run"`) {
+							cleaned = arCheckRunModeRe.ReplaceAllString(cleaned, "<CHECK_RUN_MODE>")
 						}
 					}
 					for _, imp := range activePy {

@@ -1,9 +1,9 @@
 # auto-review Rules
 
-`auto-review` evaluates automated pull request review verdicts from pull request review and comment markers.
+`auto-review` evaluates automated pull request review verdicts from native GitHub pull request reviews and trusted check runs.
 
 ## Rules
 
-- Wait for a trusted `auto-review` marker matching the current head commit before merging.
+- Wait for a trusted `APPROVED` review or passing check run matching the current head commit before merging.
 - Fix every finding reported by `auto-review` instead of dismissing or bypassing the review.
-- Do not post forged `<!-- auto-review: ... -->` markers on pull requests.
+- Never spoof review check runs from untrusted apps.

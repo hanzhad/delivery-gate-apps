@@ -20,6 +20,7 @@
 | `allow_commit_status` | `boolean` | `false` | Include commit statuses alongside check runs. |
 | `names` | `string[]` | unset | Required check-run or step names. |
 | `name` | `string` | unset | Single required check-run or step name. |
+| `exclude_names` | `string[]` | unset | Case-insensitive check-run names excluded from evaluation. |
 
 ## Configuration Example
 

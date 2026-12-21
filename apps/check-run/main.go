@@ -122,6 +122,16 @@ func collectRawNames(v any) []any {
 	return nil
 }
 
+func excludedSet(v any) map[string]bool {
+	out := map[string]bool{}
+	for _, item := range collectRawNames(v) {
+		if s := lw(item); s != "" {
+			out[s] = true
+		}
+	}
+	return out
+}
+
 func checkState(chk map[string]any) string {
 	st, conc := lw(chk["status"]), lw(chk["conclusion"])
 	if failConclusions[conc] {
@@ -226,6 +236,7 @@ func newApp() *checkRunApp {
 				"require_ci":          truthy(opts["require_ci"]),
 				"require_lint":        truthy(opts["require_lint"]),
 				"names":               dedupeNames(raw),
+				"exclude_names":       dedupeNames(collectRawNames(opts["exclude_names"])),
 				"allow_commit_status": allowCommitStatusOpt(opts, asMap(ctx["gates"])),
 			},
 		}
@@ -243,10 +254,14 @@ func newApp() *checkRunApp {
 		allowStatus := allowCommitStatusOpt(opts, asMap(ctx["gates"]))
 		h := buildHealth(ctx)
 
+		excluded := excludedSet(opts["exclude_names"])
 		var checks []map[string]any
 		if rawChecks, ok := pr["checks"].([]any); ok {
 			for _, item := range rawChecks {
 				if c, ok := item.(map[string]any); ok && c != nil && (allowStatus || !truthy(c["is_commit_status"])) {
+					if excluded[lw(c["name"])] {
+						continue
+					}
 					checks = append(checks, c)
 				}
 			}

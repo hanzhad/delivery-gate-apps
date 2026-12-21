@@ -330,3 +330,108 @@ func TestSDKAppContract(t *testing.T) {
 	a := newApp()
 	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }
+
+func TestExcludeNamesFiltering(t *testing.T) {
+	t.Run("require_ci_excludes_failing_and_in_progress_case_insensitively", func(t *testing.T) {
+		res := evalOne(t, map[string]any{
+			"checks": []any{
+				map[string]any{"name": "ci", "status": "completed", "conclusion": "success"},
+				map[string]any{"name": "Auto Review", "status": "completed", "conclusion": "failure"},
+				map[string]any{"name": "Code Review", "status": "in_progress", "conclusion": nil},
+			},
+		}, map[string]any{
+			"options": map[string]any{
+				"require_ci":    true,
+				"exclude_names": []any{"auto review", "CODE REVIEW"},
+			},
+		})
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN when failing/in_progress checks are excluded, got %#v", res)
+		}
+	})
+
+	t.Run("require_ci_fails_when_all_checks_excluded", func(t *testing.T) {
+		res := evalOne(t, map[string]any{
+			"checks": []any{
+				map[string]any{"name": "Auto Review", "status": "completed", "conclusion": "success"},
+			},
+		}, map[string]any{
+			"options": map[string]any{
+				"require_ci":    true,
+				"exclude_names": []any{"auto review"},
+			},
+		})
+		if res["status"] != "FINDINGS" || res["verdict_status"] != "FIX_CI" {
+			t.Fatalf("expected FINDINGS/FIX_CI when only check is excluded, got %#v", res)
+		}
+	})
+
+	t.Run("require_lint_excludes_matching_check_case_insensitively", func(t *testing.T) {
+		res := evalOne(t, map[string]any{
+			"checks": []any{
+				map[string]any{"name": "Review Linter", "status": "completed", "conclusion": "failure"},
+				map[string]any{"name": "golangci-lint", "status": "completed", "conclusion": "success"},
+			},
+		}, map[string]any{
+			"options": map[string]any{
+				"require_lint":  true,
+				"exclude_names": []any{"review linter"},
+			},
+		})
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN when failing lint-named check is excluded, got %#v", res)
+		}
+	})
+
+	t.Run("default_all_checks_excludes_failing_and_queued_checks", func(t *testing.T) {
+		res := evalOne(t, map[string]any{
+			"checks": []any{
+				map[string]any{"name": "unit", "status": "completed", "conclusion": "success"},
+				map[string]any{"name": "Auto Review", "status": "completed", "conclusion": "failure"},
+				map[string]any{"name": "AI Review", "status": "queued", "conclusion": nil},
+			},
+		}, map[string]any{
+			"options": map[string]any{
+				"exclude_names": []any{"auto review", "ai review"},
+			},
+		})
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN in default all-checks mode, got %#v", res)
+		}
+	})
+
+	t.Run("init_config_exclude_names_applied", func(t *testing.T) {
+		resps := runFrames(t,
+			map[string]any{
+				"api_version": 1, "id": 1, "method": "initialize",
+				"params": map[string]any{
+					"app": "ci",
+					"config": map[string]any{
+						"options": map[string]any{
+							"require_ci":    true,
+							"exclude_names": []any{"auto-review"},
+						},
+					},
+				},
+			},
+			map[string]any{
+				"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+				"params": map[string]any{
+					"pr": map[string]any{
+						"checks": []any{
+							map[string]any{"name": "ci", "status": "completed", "conclusion": "success"},
+							map[string]any{"name": "Auto-Review", "status": "completed", "conclusion": "failure"},
+						},
+					},
+					"context": map[string]any{},
+				},
+			},
+			map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
+		)
+		res := resps[1]["result"].(map[string]any)
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN using init exclude_names, got %#v", res)
+		}
+	})
+}
+
