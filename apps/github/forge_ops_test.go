@@ -470,3 +470,181 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 		}
 	})
 }
+
+func TestGitHubApp_CollectChecksPopulatesAppSlug(t *testing.T) {
+	base := newForgeFixtureRunner(t)
+	const headSHA = "abc123def4567890abc123def4567890abc12345"
+	checkRunsPayload := `[{
+		"total_count": 3,
+		"check_runs": [
+			{"id": 1001, "name": "verify", "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}},
+			{"id": 1002, "name": "auto-review", "status": "completed", "conclusion": "success", "app": {"slug": "auto-review-app"}},
+			{"id": 1003, "name": "no-app", "status": "completed", "conclusion": "success"}
+		]
+	}]`
+	runner := func(cmd []string, input *string) (ExecResult, error) {
+		if strings.Contains(strings.Join(cmd, " "), "commits/"+headSHA+"/check-runs") {
+			return ExecResult{Stdout: checkRunsPayload}, nil
+		}
+		return base(cmd, input)
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	resp := callAppRPC(t, app, 2, "forge.fetch_pr_snapshot", map[string]any{"pr_number": 12})
+	if resp["ok"] != true {
+		t.Fatalf("fetch_pr_snapshot failed: %#v", resp)
+	}
+	checks := resp["result"].(map[string]any)["checks"].([]any)
+	byName := map[string]map[string]any{}
+	for _, raw := range checks {
+		c := raw.(map[string]any)
+		byName[c["name"].(string)] = c
+	}
+
+	autoReview, ok := byName["auto-review"]
+	if !ok {
+		t.Fatalf("missing auto-review check in %#v", checks)
+	}
+	if autoReview["app_slug"] != "auto-review-app" {
+		t.Fatalf("auto-review app_slug = %#v, want %q", autoReview["app_slug"], "auto-review-app")
+	}
+
+	verifyCheck, ok := byName["verify"]
+	if !ok {
+		t.Fatalf("missing verify check in %#v", checks)
+	}
+	if verifyCheck["app_slug"] != "github-actions" {
+		t.Fatalf("verify app_slug = %#v, want %q after job merge", verifyCheck["app_slug"], "github-actions")
+	}
+
+	noApp, ok := byName["no-app"]
+	if !ok {
+		t.Fatalf("missing no-app check in %#v", checks)
+	}
+	if slug, _ := noApp["app_slug"].(string); slug != "" {
+		t.Fatalf("no-app app_slug = %#v, want empty string", noApp["app_slug"])
+	}
+}
+
+func TestGitHubApp_GetCommitTree(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
+	const (
+		commitSHA = "1111111111111111111111111111111111111111"
+		treeSHA   = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
+
+	var seenEndpoint string
+	runner := func(cmd []string, _ *string) (ExecResult, error) {
+		j := strings.Join(cmd, " ")
+		if len(cmd) > 0 {
+			seenEndpoint = cmd[len(cmd)-1]
+		}
+		switch {
+		case strings.Contains(j, "repos/acme/demo/git/commits/"+commitSHA):
+			return ExecResult{Stdout: `{"sha":"` + commitSHA + `","tree":{"sha":"` + treeSHA + `"}}`}, nil
+		case strings.Contains(j, "repos/acme/other/git/commits/"+commitSHA):
+			return ExecResult{Stdout: `{"sha":"` + commitSHA + `","tree":{"sha":"` + treeSHA + `"}}`}, nil
+		case strings.Contains(j, "repos/acme/demo/git/commits/infra502"):
+			return httpErrs["502"], nil
+		case strings.Contains(j, "repos/acme/demo/git/commits/missing404"):
+			return httpErrs["404"], nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+	}
+
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	rOK := callAppRPC(t, app, 2, "forge.get_commit_tree", map[string]any{"sha": commitSHA})
+	if rOK["ok"] != true {
+		t.Fatalf("get_commit_tree failed: %#v", rOK)
+	}
+	if got := rOK["result"].(map[string]any)["tree_sha"]; got != treeSHA {
+		t.Fatalf("tree_sha = %#v, want %q", got, treeSHA)
+	}
+	if seenEndpoint != "repos/acme/demo/git/commits/"+commitSHA {
+		t.Fatalf("endpoint = %q, want %q", seenEndpoint, "repos/acme/demo/git/commits/"+commitSHA)
+	}
+
+	rRepo := callAppRPC(t, app, 3, "forge.get_commit_tree", map[string]any{"repo": "acme/other", "sha": commitSHA})
+	if rRepo["ok"] != true || rRepo["result"].(map[string]any)["tree_sha"] != treeSHA {
+		t.Fatalf("get_commit_tree with explicit repo failed: %#v", rRepo)
+	}
+
+	rMissing := callAppRPC(t, app, 4, "forge.get_commit_tree", map[string]any{})
+	if ok, _ := rMissing["ok"].(bool); ok || rMissing["error"].(map[string]any)["code"] != "INVALID_PARAMS" {
+		t.Fatalf("expected INVALID_PARAMS on missing sha, got %#v", rMissing)
+	}
+
+	rInfra := callAppRPC(t, app, 5, "forge.get_commit_tree", map[string]any{"sha": "infra502"})
+	if ok, _ := rInfra["ok"].(bool); ok || rInfra["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA on 502, got %#v", rInfra)
+	}
+
+	r404 := callAppRPC(t, app, 6, "forge.get_commit_tree", map[string]any{"sha": "missing404"})
+	if ok, _ := r404["ok"].(bool); ok || r404["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatalf("expected NOT_FOUND on 404, got %#v", r404)
+	}
+}
+
+func TestGitHubApp_GetMergeBase(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
+	const (
+		baseSHA      = "1111111111111111111111111111111111111111"
+		headSHA      = "2222222222222222222222222222222222222222"
+		mergeBaseSHA = "3333333333333333333333333333333333333333"
+	)
+
+	var seenEndpoint string
+	runner := func(cmd []string, _ *string) (ExecResult, error) {
+		j := strings.Join(cmd, " ")
+		if len(cmd) > 0 {
+			seenEndpoint = cmd[len(cmd)-1]
+		}
+		switch {
+		case strings.Contains(j, "repos/acme/demo/compare/"+baseSHA+"..."+headSHA):
+			return ExecResult{Stdout: `{"status":"ahead","merge_base_commit":{"sha":"` + mergeBaseSHA + `"}}`}, nil
+		case strings.Contains(j, "repos/acme/demo/compare/infra502..."+headSHA):
+			return httpErrs["502"], nil
+		case strings.Contains(j, "repos/acme/demo/compare/missing404..."+headSHA):
+			return httpErrs["404"], nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+	}
+
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	rOK := callAppRPC(t, app, 2, "forge.get_merge_base", map[string]any{"base": baseSHA, "head": headSHA})
+	if rOK["ok"] != true {
+		t.Fatalf("get_merge_base failed: %#v", rOK)
+	}
+	if got := rOK["result"].(map[string]any)["merge_base_sha"]; got != mergeBaseSHA {
+		t.Fatalf("merge_base_sha = %#v, want %q", got, mergeBaseSHA)
+	}
+	if seenEndpoint != "repos/acme/demo/compare/"+baseSHA+"..."+headSHA {
+		t.Fatalf("endpoint = %q, want %q", seenEndpoint, "repos/acme/demo/compare/"+baseSHA+"..."+headSHA)
+	}
+
+	rMissingBase := callAppRPC(t, app, 3, "forge.get_merge_base", map[string]any{"head": headSHA})
+	if ok, _ := rMissingBase["ok"].(bool); ok || rMissingBase["error"].(map[string]any)["code"] != "INVALID_PARAMS" {
+		t.Fatalf("expected INVALID_PARAMS on missing base, got %#v", rMissingBase)
+	}
+
+	rMissingHead := callAppRPC(t, app, 4, "forge.get_merge_base", map[string]any{"base": baseSHA})
+	if ok, _ := rMissingHead["ok"].(bool); ok || rMissingHead["error"].(map[string]any)["code"] != "INVALID_PARAMS" {
+		t.Fatalf("expected INVALID_PARAMS on missing head, got %#v", rMissingHead)
+	}
+
+	rInfra := callAppRPC(t, app, 5, "forge.get_merge_base", map[string]any{"base": "infra502", "head": headSHA})
+	if ok, _ := rInfra["ok"].(bool); ok || rInfra["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA on 502, got %#v", rInfra)
+	}
+
+	r404 := callAppRPC(t, app, 6, "forge.get_merge_base", map[string]any{"base": "missing404", "head": headSHA})
+	if ok, _ := r404["ok"].(bool); ok || r404["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatalf("expected NOT_FOUND on 404, got %#v", r404)
+	}
+}
+
