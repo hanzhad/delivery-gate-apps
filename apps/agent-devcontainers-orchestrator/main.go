@@ -50,6 +50,7 @@ func newADOApp(runner adotransport.Runner) (*adoApp, *sdk.App) {
 		"workspace.park":                 a.park,
 		"workspace.release":              a.release,
 		"guard.eval":                     func(p map[string]any) (any, error) { return adoguard.Eval(p, a.client.TokensDir), nil },
+		"guard.stop":                     a.guardStop,
 	} {
 		app.Register(name, h)
 	}
@@ -651,6 +652,39 @@ func intVal(v any) int {
 	return 0
 }
 
+func (a *adoApp) guardStop(p map[string]any) (any, error) {
+	ctxMap, _ := p["context"].(map[string]any)
+	sd := firstNonEmpty(strVal(p["state_dir"]), strVal(ctxMap["state_dir"]), a.client.StateDir)
+	if _, ok := p["events"]; ok {
+		return adoguard.EvalStop(p, sd), nil
+	}
+	root, err := a.client.ResolveRoot(firstNonEmpty(strVal(p["project_root"]), a.client.ConfiguredRoot))
+	if err != nil {
+		return sdk.GuardAllowResult("warning: failed to resolve project root: " + err.Error()), nil
+	}
+	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
+	if err != nil {
+		return sdk.GuardAllowResult("warning: daemon status unavailable: " + err.Error()), nil
+	}
+	sid, rootSID := strings.TrimSpace(strVal(p["session_id"])), strings.TrimSpace(strVal(p["root_session_id"]))
+	sidHash, rootHash := adostate.SHA256Hex(sid), adostate.SHA256Hex(rootSID)
+	var events []any
+	if slots, ok := d["slots"].([]any); ok {
+		for _, item := range slots {
+			s, _ := item.(map[string]any)
+			slotID, holder, ssha := firstNonEmpty(strVal(s["slot_id"]), strVal(s["slot"]), strVal(s["id"])), strings.TrimSpace(strVal(s["holder"])), strings.TrimSpace(strVal(s["session_sha256"]))
+			if slotID != "" && strings.ToLower(firstNonEmpty(strVal(s["state"]), "active")) == "active" &&
+				((sid == "" && rootSID == "") || (sid != "" && (holder == sid || (ssha != "" && strings.EqualFold(ssha, sidHash)))) || (rootSID != "" && (holder == rootSID || (ssha != "" && strings.EqualFold(ssha, rootHash))))) {
+				events = append(events, map[string]any{"workspace_id": slotID, "action": "acquire", "stop_status": ""})
+			}
+		}
+	}
+	evalP := map[string]any{"events": events}
+	for k, v := range p {
+		evalP[k] = v
+	}
+	return adoguard.EvalStop(evalP, sd), nil
+}
 func main() {
 	_, app := newADOApp(nil)
 	os.Exit(sdk.RunCLI(app, os.Args[1:], os.Stdin, os.Stdout))

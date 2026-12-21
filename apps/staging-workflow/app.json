@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "name": "staging-workflow",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "hooks",
+  "provides": ["hooks", "guard"],
+  "summary": "Manage staging branch registration, rollup commit verification, and direct staging push guards.",
+  "tags": ["staging-workflow", "hooks", "guard", "staging", "rollup"],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "exec_tools": ["run_command", "Bash", "Shell"],
+    "protected_paths": [],
+    "sensitive_keys": []
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "staging-workflow.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "staging-workflow"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "staging-workflow"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use staging-workflow to register staging branches, track merged commits, verify rollups, and guard staging pushes.",
+    "prerequisites": ["delivery-gate state directory"],
+    "options_schema": {"type": "object", "properties": {}, "additionalProperties": false},
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "staging-workflow": {
+          "hooks": [
+            {"id": "staging-rollup-check", "stage": "gate_evaluate", "when": "before", "mode": "sync", "action": "staging_rollup_check"},
+            {"id": "staging-record-merge", "stage": "merge", "when": "after", "mode": "sync", "action": "staging_record_merge"}
+          ]
+        }
+      }
+    }
+  }
+}
