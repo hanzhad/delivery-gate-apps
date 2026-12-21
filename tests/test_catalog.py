@@ -49,6 +49,9 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "antigravity": REPO_ROOT / "apps" / "antigravity" / "main.go",
     "claude-code": REPO_ROOT / "apps" / "claude-code" / "main.go",
     "cursor": REPO_ROOT / "apps" / "cursor" / "main.go",
+    "local-checkout-sync": REPO_ROOT / "apps" / "local-checkout-sync" / "main.go",
+    "release-receipt-gate": REPO_ROOT / "apps" / "release-receipt-gate" / "main.go",
+    "breaker-auto-park": REPO_ROOT / "apps" / "breaker-auto-park" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -123,7 +126,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 20)
+        self.assertEqual(len(APP_ENTRYPOINTS), 23)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -379,6 +382,18 @@ class CatalogValidationTests(unittest.TestCase):
                 "pr-auto-assign": (
                     "action.run",
                     {"action": "assign", "event": {"read_only": True}},
+                ),
+                "local-checkout-sync": (
+                    "action.run",
+                    {"action": "sync", "event": {"read_only": True}},
+                ),
+                "release-receipt-gate": (
+                    "action.describe",
+                    {},
+                ),
+                "breaker-auto-park": (
+                    "action.run",
+                    {"action": "park_on_breaker", "event": {"read_only": True}},
                 ),
                 "downstream-remind": (
                     "action.run",

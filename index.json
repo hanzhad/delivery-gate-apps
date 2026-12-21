@@ -155,6 +155,51 @@
         }
       }
     },
+    "breaker-auto-park": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "hooks",
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Park the active workspace when gate evaluation trips the circuit breaker.",
+      "tags": [
+        "breaker-auto-park",
+        "hooks",
+        "circuit-breaker",
+        "workspace",
+        "park"
+      ],
+      "readme": "apps/breaker-auto-park/README.md",
+      "prerequisites": [
+        "delivery-gate host supporting host.workspace_park"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/breaker-auto-park/app.json",
+      "manifest_sha256": "51a80f1647646834b455935497881b94d55d3a05ccd4fee437cf33020fa8e385",
+      "files": {
+        "AGENTS.md": "a40be6e55a2f7cda1839430b85203b7912d13b5289d4a19f59171728eb484280"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "breaker-auto-park.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "breaker-auto-park"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "breaker-auto-park"
+        }
+      }
+    },
     "check-run": {
       "version": "0.8.5",
       "api_version": 1,
@@ -790,6 +835,51 @@
         "plan_sync"
       ]
     },
+    "local-checkout-sync": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "hooks",
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Fast-forward a clean local checkout after a pull request merge.",
+      "tags": [
+        "local-checkout-sync",
+        "hooks",
+        "merge",
+        "git",
+        "sync"
+      ],
+      "readme": "apps/local-checkout-sync/README.md",
+      "prerequisites": [
+        "git installed on PATH"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-checkout-sync/app.json",
+      "manifest_sha256": "a5d500e8a86d90b9b1c8a2c6b4ee514c39cb99167988ceadcd744566e9e3fd21",
+      "files": {
+        "AGENTS.md": "f9c049730bc7a3e3ce8d535d4ea166aaaf88e35940af5580eff132e09e05910f"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-checkout-sync-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "local-checkout-sync.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-checkout-sync-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "local-checkout-sync"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/local-checkout-sync-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "local-checkout-sync"
+        }
+      }
+    },
     "local-worktree": {
       "version": "0.8.5",
       "api_version": 1,
@@ -963,6 +1053,49 @@
         ],
         "gate_key_aliases": {
           "max_auto_review_rejections": "max_review_rejections"
+        }
+      }
+    },
+    "release-receipt-gate": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "hooks",
+      "provides": [
+        "hooks"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Verify a merge or gate receipt before releasing a workspace.",
+      "tags": [
+        "release-receipt-gate",
+        "hooks",
+        "release",
+        "receipt",
+        "gate"
+      ],
+      "readme": "apps/release-receipt-gate/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/release-receipt-gate/app.json",
+      "manifest_sha256": "efd06314537e7e805fda34b4a3aa6ee72083735e87e5e63884d07435fc39b702",
+      "files": {
+        "AGENTS.md": "80af4d7a3d2b007d83092cb4a3854790079a4c8cad93513acde64d6ada4f4eb3"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "release-receipt-gate.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "release-receipt-gate"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "release-receipt-gate"
         }
       }
     },

@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "name": "breaker-auto-park",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "hooks",
+  "provides": [
+    "hooks"
+  ],
+  "summary": "Park the active workspace when gate evaluation trips the circuit breaker.",
+  "tags": [
+    "breaker-auto-park",
+    "hooks",
+    "circuit-breaker",
+    "workspace",
+    "park"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "breaker-auto-park.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "breaker-auto-park"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/breaker-auto-park-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "breaker-auto-park"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use breaker-auto-park to park the active workspace after gate_evaluate trips CIRCUIT_BREAKER.",
+    "prerequisites": [
+      "delivery-gate host supporting host.workspace_park"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "breaker-auto-park": {
+          "hooks": [
+            {
+              "id": "breaker-auto-park",
+              "stage": "gate_evaluate",
+              "when": "after",
+              "mode": "sync",
+              "action": "park_on_breaker"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
