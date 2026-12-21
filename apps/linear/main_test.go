@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,9 +12,8 @@ import (
 	"testing"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/linear/linearcore"
-
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func sendFrames(t *testing.T, client *linearcore.Client, frames []map[string]any) []map[string]any {
@@ -29,8 +29,8 @@ func sendFrames(t *testing.T, client *linearcore.Client, frames []map[string]any
 	}
 	var out bytes.Buffer
 	app := newApp(client)
-	if err := app.ServeStdio(&in, &out); err != nil {
-		t.Fatalf("ServeStdio failed: %v", err)
+	if err := sdk.Serve(context.Background(), app, app.meta, &in, &out); err != nil {
+		t.Fatalf("Serve failed: %v", err)
 	}
 	var resps []map[string]any
 	for _, line := range strings.Split(out.String(), "\n") {
@@ -119,7 +119,7 @@ func TestInitializeExtractValidateAndPlanOverStdio(t *testing.T) {
 		t.Errorf("unexpected init meta: %#v", initRes)
 	}
 	provides, _ := initRes["provides"].([]any)
-	if len(provides) != 2 || provides[0] != "tracker" || provides[1] != "guard" {
+	if len(provides) != 2 || provides[0] != "guard" || provides[1] != "tracker" {
 		t.Errorf("unexpected provides: %#v", provides)
 	}
 	caps, _ := initRes["capabilities"].([]any)
@@ -236,7 +236,7 @@ func TestHealthValidateAndGetTicketsParity(t *testing.T) {
 	if r3 := linearcore.AsMap(gtResps[2]["result"]); r3["status"] != "INVALID" {
 		t.Errorf("expected INVALID for closed ticket, got %#v", r3)
 	}
-	if r4 := linearcore.AsMap(gtResps[3]["result"]); r4["status"] != "INVALID" || len(r4["tickets"].([]any)) != 0 {
+	if r4 := linearcore.AsMap(gtResps[3]["result"]); r4["status"] != "INVALID" || len(func() []any { s, _ := r4["tickets"].([]any); return s }()) != 0 {
 		t.Errorf("expected INVALID empty for missing ticket, got %#v", r4)
 	}
 	if r5 := linearcore.AsMap(gtResps[4]["result"]); r5["status"] != "BLOCKED_INFRA" {
@@ -375,7 +375,6 @@ func TestGuardEvalSaveIssueContextTicketsAndCache(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp(nil)
-	})
+	app := newApp(nil)
+	sdktest.RunContract(t, app, app.meta, "app.json")
 }
