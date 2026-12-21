@@ -440,6 +440,23 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 	if expSHA == "" {
 		return nil, sdk.InvalidParamsError("missing expected_head_sha", nil)
 	}
+	if g.approveOnMerge {
+		actorRes, _ := g.currentActor(nil)
+		actor := strings.TrimSpace(mapStr(actorRes, "actor", ""))
+		if actor != "" {
+			prRaw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil)
+			if err != nil {
+				return nil, err
+			}
+			prMap, _ := prRaw.(map[string]any)
+			author := strings.TrimSpace(mapStr(prMap["user"], "login", ""))
+			if author != "" && !strings.EqualFold(actor, author) {
+				if _, err := g.approvePR(map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
 	res, err := invokeRunner(g.runner, []string{"gh", "pr", "merge", strconv.Itoa(prNum), "--repo", repo, "--squash", "--match-head-commit", expSHA}, nil)
 	if err != nil {
 		return nil, err

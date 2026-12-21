@@ -613,7 +613,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "ced2f4545fba2dae9c4390a4e00e9d6a56ad5a9af18b61685cf64fbeaa35562a",
+      "manifest_sha256": "a01ac61cbc61ebf7e0b7796c0edae63327529e86548996ea332047a0b88e4cb1",
       "files": {
         "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
       },

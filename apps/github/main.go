@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
@@ -33,6 +34,10 @@ var (
 	infraErrRe         = regexp.MustCompile(`(?i)\bhttp\s+(?:401|403|500|502|503|504)\b|\b(?:401|403|500|502|503|504)\s+(?:unauthorized|forbidden|bad credentials|internal server error|bad gateway|service unavailable|gateway timeout)|bad credentials|requires authentication|not logged into|gh auth login|to get started with github cli|authentication failed|invalid token|token expired|bad token|unauthorized|forbidden|resource not accessible|rate limit|secondary rate limit|saml|internal server error|bad gateway|service unavailable|gateway timeout|error connecting to|connection refused|connection reset|connection timed out|timed out|\btimeout\b|context deadline exceeded|dial tcp|no such host|could not resolve host|temporary failure in name resolution|network is unreachable|unexpected eof|\btls\b|\bssl\b|command not found|not recognized as an internal or external command|no such file or directory`)
 	invalidParamsRe    = regexp.MustCompile(`(?i)(?:\bhttp\s+422\b|unprocessable entity|validation failed)`)
 	apiOtherValueFlags = map[string]bool{"-H": true, "--header": true, "-q": true, "--jq": true, "-t": true, "--template": true, "--cache": true, "--hostname": true, "-p": true, "--preview": true}
+	gitGlobalValFlags  = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--super-prefix": true, "--config-env": true}
+	gitPushValFlags    = map[string]bool{"--repo": true, "--receive-pack": true, "--exec": true, "-o": true, "--push-option": true}
+	branchTokRe        = regexp.MustCompile(`\*\*/|/\*\*|\*\*|\*|\?|.`)
+	branchReCache      sync.Map
 )
 
 func resolveGHGuard(raw any) (map[string]string, error) {
@@ -220,6 +225,129 @@ func evalGHAPIGuard(rest []string, joined string) map[string]any {
 				return deny("gh api check/status/review mutation is blocked")
 			}
 		}
+	}
+	return nil
+}
+
+func cmdBase(raw string) string {
+	parts := strings.Split(strings.ReplaceAll(raw, "\\", "/"), "/")
+	return strings.TrimSuffix(strings.ToLower(parts[len(parts)-1]), ".exe")
+}
+
+func matchBranchGlob(branch, pattern string) bool {
+	norm := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(branch), "\\", "/"), "./")
+	pat := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(pattern), "\\", "/"), "./")
+	if pat == "" {
+		return false
+	}
+	if c, ok := branchReCache.Load(pat); ok {
+		return c.(*regexp.Regexp).MatchString(norm)
+	}
+	toks := map[string]string{"**/": "(?:.+/)?", "/**": "/.+", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+	re := regexp.MustCompile("^" + branchTokRe.ReplaceAllStringFunc(pat, func(s string) string {
+		if r, ok := toks[s]; ok {
+			return r
+		}
+		return regexp.QuoteMeta(s)
+	}) + "$")
+	branchReCache.Store(pat, re)
+	return re.MatchString(norm)
+}
+
+func parseGitSubcommand(tokens []string) (string, []string) {
+	for i := 1; i < len(tokens); {
+		tok := tokens[i]
+		if tok == "--" {
+			return "", nil
+		}
+		if gitGlobalValFlags[tok] {
+			i += 2
+			continue
+		}
+		if strings.HasPrefix(tok, "-") && tok != "-" {
+			i++
+			continue
+		}
+		return strings.ToLower(tok), tokens[i+1:]
+	}
+	return "", nil
+}
+
+func evalGitPushGuard(defaultBranch string, protectedGlobs []string, tokens []string, currentBranch string) map[string]any {
+	if len(tokens) == 0 || cmdBase(tokens[0]) != "git" {
+		return nil
+	}
+	sub, sargs := parseGitSubcommand(tokens)
+	if sub != "push" {
+		return nil
+	}
+	isProtected := func(br string) bool {
+		if br == "" {
+			return false
+		}
+		if defaultBranch != "" && br == defaultBranch {
+			return true
+		}
+		for _, g := range protectedGlobs {
+			if matchBranchGlob(br, g) {
+				return true
+			}
+		}
+		return false
+	}
+	var pos, dsts []string
+	skipNext, hasTags, afterDdash := false, false, false
+	for _, x := range sargs {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if !afterDdash && x == "--" {
+			afterDdash = true
+			continue
+		}
+		if !afterDdash {
+			if x == "--all" || x == "--mirror" {
+				return guardDecision("deny", fmt.Sprintf("git push %s is blocked", x))
+			}
+			if x == "--tags" {
+				hasTags = true
+				continue
+			}
+			if gitPushValFlags[x] {
+				skipNext = true
+				continue
+			}
+			if strings.HasPrefix(x, "-") {
+				continue
+			}
+		}
+		pos = append(pos, x)
+	}
+	hasHeadRef := false
+	for _, r := range pos[min(1, len(pos)):] {
+		dst := r
+		if idx := strings.LastIndexByte(r, ':'); idx >= 0 {
+			dst = r[idx+1:]
+		}
+		dst = strings.TrimPrefix(strings.TrimLeft(dst, "+"), "refs/heads/")
+		if strings.ContainsAny(dst, "*?[") {
+			return guardDecision("deny", fmt.Sprintf("git push wildcard refspec '%s' is blocked", r))
+		}
+		if isProtected(dst) {
+			return guardDecision("deny", fmt.Sprintf("git push to protected branch '%s' is blocked", dst))
+		}
+		if dst == "HEAD" {
+			hasHeadRef = true
+		}
+		dsts = append(dsts, dst)
+	}
+	if (hasTags && len(dsts) == 0) || (len(dsts) > 0 && !hasHeadRef) {
+		return nil
+	}
+	br := strings.TrimSpace(currentBranch)
+	if br != "" && br != "HEAD" && isProtected(br) {
+		return guardDecision("deny", fmt.Sprintf("git push to protected branch '%s' is blocked", br))
 	}
 	return nil
 }
@@ -491,11 +619,14 @@ func prSnapshot(repo string, pr, extra map[string]any) map[string]any {
 
 type githubApp struct {
 	*sdk.App
-	runner      Runner
-	sleepFn     func(time.Duration)
-	actor       *string
-	ghGuard     map[string]string
-	defaultRepo string
+	runner               Runner
+	sleepFn              func(time.Duration)
+	actor                *string
+	ghGuard              map[string]string
+	defaultRepo          string
+	defaultBranch        string
+	approveOnMerge       bool
+	protectedBranchGlobs []string
 }
 
 func newGitHubApp(runner Runner) *githubApp {
@@ -522,13 +653,40 @@ func newGitHubApp(runner Runner) *githubApp {
 	return g
 }
 
+func parseStringSlice(raw any) []string {
+	var out []string
+	switch v := raw.(type) {
+	case []string:
+		for _, s := range v {
+			if t := strings.TrimSpace(s); t != "" {
+				out = append(out, t)
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				if t := strings.TrimSpace(s); t != "" {
+					out = append(out, t)
+				}
+			}
+		}
+	}
+	return out
+}
+
 func (g *githubApp) onInitialize(_ map[string]any) error {
 	g.defaultRepo = mapStr(g.Config, "repo", "")
+	g.defaultBranch = strings.TrimSpace(mapStr(g.Config, "default_branch", "main"))
+	if g.defaultBranch == "" {
+		g.defaultBranch = "main"
+	}
 	opts, _ := g.Config["options"].(map[string]any)
 	g.Meta.ProtectedPathGlobs = []string{}
 	if raw, ok := opts["protect_workflows"].(bool); ok && raw {
 		g.Meta.ProtectedPathGlobs = []string{".github/workflows/**"}
 	}
+	g.approveOnMerge, _ = opts["approve_on_merge"].(bool)
+	g.protectedBranchGlobs = parseStringSlice(opts["protected_branch_globs"])
 	pol, err := resolveGHGuard(opts["gh_guard"])
 	if err != nil {
 		return sdk.InvalidParamsError(err.Error(), nil)
@@ -602,6 +760,9 @@ func (g *githubApp) guardEval(params map[string]any) (any, error) {
 	tokens := make([]string, 0, len(rawTokens))
 	for _, t := range rawTokens {
 		tokens = append(tokens, fmt.Sprint(t))
+	}
+	if dec := evalGitPushGuard(g.defaultBranch, g.protectedBranchGlobs, tokens, mapStr(params, "branch", "")); dec != nil {
+		return map[string]any{"decision": dec}, nil
 	}
 	return map[string]any{"decision": evalGHGuard(g.ghGuard, mapStr(params, "tool_name", ""), tokens)}, nil
 }

@@ -375,6 +375,60 @@ func unverifiedCommits(raw any) []string {
 	return bad
 }
 
+func hasStringItem(raw any, target string) bool {
+	switch v := raw.(type) {
+	case []string:
+		return slices.Contains(v, target)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok && s == target {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func forgeApproveOnMerge(ctx map[string]any) bool {
+	if forgeRole := asMap(asMap(ctx["active_roles"])["forge"]); len(forgeRole) > 0 {
+		if b, ok := asMap(forgeRole["options"])["approve_on_merge"].(bool); ok {
+			return b
+		}
+	}
+	cfg := asMap(ctx["config"])
+	checkBinding := func(raw any) (bool, bool) {
+		b := asMap(raw)
+		if len(b) == 0 {
+			return false, false
+		}
+		if en, ok := b["enabled"].(bool); ok && !en {
+			return false, false
+		}
+		if !hasStringItem(b["provides"], "forge") {
+			return false, false
+		}
+		if aom, ok := asMap(b["options"])["approve_on_merge"].(bool); ok {
+			return aom, true
+		}
+		return false, false
+	}
+	switch apps := cfg["apps"].(type) {
+	case map[string]any:
+		for _, raw := range apps {
+			if aom, found := checkBinding(raw); found {
+				return aom
+			}
+		}
+	case []any:
+		for _, raw := range apps {
+			if aom, found := checkBinding(raw); found {
+				return aom
+			}
+		}
+	}
+	return false
+}
+
 func newApp() *sdk.App {
 	prio := 950
 	app := sdk.NewApp(sdk.AppMeta{
@@ -432,8 +486,14 @@ func newApp() *sdk.App {
 				"finding_commits": uniqueFC,
 				"health":          h,
 				"details": map[string]any{
-					"finding_rounds":        len(uniqueFC),
-					"max_review_rejections": *opts.maxReviewRejections,
+					"finding_rounds":          len(uniqueFC),
+					"max_review_rejections":   *opts.maxReviewRejections,
+					"classification_required": []string{"implementation_bug", "requirements_gap"},
+					"next_actions": []string{
+						"Classify root cause: implementation_bug vs requirements_gap",
+						"Require owner confirmation on requirements_gap before updating spec/task",
+						"Clear breaker with delivery-gate breaker clear before resuming",
+					},
 				},
 			}, nil
 		}
@@ -464,6 +524,10 @@ func newApp() *sdk.App {
 			if bad := unverifiedCommits(pr["commits"]); len(bad) > 0 {
 				causes = append(causes, cause{"unverified_commits", "unverified_commits:" + strings.Join(bad, ",")})
 			}
+		}
+
+		if strings.EqualFold(strings.TrimSpace(asStr(pr["review_decision"])), "REVIEW_REQUIRED") && !forgeApproveOnMerge(ctx) {
+			causes = append(causes, cause{"review_required", "review_required"})
 		}
 
 		if len(causes) > 0 {

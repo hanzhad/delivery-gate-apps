@@ -27,12 +27,14 @@
   "option_weakening": {
     "approve_on_merge": "true",
     "protect_workflows": "false",
+    "protected_branch_globs": "superset_of_base",
     "gh_guard": "any_change"
   },
   "guard": {
     "trigger_tools": [],
     "trigger_commands": [
-      "gh"
+      "gh",
+      "git"
     ],
     "needs_tickets": false
   },
@@ -70,6 +72,14 @@
           "type": "boolean",
           "default": false,
           "description": "Require owner confirmation when a pull request modifies .github/workflows/**."
+        },
+        "protected_branch_globs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Branch glob patterns blocked from direct git push."
         },
         "gh_guard": {
           "type": "object",
