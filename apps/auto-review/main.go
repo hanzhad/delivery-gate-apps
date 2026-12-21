@@ -265,7 +265,8 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 		} else if it.rstate == "CHANGES_REQUESTED" && strings.Contains(it.body, legacyMarker) {
 			verdict = "findings"
 		}
-		if (verdict == "findings" || (it.rstate == "CHANGES_REQUESTED" && hasMarker)) && sha != "" {
+		nonBlocking, _ := data["non_blocking"].(bool)
+		if !(hasMarker && nonBlocking) && (verdict == "findings" || (it.rstate == "CHANGES_REQUESTED" && hasMarker)) && sha != "" {
 			findingSet[sha] = true
 		}
 		if verdict != "" && shaHit(sha, head) {
