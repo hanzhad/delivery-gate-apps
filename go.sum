@@ -1,2 +1,2 @@
-github.com/hanzhad/delivery-gate/sdk v0.0.0-20261221210819-b76061f8643b h1:U3Vykf1gjSNrXpWpOJryIRIj3k1RrPT+4UtYgVzS1Qo=
-github.com/hanzhad/delivery-gate/sdk v0.0.0-20261221210819-b76061f8643b/go.mod h1:nncTTukYGOXn4QSTSL40iAulRdOAjwJ0vHKzQn/M1gI=
+github.com/hanzhad/delivery-gate/sdk v1.0.0 h1:1eLguyWyZ4tZVXvEFOY2pWJd9HjwzlsGsVtMEpy0hck=
+github.com/hanzhad/delivery-gate/sdk v1.0.0/go.mod h1:nncTTukYGOXn4QSTSL40iAulRdOAjwJ0vHKzQn/M1gI=
