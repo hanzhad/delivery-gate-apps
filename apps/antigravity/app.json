@@ -5,8 +5,7 @@
   "api_version": 1,
   "kind": "harness",
   "provides": [
-    "harness",
-    "guard"
+    "harness"
   ],
   "capabilities": [
     "global_rules_sync"
@@ -99,7 +98,18 @@
           "Arguments",
           "arguments"
         ]
-      }
+      },
+      "command_keys": [
+        "CommandLine",
+        "commandLine"
+      ],
+      "path_keys": [
+        "TargetFile",
+        "AbsolutePath",
+        "DirectoryPath",
+        "SearchPath",
+        "SearchDirectory"
+      ]
     },
     "response_mapping": {
       "check": {

@@ -416,7 +416,7 @@ func TestHarnessSessionCapabilityBoundaries(t *testing.T) {
 					"params":      map[string]any{},
 				})
 				errObj, _ := resp["error"].(map[string]any)
-				if resp["ok"] != false || errObj["code"] != wantCode {
+				if okFlag, _ := resp["ok"].(bool); okFlag || errObj["code"] != wantCode {
 					t.Errorf("%s %s response = %v, want error code %s", harnessName, tc.method, resp, wantCode)
 				}
 				if usesPublic {

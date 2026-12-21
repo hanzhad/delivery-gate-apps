@@ -416,15 +416,15 @@ class CatalogValidationTests(unittest.TestCase):
                     },
                 ),
                 "antigravity": (
-                    "harness.check",
+                    "harness.status",
                     {"target_dir": str(tmp_path / "missing-plugin"), "delivery_gate_bin": "delivery-gate"},
                 ),
                 "claude-code": (
-                    "harness.check",
+                    "harness.status",
                     {"target_dir": str(tmp_path / "missing-claude"), "delivery_gate_bin": "delivery-gate"},
                 ),
                 "cursor": (
-                    "harness.check",
+                    "harness.status",
                     {"target_dir": str(tmp_path / "missing-cursor"), "delivery_gate_bin": "delivery-gate"},
                 ),
             }
@@ -441,7 +441,7 @@ class CatalogValidationTests(unittest.TestCase):
                 self.assertEqual(len(resps), 3, name)
                 self.assertTrue(all(r["ok"] for r in resps), (name, resps))
                 self.assertEqual(resps[0]["result"]["name"], name)
-                self.assertTrue(resps[2]["result"].get("stopped") is True or resps[2]["result"].get("ok") is True, (name, resps[2]))
+                self.assertIn(resps[2]["result"], ({"ok": True}, {"stopped": True}), (name, resps[2]))
 
     def test_build_index_check_passes_and_is_deterministic(self) -> None:
         first = build_index.render_index(build_index.compile_index(REPO_ROOT))

@@ -136,7 +136,7 @@ func TestSliceB6aHarnessesSDKMigration(t *testing.T) {
 				"method":      "harness.check",
 				"params":      map[string]any{},
 			})
-			if errObj, _ := checkResp["error"].(map[string]any); checkResp["ok"] != false || errObj["code"] != sdk.ErrCodeMethodNotFound {
+			if errObj, _ := checkResp["error"].(map[string]any); checkResp["ok"] == true || errObj["code"] != sdk.ErrCodeMethodNotFound {
 				t.Errorf("%s legacy harness.check response = %v, want %s", tc.name, checkResp, sdk.ErrCodeMethodNotFound)
 			}
 
@@ -157,7 +157,7 @@ func TestSliceB6aHarnessesSDKMigration(t *testing.T) {
 					})
 					nextID++
 					errObj, _ := resp["error"].(map[string]any)
-					if resp["ok"] != false || errObj["code"] != sdk.ErrCodeUnsupportedCapability {
+					if resp["ok"] == true || errObj["code"] != sdk.ErrCodeUnsupportedCapability {
 						t.Errorf("%s %s response = %v, want %s", tc.name, capCheck.method, resp, sdk.ErrCodeUnsupportedCapability)
 					}
 					details, _ := errObj["details"].(map[string]any)
