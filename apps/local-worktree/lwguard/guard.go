@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/local-worktree/lwstate"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 // Token represents a single shell token and whether it was quoted or escaped.
@@ -590,5 +590,5 @@ func Eval(cfg Config, params map[string]any) sdk.GuardResult {
 	if slices.ContainsFunc(ExpandSegs(CollectCommandSegs(tokens, args), 0), IsWorkspaceReleaseDiscard) {
 		return sdk.GuardAskResult("workspace release --discard")
 	}
-	return sdk.GuardNoMatchResult()
+	return sdk.GuardResult{}
 }

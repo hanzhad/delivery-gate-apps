@@ -140,7 +140,7 @@ func TestSliceB5WorkspacesSDKMigration(t *testing.T) {
 					t.Errorf("%s workspace.project_clone returned %s; expected sdk.ProjectCloneWorkspace handler", tc.name, sdk.ErrCodeMethodNotFound)
 				}
 			} else {
-				if cloneResp["ok"] != false || cloneErr["code"] != sdk.ErrCodeMethodNotFound {
+				if okVal, _ := cloneResp["ok"].(bool); okVal || cloneErr["code"] != sdk.ErrCodeMethodNotFound {
 					t.Errorf("%s workspace.project_clone response = %v, want %s", tc.name, cloneResp, sdk.ErrCodeMethodNotFound)
 				}
 			}

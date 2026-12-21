@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/local-worktree/lwstate"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 // EvalStop evaluates whether a session may stop given its workspace lease events.

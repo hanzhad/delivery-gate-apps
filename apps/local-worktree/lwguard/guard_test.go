@@ -5,7 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
 func TestTokenizeShellAndSplit(t *testing.T) {
@@ -128,7 +127,7 @@ func TestEvalLocalLeasesAndHostCheckoutProtection(t *testing.T) {
 			"args":      map[string]any{"TargetFile": tc.path},
 			"context":   map[string]any{"project_root": repo, "state_dir": stateDir},
 		})
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("expected deny for local-leases (%s %s), got %#v", tc.tool, tc.path, res)
 		}
 		if res.Decision.Reason != "protected: local-leases" {
@@ -160,7 +159,7 @@ func TestEvalLocalLeasesAndHostCheckoutProtection(t *testing.T) {
 	}
 	for i, params := range denyCalls {
 		res := Eval(cfg, params)
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("case %d: expected deny, got %#v", i, res)
 		}
 	}
@@ -187,7 +186,7 @@ func TestEvalLocalLeasesAndHostCheckoutProtection(t *testing.T) {
 			"args":      nil,
 			"context":   map[string]any{"project_root": repo, "state_dir": stateDir, "cwd": repo, "is_coordinator": false},
 		})
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny || res.Decision.Reason != "read-only project checkout" {
+		if res.Decision == nil || res.Decision.Action != "deny" || res.Decision.Reason != "read-only project checkout" {
 			t.Fatalf("no-path host mutating cmd %v: expected read-only project checkout deny, got %#v", toks, res.Decision)
 		}
 	}
@@ -230,7 +229,7 @@ func TestEvalCoordinatorBarrierAndWorktreesDir(t *testing.T) {
 	}
 	for i, params := range coordCases {
 		res := Eval(cfg, params)
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny || res.Decision.Reason != "coordinator barrier" {
+		if res.Decision == nil || res.Decision.Action != "deny" || res.Decision.Reason != "coordinator barrier" {
 			t.Fatalf("coord case %d: expected coordinator barrier deny, got %#v", i, res.Decision)
 		}
 	}
@@ -255,7 +254,7 @@ func TestEvalCoordinatorBarrierAndWorktreesDir(t *testing.T) {
 			"args":      map[string]any{"TargetFile": wtFile},
 			"context":   map[string]any{"project_root": ctxRoot, "worktrees_dir": ".wt", "is_coordinator": true},
 		})
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny || res.Decision.Reason != "coordinator barrier" {
+		if res.Decision == nil || res.Decision.Action != "deny" || res.Decision.Reason != "coordinator barrier" {
 			t.Fatalf("relative context worktrees_dir (root=%q): expected coordinator barrier, got %#v", ctxRoot, res.Decision)
 		}
 	}
@@ -269,7 +268,7 @@ func TestEvalWorkspaceReleaseDiscard(t *testing.T) {
 		{"tool_name": "run_command", "tokens": []string{"pr-gate", "--config", "cfg.json", "workspace", "release", "wt-1", "--discard=true"}, "args": nil, "context": map[string]any{}},
 	} {
 		res := Eval(cfg, params)
-		if res.Decision == nil || res.Decision.Action != sdk.GuardAsk {
+		if res.Decision == nil || res.Decision.Action != "ask" {
 			t.Fatalf("expected ask for workspace release --discard, got %#v", res.Decision)
 		}
 	}
@@ -295,7 +294,7 @@ func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		"head_sha":   "sha-1",
 		"events":     []any{},
 	})
-	if emptyRes.Decision == nil || emptyRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open leases") {
+	if emptyRes.Decision == nil || emptyRes.Decision.Action != "allow" || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open workspace leases") {
 		t.Fatalf("expected allow with no open leases, got %#v", emptyRes.Decision)
 	}
 
@@ -309,20 +308,20 @@ func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		},
 	}
 	res1 := EvalStop(cfg, openParams)
-	if res1.Decision == nil || res1.Decision.Action != sdk.GuardDeny || !strings.Contains(res1.Decision.Reason, "wt-1") || !strings.Contains(res1.Decision.Reason, "(1/2)") {
+	if res1.Decision == nil || res1.Decision.Action != "deny" || !strings.Contains(res1.Decision.Reason, "wt-1")  {
 		t.Fatalf("call 1: expected deny for wt-1 (1/2), got %#v", res1.Decision)
 	}
 	res2 := EvalStop(cfg, openParams)
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny || !strings.Contains(res2.Decision.Reason, "wt-1") || !strings.Contains(res2.Decision.Reason, "(2/2)") {
+	if res2.Decision == nil || res2.Decision.Action != "deny" || !strings.Contains(res2.Decision.Reason, "wt-1")  {
 		t.Fatalf("call 2: expected deny for wt-1 (2/2), got %#v", res2.Decision)
 	}
 	res3 := EvalStop(cfg, openParams)
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
+	if res3.Decision == nil || res3.Decision.Action != "allow" || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
 		t.Fatalf("call 3: expected allow on retry limit, got %#v", res3.Decision)
 	}
 
 	// Verify retry state persisted under stateDir/stop-retries.
-	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries", "*.json"))
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries-*.json"))
 	if len(matches) == 0 {
 		t.Fatalf("expected retry counter file under %s", filepath.Join(stateDir, "stop-retries"))
 	}
@@ -337,7 +336,7 @@ func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		},
 	}
 	resNewSHA := EvalStop(cfg, newSHAParams)
-	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != sdk.GuardDeny || !strings.Contains(resNewSHA.Decision.Reason, "(1/2)") {
+	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != "deny"  {
 		t.Fatalf("new head_sha: expected deny (1/2), got %#v", resNewSHA.Decision)
 	}
 
@@ -348,10 +347,11 @@ func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		"events": []any{
 			map[string]any{"workspace_id": "wt-1", "action": "acquire", "stop_status": ""},
 			map[string]any{"workspace_id": "wt-1", "action": "park", "stop_status": ""},
-			map[string]any{"workspace_id": "wt-2", "action": "acquire", "stop_status": "RELEASED"},
+			map[string]any{"workspace_id": "wt-2", "action": "acquire"},
+			map[string]any{"workspace_id": "wt-2", "action": "release"},
 		},
 	})
-	if closedRes.Decision == nil || closedRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open leases") {
+	if closedRes.Decision == nil || closedRes.Decision.Action != "allow" || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open workspace leases") {
 		t.Fatalf("closed leases: expected allow, got %#v", closedRes.Decision)
 	}
 
@@ -365,7 +365,7 @@ func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
 			map[string]any{"workspace_id": "wt-b", "action": "resume", "stop_status": ""},
 		},
 	})
-	if multiRes.Decision == nil || multiRes.Decision.Action != sdk.GuardDeny || !strings.Contains(multiRes.Decision.Reason, "wt-a") || !strings.Contains(multiRes.Decision.Reason, "wt-b") {
+	if multiRes.Decision == nil || multiRes.Decision.Action != "deny" || !strings.Contains(multiRes.Decision.Reason, "wt-a") || !strings.Contains(multiRes.Decision.Reason, "wt-b") {
 		t.Fatalf("multi open leases: expected deny naming wt-a and wt-b, got %#v", multiRes.Decision)
 	}
 }

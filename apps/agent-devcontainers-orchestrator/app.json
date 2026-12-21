@@ -79,6 +79,12 @@
         "target",
         "slot_id",
         "workspace_id"
+      ],
+      "repo_keys": [
+        "project"
+      ],
+      "local_path_or_slug_keys": [
+        "project"
       ]
     },
     "trigger_tools": [

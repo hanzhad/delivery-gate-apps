@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -73,7 +73,7 @@ func TestFSReadWriteEditGrepGlobDiff(t *testing.T) {
 	// Main read missing file returns NOT_FOUND
 	if _, err := FSReadMain(repo, "main", "nope.txt", 1, 10); err == nil {
 		t.Fatalf("expected NOT_FOUND for missing file")
-	} else if pe, ok := err.(*sdk.ProtoError); !ok || pe.Code != sdk.ErrCodeNotFound {
+	} else if pe, ok := err.(*sdk.Error); !ok || pe.Code != sdk.ErrCodeNotFound {
 		t.Fatalf("expected NOT_FOUND ProtoError, got %#v", err)
 	}
 

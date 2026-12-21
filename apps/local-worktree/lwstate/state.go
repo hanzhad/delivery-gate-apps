@@ -21,7 +21,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 // SHA40Re matches a 40-character hexadecimal Git commit SHA.
@@ -80,7 +80,7 @@ func Slug(value string) (string, error) {
 	if c := strings.Trim(strings.ReplaceAll(safeSlugRe.ReplaceAllString(strings.TrimSpace(value), "__"), "..", "_"), "._"); c != "" {
 		return c, nil
 	}
-	return "", sdk.InvalidError(fmt.Sprintf("bad key: %q", value), nil)
+	return "", sdk.ErrInvalid(fmt.Sprintf("bad key: %q", value))
 }
 func NormPath(p string) string {
 	return strings.TrimLeft(dotSlashPrefixRe.ReplaceAllString(strings.TrimSpace(strings.ReplaceAll(p, `\`, "/")), ""), "/")
@@ -95,7 +95,7 @@ func IsMainWS(workspaceID string) bool {
 func CleanRawRoot(raw string) (string, error) {
 	norm := strings.ReplaceAll(strings.TrimSpace(raw), `\`, "/")
 	if norm == "" || badPrefixRe.MatchString(norm) || slices.Contains(strings.Split(norm, "/"), "..") {
-		return "", sdk.InvalidError(fmt.Sprintf("disallowed path: %q", raw), nil)
+		return "", sdk.ErrInvalid(fmt.Sprintf("disallowed path: %q", raw))
 	}
 	return norm, nil
 }
@@ -286,7 +286,7 @@ func (s *LocalState) ReadJSON(p string) (map[string]any, error) {
 	}
 	var out map[string]any
 	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
-		return nil, sdk.InvalidError(fmt.Sprintf("corrupt state JSON: %s", p), nil)
+		return nil, sdk.ErrInvalid(fmt.Sprintf("corrupt state JSON: %s", p))
 	}
 	return out, nil
 }
@@ -394,13 +394,13 @@ type ProcResult struct {
 
 func ValidateGitArg(val, name string) (string, error) {
 	if val == "" || strings.HasPrefix(val, "-") || strings.ContainsFunc(val, func(r rune) bool { return r == 0 || unicode.IsSpace(r) || r < 32 || r == 127 }) {
-		return "", sdk.InvalidError(fmt.Sprintf("invalid %s", name), nil)
+		return "", sdk.ErrInvalid(fmt.Sprintf("invalid %s", name))
 	}
 	return val, nil
 }
 func RunProc(cmd []string, cwd string, timeout time.Duration) (ProcResult, error) {
 	if len(cmd) == 0 {
-		return ProcResult{}, sdk.InvalidError("command must be non-empty", nil)
+		return ProcResult{}, sdk.ErrInvalid("command must be non-empty")
 	}
 	ctx := context.Background()
 	if timeout > 0 {

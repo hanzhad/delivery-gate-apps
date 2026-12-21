@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const (
@@ -89,7 +89,7 @@ func SlotMatch(sid, wid string) bool {
 // ValidateGitArg rejects empty, leading-dash, whitespace, or control-character git refs.
 func ValidateGitArg(val, name string) error {
 	if val == "" || strings.HasPrefix(val, "-") || strings.ContainsAny(val, " \t\r\n\x00") {
-		return sdk.InvalidError("invalid "+name, nil)
+		return sdk.ErrInvalid("invalid "+name)
 	}
 	return nil
 }
@@ -127,22 +127,22 @@ func EnrichErrorText(msg string) string {
 	return out
 }
 
-// MapEngineError maps engine error codes to structured sdk.ProtoError values.
+// MapEngineError maps engine error codes to structured sdk.Error values.
 func MapEngineError(code, msg string) error {
 	if code == "ERR_READONLY_REPO" || code == "ERR_PATH_ESCAPE" || strings.Contains(msg, "ERR_READONLY_REPO") || strings.Contains(msg, "ERR_PATH_ESCAPE") {
 		return sdk.NewError(sdk.ErrCodePermissionDenied, msg, nil)
 	}
-	return sdk.BlockedInfraError(msg, nil)
+	return sdk.ErrBlockedInfra(msg)
 }
 
 // ValidateDCFiles validates devcontainer_files count, byte budget, paths, and secret rules.
 func ValidateDCFiles(raw any) (map[string]string, error) {
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return nil, sdk.InvalidError("devcontainer_files must be an object", nil)
+		return nil, sdk.ErrInvalid("devcontainer_files must be an object")
 	}
 	if len(m) > MaxDCFiles {
-		return nil, sdk.InvalidError("devcontainer_files exceeds file limit", nil)
+		return nil, sdk.ErrInvalid("devcontainer_files exceeds file limit")
 	}
 	out := make(map[string]string, len(m))
 	seen := make(map[string]bool, len(m))
@@ -150,26 +150,26 @@ func ValidateDCFiles(raw any) (map[string]string, error) {
 	for k, v := range m {
 		s, ok := v.(string)
 		if !ok || strings.ContainsRune(k, 0) {
-			return nil, sdk.InvalidError("bad devcontainer_files entry", nil)
+			return nil, sdk.ErrInvalid("bad devcontainer_files entry")
 		}
 		total += len(k) + len(s)
 		if total > MaxDCBytes {
-			return nil, sdk.InvalidError("devcontainer_files exceeds 1 MiB", nil)
+			return nil, sdk.ErrInvalid("devcontainer_files exceeds 1 MiB")
 		}
 		rawNorm := strings.ReplaceAll(strings.TrimSpace(k), "\\", "/")
 		cleaned := path.Clean(rawNorm)
 		if rawNorm == "" || strings.HasPrefix(rawNorm, "/") || winDriveRe.MatchString(rawNorm) || strings.HasSuffix(rawNorm, "/") ||
 			cleaned == "." || cleaned == ".." || strings.HasPrefix(cleaned, "../") ||
 			slices.Contains(strings.Split(rawNorm, "/"), "..") || slices.Contains(strings.Split(strings.ToLower(cleaned), "/"), ".git") {
-			return nil, sdk.InvalidError("unsafe devcontainer_files path: "+k, nil)
+			return nil, sdk.ErrInvalid("unsafe devcontainer_files path: "+k)
 		}
 		base := strings.TrimRight(strings.ToLower(path.Base(cleaned)), ".")
 		if base == ".env" || strings.HasPrefix(base, ".env.") || strings.HasSuffix(base, ".env") || strings.HasSuffix(base, ".pem") || strings.HasSuffix(base, ".key") {
-			return nil, sdk.InvalidError("forbidden secret file in devcontainer_files: "+k, nil)
+			return nil, sdk.ErrInvalid("forbidden secret file in devcontainer_files: "+k)
 		}
 		low := strings.ToLower(cleaned)
 		if seen[low] {
-			return nil, sdk.InvalidError("duplicate devcontainer_files path: "+k, nil)
+			return nil, sdk.ErrInvalid("duplicate devcontainer_files path: "+k)
 		}
 		seen[low] = true
 		out[cleaned] = s

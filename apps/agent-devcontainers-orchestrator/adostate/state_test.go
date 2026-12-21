@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 func TestParseUnifiedDiffAndNormalizeCommits(t *testing.T) {
@@ -137,7 +137,7 @@ func TestValidateDCFilesErrorsAndLeases(t *testing.T) {
 	if code != "ERR_RAM_LOCKED" || !strings.Contains(msg, "auth-unlock --key forge") {
 		t.Fatalf("unexpected formatted error: code=%q msg=%q", code, msg)
 	}
-	if pe := MapEngineError("ERR_READONLY_REPO", "ro").(*sdk.ProtoError); pe.Code != sdk.ErrCodePermissionDenied {
+	if pe := MapEngineError("ERR_READONLY_REPO", "ro").(*sdk.Error); pe.Code != sdk.ErrCodePermissionDenied {
 		t.Fatalf("expected PERMISSION_DENIED, got %#v", pe)
 	}
 	if err := ValidateGitArg("--evil", "ref"); err == nil {

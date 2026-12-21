@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const defaultEngine = "devcontainer-orchestrator"
@@ -422,7 +422,7 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 			}
 		}
 		if len(rw) > 0 {
-			return sdk.GuardRewriteResult("bind "+ts+" to session", "", rw)
+			return guardRewriteResult("bind "+ts+" to session", "", rw)
 		}
 	}
 
@@ -437,13 +437,13 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 			continue
 		}
 		switch res.Decision.Action {
-		case sdk.GuardDeny:
+		case "deny":
 			return res
-		case sdk.GuardAsk:
+		case "ask":
 			if firstAsk == nil {
 				firstAsk = res.Decision
 			}
-		case sdk.GuardRewrite:
+		case "rewrite":
 			anyRewrite, rebuilt[idx] = true, rwSeg
 		}
 	}
@@ -458,9 +458,9 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 				parts = append(parts, ops[i])
 			}
 		}
-		return sdk.GuardRewriteResult("inject --session", strings.Join(parts, " "), nil)
+		return guardRewriteResult("inject --session", strings.Join(parts, " "), nil)
 	}
-	return sdk.GuardNoMatchResult()
+	return sdk.GuardResult{}
 }
 
 func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.GuardResult, []string) {
@@ -469,7 +469,7 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 		di++
 	}
 	if di < 0 || di+1 >= len(tokens) {
-		return sdk.GuardNoMatchResult(), tokens
+		return sdk.GuardResult{}, tokens
 	}
 	subIdx := di + 1
 	if tokens[subIdx] == "operator" && subIdx+1 < len(tokens) {
@@ -563,7 +563,15 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 		return sdk.GuardAskResult("park without --reason"), tokens
 	}
 	if len(pendingRewrite) > 0 {
-		return sdk.GuardRewriteResult("inject --session", JoinShell(pendingRewrite), nil), pendingRewrite
+		return guardRewriteResult("inject --session", JoinShell(pendingRewrite), nil), pendingRewrite
 	}
-	return sdk.GuardNoMatchResult(), tokens
+	return sdk.GuardResult{}, tokens
+}
+
+func guardRewriteResult(reason, rewrittenCmd string, rewrittenArgs map[string]any) sdk.GuardResult {
+	d := &sdk.GuardDecision{Action: "rewrite", Reason: reason, RewrittenArgs: rewrittenArgs}
+	if rewrittenCmd != "" {
+		d.RewrittenCommand = &rewrittenCmd
+	}
+	return sdk.GuardResult{Decision: d}
 }

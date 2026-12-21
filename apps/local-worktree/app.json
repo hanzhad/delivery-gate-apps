@@ -80,6 +80,13 @@
         "worktrees_dir": {
           "type": "string",
           "description": "Optional custom relative directory for created git worktrees."
+        },
+        "writable_roots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Optional extra host directories where worktree writes are permitted."
         }
       },
       "additionalProperties": false
@@ -90,5 +97,22 @@
         "local-worktree": {}
       }
     }
+  },
+  "options_schema": {
+    "type": "object",
+    "properties": {
+      "worktrees_dir": {
+        "type": "string",
+        "description": "Optional custom relative directory for created git worktrees."
+      },
+      "writable_roots": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Optional extra host directories where worktree writes are permitted."
+      }
+    },
+    "additionalProperties": false
   }
 }
