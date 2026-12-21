@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -10,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -170,14 +171,46 @@ func evalStates(states []string, label, emptyReason string) (string, string, str
 	return "FINDINGS", "FIX_CI", emptyReason, true
 }
 
-func newApp() *sdk.App {
-	priority := 20
-	app := sdk.NewApp(sdk.AppMeta{
-		Name: "check-run", Version: "0.3.0", Provides: []string{"reviewer"}, Priority: &priority,
-	})
+var (
+	_ sdk.Reviewer    = (*checkRunApp)(nil)
+	_ sdk.Initializer = (*checkRunApp)(nil)
+)
+
+type checkRunApp struct {
+	initFn   func(context.Context, map[string]any) error
+	healthFn func(context.Context, map[string]any) (map[string]any, error)
+	evalFn   func(context.Context, map[string]any) (any, error)
+}
+
+func appMeta() sdk.AppMeta { return sdk.AppMeta{Name: "check-run", Version: "0.3.0", Priority: 20} }
+func appServeOpts(a *checkRunApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evalFn),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"marker": nil}, nil
+		}),
+	}
+}
+func (a *checkRunApp) Initialize(ctx context.Context, p map[string]any) error {
+	return a.initFn(ctx, p)
+}
+func (a *checkRunApp) Health(ctx context.Context, p map[string]any) (map[string]any, error) {
+	return a.healthFn(ctx, p)
+}
+func (a *checkRunApp) Evaluate(ctx context.Context, p map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evalFn(ctx, p)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: strVal(m["status"]), Reason: strVal(m["reason"]), Details: m}, nil
+}
+
+func newApp() *checkRunApp {
+	app := &checkRunApp{}
 	defaultOpts := map[string]any{}
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultOpts = maps.Clone(asMap(app.Config["options"]))
+	app.initFn = func(_ context.Context, params map[string]any) error {
+		defaultOpts = maps.Clone(asMap(asMap(params["config"])["options"]))
 		return nil
 	}
 	buildHealth := func(params map[string]any) map[string]any {
@@ -185,7 +218,7 @@ func newApp() *sdk.App {
 		if nested, ok := ctx["context"].(map[string]any); ok && nested != nil {
 			ctx = nested
 		}
-		opts := mergeOpts(defaultOpts, ctx, app.Meta.Name)
+		opts := mergeOpts(defaultOpts, ctx, "check-run")
 		raw := append(collectRawNames(opts["names"]), opts["name"])
 		return map[string]any{
 			"check_run": map[string]any{
@@ -197,17 +230,16 @@ func newApp() *sdk.App {
 			},
 		}
 	}
-	app.Register("reviewer.health", func(params map[string]any) (any, error) { return buildHealth(params), nil })
-	app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) {
-		return map[string]any{"marker": nil}, nil
-	})
-	app.Register("reviewer.evaluate", func(params map[string]any) (any, error) {
+	app.healthFn = func(_ context.Context, params map[string]any) (map[string]any, error) {
+		return buildHealth(params), nil
+	}
+	app.evalFn = func(_ context.Context, params map[string]any) (any, error) {
 		pr, ok := params["pr"].(map[string]any)
 		if !ok || pr == nil {
-			return nil, sdk.InvalidParamsError("missing pr", nil)
+			return nil, sdk.ErrInvalidParams("missing pr")
 		}
 		ctx := asMap(params["context"])
-		opts := mergeOpts(defaultOpts, ctx, app.Meta.Name)
+		opts := mergeOpts(defaultOpts, ctx, "check-run")
 		allowStatus := allowCommitStatusOpt(opts, asMap(ctx["gates"]))
 		h := buildHealth(ctx)
 
@@ -326,8 +358,11 @@ func newApp() *sdk.App {
 			}
 		}
 		return map[string]any{"status": "CLEAN", "reason": "ok", "finding_commits": []string{}, "health": h}, nil
-	})
+	}
 	return app
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
+}

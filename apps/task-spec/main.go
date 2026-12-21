@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -446,33 +447,61 @@ func cleanResult(reason string, h map[string]any) map[string]any {
 	}
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:                "task-spec",
-		Version:             "0.1.0",
-		Provides:            []string{"reviewer", "guard"},
-		CountsTowardBreaker: false,
-	})
+var (
+	_ sdk.Reviewer    = (*taskSpecApp)(nil)
+	_ sdk.Guard       = (*taskSpecApp)(nil)
+	_ sdk.Initializer = (*taskSpecApp)(nil)
+)
+
+type taskSpecApp struct {
+	initFn  func(context.Context, map[string]any) error
+	evalFn  func(context.Context, map[string]any) (any, error)
+	guardFn func(context.Context, map[string]any) (sdk.GuardResult, error)
+}
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "task-spec", Version: "0.1.0", CountsTowardBreaker: false}
+}
+func appServeOpts(a *taskSpecApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evalFn),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"marker": nil}, nil
+		}),
+	}
+}
+func (a *taskSpecApp) Initialize(ctx context.Context, p map[string]any) error {
+	return a.initFn(ctx, p)
+}
+func (a *taskSpecApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
+	return healthPayload(), nil
+}
+func (a *taskSpecApp) Evaluate(ctx context.Context, p map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evalFn(ctx, p)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: stringifyValue(m["status"]), Reason: stringifyValue(m["reason"]), Details: m}, nil
+}
+func (a *taskSpecApp) Eval(ctx context.Context, p map[string]any) (sdk.GuardResult, error) {
+	return a.guardFn(ctx, p)
+}
+
+func newApp() *taskSpecApp {
+	app := &taskSpecApp{}
 	defaultOpts := map[string]any{}
 
-	app.OnInitialize = func(_ map[string]any) error {
+	app.initFn = func(_ context.Context, params map[string]any) error {
 		defaultOpts = map[string]any{}
-		maps.Copy(defaultOpts, asMap(app.Config["options"]))
+		maps.Copy(defaultOpts, asMap(asMap(params["config"])["options"]))
 		return nil
 	}
 
-	app.Register("reviewer.health", func(_ map[string]any) (any, error) {
-		return healthPayload(), nil
-	})
-
-	app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) {
-		return map[string]any{"marker": nil}, nil
-	})
-
-	app.Register("reviewer.evaluate", func(params map[string]any) (any, error) {
+	app.evalFn = func(_ context.Context, params map[string]any) (any, error) {
 		pr, ok := params["pr"].(map[string]any)
 		if !ok || pr == nil {
-			return nil, sdk.InvalidParamsError("missing pr", nil)
+			return nil, sdk.ErrInvalidParams("missing pr")
 		}
 		ctxMap := asMap(params["context"])
 		h := healthPayload()
@@ -509,9 +538,9 @@ func newApp() *sdk.App {
 			return findingsResult(fmt.Sprintf("PR body missing required spec sections: %s.", strings.Join(missingPR, ", ")), headSHA, h), nil
 		}
 		return cleanResult("ok", h), nil
-	})
+	}
 
-	app.Register("guard.eval", func(params map[string]any) (any, error) {
+	app.guardFn = func(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
 		ctxMap := asMap(params["context"])
 		reqSecs, inherit, enforceSub, _ := resolveOptions(defaultOpts, ctxMap, params)
 		toolName, args := unwrapToolCall(stringifyValue(params["tool_name"]), params["args"])
@@ -583,11 +612,12 @@ func newApp() *sdk.App {
 		}
 
 		return sdk.GuardAllowResult(""), nil
-	})
+	}
 
 	return app
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
 }

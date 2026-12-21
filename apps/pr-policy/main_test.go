@@ -2,14 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -24,7 +25,8 @@ func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
 		in.WriteByte('\n')
 	}
 	var out bytes.Buffer
-	if err := newApp().ServeStdio(&in, &out); err != nil {
+	a := newApp()
+	if err := sdk.Serve(context.Background(), a, appMeta(), &in, &out, appServeOpts(a)...); err != nil {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	var resps []map[string]any
@@ -71,7 +73,7 @@ func TestInitializeHealthAndMetadata(t *testing.T) {
 	if initRes["name"] != "pr-policy" || initRes["version"] != "0.3.0" {
 		t.Fatalf("unexpected init metadata: %#v", initRes)
 	}
-	if !reflect.DeepEqual(initRes["provides"], []any{"reviewer", "hooks"}) {
+	if !reflect.DeepEqual(initRes["provides"], []any{"hooks", "reviewer"}) {
 		t.Fatalf("unexpected provides: %#v", initRes["provides"])
 	}
 	if int(initRes["priority"].(float64)) != 950 || initRes["run_last"] != true || initRes["evaluates_on_findings"] != true {
@@ -560,7 +562,6 @@ func TestReviewRequiredDecisionRespectsForgeApproveOnMerge(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	a := newApp()
+	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }

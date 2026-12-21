@@ -2,13 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -23,7 +24,8 @@ func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
 		in.WriteByte('\n')
 	}
 	var out bytes.Buffer
-	if err := newApp().ServeStdio(&in, &out); err != nil {
+	a := newApp()
+	if err := sdk.Serve(context.Background(), a, appMeta(), &in, &out, appServeOpts(a)...); err != nil {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	var resps []map[string]any
@@ -62,8 +64,8 @@ func TestStdioLifecycleAndReviewerEvaluate(t *testing.T) {
 		t.Fatalf("unexpected init metadata: %#v", initRes)
 	}
 	provides, _ := initRes["provides"].([]any)
-	if len(provides) != 2 || provides[0] != "reviewer" || provides[1] != "hooks" {
-		t.Fatalf("expected provides=[reviewer hooks], got %#v", provides)
+	if len(provides) != 2 || provides[0] != "hooks" || provides[1] != "reviewer" {
+		t.Fatalf("expected provides=[hooks reviewer], got %#v", provides)
 	}
 	health := resps[1]["result"].(map[string]any)["executors"].(map[string]any)
 	if health["registered"] != true || health["enabled"] != true {
@@ -209,7 +211,6 @@ func TestManifestMigrationGateKeys(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	a := newApp()
+	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }

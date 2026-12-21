@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -14,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const legacyMarker = "Automated review. Not an approval."
@@ -237,30 +238,38 @@ func passiveHealth() map[string]any {
 	}
 }
 
+var (
+	_ sdk.Reviewer    = (*autoReviewApp)(nil)
+	_ sdk.Initializer = (*autoReviewApp)(nil)
+)
+
 type autoReviewApp struct {
-	sdkApp             *sdk.App
 	defaultOpts        map[string]any
 	defaultRepo        string
 	defaultProjectRoot string
 }
 
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "auto-review", Version: "0.3.0", CountsTowardBreaker: true}
+}
+
+func appServeOpts(a *autoReviewApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evaluateRPC),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", a.formatRollupBypassMarker),
+	}
+}
+
 func newAutoReviewApp() *autoReviewApp {
-	a := &autoReviewApp{
-		sdkApp: sdk.NewApp(sdk.AppMeta{
-			Name: "auto-review", Version: "0.3.0", Provides: []string{"reviewer"}, CountsTowardBreaker: true,
-		}),
-		defaultOpts: map[string]any{},
-	}
-	a.sdkApp.OnInitialize = func(_ map[string]any) error {
-		a.defaultRepo = strVal(a.sdkApp.Config["repo"])
-		a.defaultProjectRoot = strVal(a.sdkApp.Config["project_root"])
-		a.defaultOpts = maps.Clone(asMap(a.sdkApp.Config["options"]))
-		return nil
-	}
-	a.sdkApp.Register("reviewer.health", a.health)
-	a.sdkApp.Register("reviewer.evaluate", a.evaluate)
-	a.sdkApp.Register("reviewer.format_rollup_bypass_marker", a.formatRollupBypassMarker)
-	return a
+	return &autoReviewApp{defaultOpts: map[string]any{}}
+}
+
+func (a *autoReviewApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg := asMap(params["config"])
+	a.defaultRepo = strVal(cfg["repo"])
+	a.defaultProjectRoot = strVal(cfg["project_root"])
+	a.defaultOpts = maps.Clone(asMap(cfg["options"]))
+	return nil
 }
 
 func (a *autoReviewApp) mergeOpts(ctx map[string]any) map[string]any {
@@ -283,14 +292,23 @@ func (a *autoReviewApp) mergeOpts(ctx map[string]any) map[string]any {
 	return opts
 }
 
-func (a *autoReviewApp) health(_ map[string]any) (any, error) {
+func (a *autoReviewApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
 	return passiveHealth(), nil
 }
 
-func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
+func (a *autoReviewApp) Evaluate(ctx context.Context, params map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evaluateRPC(ctx, params)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: strVal(m["status"]), Reason: strVal(m["reason"]), Details: m}, nil
+}
+
+func (a *autoReviewApp) evaluateRPC(_ context.Context, params map[string]any) (any, error) {
 	pr, ok := params["pr"].(map[string]any)
 	if !ok || pr == nil {
-		return nil, sdk.InvalidParamsError("missing pr", nil)
+		return nil, sdk.ErrInvalidParams("missing pr")
 	}
 	ctxMap := asMap(params["context"])
 	opts := a.mergeOpts(ctxMap)
@@ -423,9 +441,12 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 	}, nil
 }
 
-func (a *autoReviewApp) formatRollupBypassMarker(params map[string]any) (any, error) {
+func (a *autoReviewApp) formatRollupBypassMarker(_ context.Context, params map[string]any) (any, error) {
 	marker := fmt.Sprintf(`<!-- auto-review: {"sha":"%s","verdict":"clean","source":"pr-gate-rollup","slices":%d} -->`, strVal(params["head_sha"]), intOpt(params, "slice_count", 0))
 	return map[string]any{"marker": marker}, nil
 }
 
-func main() { os.Exit(sdk.RunCLI(newAutoReviewApp().sdkApp, os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	a := newAutoReviewApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
+}

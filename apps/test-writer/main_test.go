@@ -3,14 +3,15 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 type cbRecord struct {
@@ -37,7 +38,7 @@ func runInteractive(
 	app := newApp()
 	done := make(chan error, 1)
 	go func() {
-		done <- app.ServeStdio(inR, outW)
+		done <- sdk.Serve(context.Background(), app, appMeta(), inR, outW, appServeOpts(app)...)
 		_ = outW.Close()
 	}()
 
@@ -315,7 +316,6 @@ func TestGuardEvalV2ShortToolNamesAndManifest(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	a := newApp()
+	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }

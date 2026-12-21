@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"maps"
 	"math"
@@ -14,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -289,13 +290,13 @@ func parseGlobList(key string, v any) ([]string, error) {
 	case []any:
 		raw = s
 	default:
-		return nil, sdk.InvalidParamsError(fmt.Sprintf("%s must be a list of strings", key), nil)
+		return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s must be a list of strings", key))
 	}
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		g, ok := item.(string)
 		if !ok || strings.TrimSpace(g) == "" {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("%s entries must be non-empty strings", key), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s entries must be non-empty strings", key))
 		}
 		out = append(out, g)
 	}
@@ -333,7 +334,7 @@ func resolvePolicy(base map[string]any, layers ...any) (policy, error) {
 	for _, k := range intKeys {
 		n, ok := parseNonNegInt(raw[k])
 		if !ok {
-			return policy{}, sdk.InvalidParamsError(fmt.Sprintf("%s must be a non-negative integer", k), nil)
+			return policy{}, sdk.ErrInvalidParams(fmt.Sprintf("%s must be a non-negative integer", k))
 		}
 		ints[k] = n
 	}
@@ -458,46 +459,75 @@ func toDiffFiles(raw any) []diffFile {
 	}
 	return out
 }
-func actionsMetadata() map[string]map[string]any {
-	return map[string]map[string]any{"check": {"read_only": true, "mutating": false, "description": "Evaluate unified diff_text against diff budget limits."}}
+
+var (
+	_ sdk.Reviewer          = (*diffBudgetApp)(nil)
+	_ sdk.DiffCheckReviewer = (*diffBudgetApp)(nil)
+	_ sdk.Hooks             = (*diffBudgetApp)(nil)
+	_ sdk.Initializer       = (*diffBudgetApp)(nil)
+)
+
+func actionsMetadata() map[string]any {
+	return map[string]any{"check": map[string]any{"read_only": true, "mutating": false, "description": "Evaluate unified diff_text against diff budget limits."}}
 }
 func healthPayload() map[string]any {
 	return map[string]any{"diff_budget": map[string]any{"registered": true, "enabled": true}}
 }
-func actionResult(ok bool, exitCode int, status, decision, reason string, summary budgetSummary, verdict any) map[string]any {
-	return map[string]any{
-		"ok": ok, "exit_code": exitCode, "status": status, "decision": decision, "reason": reason,
-		"exceeded_bucket": summary.exceededAny(), "buckets": summary.Buckets, "top_files": summary.TopFiles, "diff_budget": summary.toMap(), "verdict": verdict,
+func actionOutcome(ok bool, exitCode int, status, decision, reason string, summary budgetSummary, verdict map[string]any) sdk.HookOutcome {
+	return sdk.HookOutcome{
+		Decision: decision, Reason: reason, Verdict: verdict,
+		Extra: map[string]any{
+			"ok": ok, "exit_code": exitCode, "status": status,
+			"exceeded_bucket": summary.exceededAny(), "buckets": summary.Buckets, "top_files": summary.TopFiles, "diff_budget": summary.toMap(), "verdict": verdict,
+		},
 	}
 }
 
 type diffBudgetApp struct {
-	app         *sdk.App
 	defaultOpts map[string]any
 }
 
-func newApp() *sdk.App {
-	prio := 10
-	db := &diffBudgetApp{defaultOpts: map[string]any{}}
-	db.app = sdk.NewApp(sdk.AppMeta{
-		Name: "diff-budget", Version: "0.3.0", Provides: []string{"reviewer", "hooks"},
-		Capabilities: []string{"diff_check"}, Priority: &prio, Actions: actionsMetadata(),
-	})
-	db.app.OnInitialize = func(_ map[string]any) error {
-		db.defaultOpts = maps.Clone(asMap(db.app.Config["options"]))
-		return nil
-	}
-	db.app.Register("reviewer.health", func(_ map[string]any) (any, error) { return healthPayload(), nil })
-	db.app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) { return map[string]any{"marker": nil}, nil })
-	db.app.Register("action.describe", func(_ map[string]any) (any, error) { return map[string]any{"actions": actionsMetadata()}, nil })
-	db.app.Register("reviewer.evaluate", db.evaluate)
-	db.app.Register("action.run", db.actionRun)
-	return db.app
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "diff-budget", Version: "0.3.0", Priority: 10, Actions: actionsMetadata()}
 }
-func (d *diffBudgetApp) evaluate(params map[string]any) (any, error) {
+
+func appServeOpts(d *diffBudgetApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", d.evaluateRPC),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) { return map[string]any{"marker": nil}, nil }),
+	}
+}
+
+func newApp() *diffBudgetApp {
+	return &diffBudgetApp{defaultOpts: map[string]any{}}
+}
+
+func (d *diffBudgetApp) Initialize(_ context.Context, params map[string]any) error {
+	d.defaultOpts = maps.Clone(asMap(asMap(params["config"])["options"]))
+	return nil
+}
+
+func (d *diffBudgetApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
+	return healthPayload(), nil
+}
+
+func (d *diffBudgetApp) Evaluate(ctx context.Context, params map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := d.evaluateRPC(ctx, params)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: asStr(m["status"]), Reason: asStr(m["reason"]), Details: asMap(m["details"])}, nil
+}
+
+func (d *diffBudgetApp) DiffCheck(ctx context.Context, params map[string]any) (any, error) {
+	return d.RunAction(ctx, "check", params)
+}
+
+func (d *diffBudgetApp) evaluateRPC(_ context.Context, params map[string]any) (any, error) {
 	pr, ok := params["pr"].(map[string]any)
 	if !ok || pr == nil {
-		return nil, sdk.InvalidParamsError("missing pr", nil)
+		return nil, sdk.ErrInvalidParams("missing pr")
 	}
 	ctx := asMap(params["context"])
 	pol, err := resolvePolicy(d.defaultOpts, ctx["options"])
@@ -514,14 +544,14 @@ func (d *diffBudgetApp) evaluate(params map[string]any) (any, error) {
 	}
 	return map[string]any{"status": "CLEAN", "reason": summary.cleanReason(), "finding_commits": []string{}, "health": h, "details": summary.details()}, nil
 }
-func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
-	if action := strings.TrimSpace(firstNonEmpty(asStr(params["action"]), "check")); action != "check" {
-		return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+func (d *diffBudgetApp) RunAction(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	if act := strings.TrimSpace(firstNonEmpty(action, asStr(params["action"]), "check")); act != "check" {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", act), nil)
 	}
 	ev, args := asMap(params["event"]), asMap(params["arguments"])
 	pol, err := resolvePolicy(d.defaultOpts, ev["options"], params["options"], args)
 	if err != nil {
-		return nil, err
+		return sdk.HookOutcome{}, err
 	}
 	rawDiff, hasRawDiff := params["diff_text"]
 	if !hasRawDiff || rawDiff == nil {
@@ -533,7 +563,7 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 		}
 	}
 	if !hasRawDiff && truthy(ev["is_rollup"]) && pol.SkipOnRollup {
-		return actionResult(true, 0, "OK", "continue", "rollup", evaluateBudget(nil, pol), nil), nil
+		return actionOutcome(true, 0, "OK", "continue", "rollup", evaluateBudget(nil, pol), nil), nil
 	}
 	var files []diffFile
 	if hasRawDiff {
@@ -546,7 +576,7 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 		if cwd != "" || revRange != "" {
 			diffText, err := runGitDiff(cwd, revRange)
 			if err != nil {
-				return nil, err
+				return sdk.HookOutcome{}, err
 			}
 			files = parseUnifiedDiff(diffText)
 		}
@@ -555,14 +585,14 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 	if summary.ExceededBucket != "" {
 		reason := fmt.Sprintf("bucket '%s' exceeded limit", summary.ExceededBucket)
 		verdict := map[string]any{"exit_code": 5, "status": "PR_TOO_LARGE", "allow_admin": false, "reason": reason, "details": summary.details()}
-		return actionResult(false, 5, "PR_TOO_LARGE", "tighten", reason, summary, verdict), nil
+		return actionOutcome(false, 5, "PR_TOO_LARGE", "tighten", reason, summary, verdict), nil
 	}
-	return actionResult(true, 0, "OK", "continue", summary.cleanReason(), summary, nil), nil
+	return actionOutcome(true, 0, "OK", "continue", summary.cleanReason(), summary, nil), nil
 }
 func runGitDiff(cwd, revRange string) (string, error) {
 	rev := strings.TrimSpace(revRange)
 	if strings.HasPrefix(rev, "-") {
-		return "", sdk.InvalidParamsError("rev_range must not start with '-'", nil)
+		return "", sdk.ErrInvalidParams("rev_range must not start with '-'")
 	}
 	if rev == "" {
 		rev = "HEAD"
@@ -579,9 +609,12 @@ func runGitDiff(cwd, revRange string) (string, error) {
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", sdk.BlockedInfraError(fmt.Sprintf("git diff failed: %s", msg), nil)
+		return "", sdk.ErrBlockedInfra(fmt.Sprintf("git diff failed: %s", msg))
 	}
 	return outBuf.String(), nil
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
+}

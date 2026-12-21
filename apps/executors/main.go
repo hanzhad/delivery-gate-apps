@@ -2,19 +2,20 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"regexp"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
 	execRe        = regexp.MustCompile(`(?s)<!--\s*EXECUTORS:START\s*-->(.+?)<!--\s*EXECUTORS:END\s*-->`)
 	htmlCommentRe = regexp.MustCompile(`(?s)<!--.*?-->`)
-	execActions   = map[string]map[string]any{
-		"validate": {
+	execActions   = map[string]any{
+		"validate": map[string]any{
 			"read_only":   true,
 			"mutating":    false,
 			"description": "Require a non-empty EXECUTORS block.",
@@ -63,11 +64,11 @@ func healthPayload() map[string]any {
 	}
 }
 
-func fixContractVerdict(reason string) map[string]any {
-	return map[string]any{
-		"decision": "tighten",
-		"reason":   reason,
-		"verdict": map[string]any{
+func fixContractVerdict(reason string) sdk.HookOutcome {
+	return sdk.HookOutcome{
+		Decision: "tighten",
+		Reason:   reason,
+		Verdict: map[string]any{
 			"exit_code":   3,
 			"status":      "FIX_CONTRACT",
 			"allow_admin": false,
@@ -77,22 +78,48 @@ func fixContractVerdict(reason string) map[string]any {
 	}
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:     "executors",
-		Version:  "0.3.0",
-		Provides: []string{"reviewer", "hooks"},
-		Actions:  execActions,
-	})
+var (
+	_ sdk.Reviewer = (*executorsApp)(nil)
+	_ sdk.Hooks    = (*executorsApp)(nil)
+)
 
-	app.Register("reviewer.health", func(_ map[string]any) (any, error) {
-		return healthPayload(), nil
-	})
+type executorsApp struct {
+	evalFn func(context.Context, map[string]any) (any, error)
+	runFn  func(context.Context, string, map[string]any) (sdk.HookOutcome, error)
+}
 
-	app.Register("reviewer.evaluate", func(params map[string]any) (any, error) {
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "executors", Version: "0.3.0", Actions: execActions}
+}
+func appServeOpts(a *executorsApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evalFn),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"marker": nil}, nil
+		}),
+	}
+}
+func (a *executorsApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
+	return healthPayload(), nil
+}
+func (a *executorsApp) Evaluate(ctx context.Context, p map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evalFn(ctx, p)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: asStr(m["status"]), Reason: asStr(m["reason"]), Details: m}, nil
+}
+func (a *executorsApp) RunAction(ctx context.Context, act string, p map[string]any) (sdk.HookOutcome, error) {
+	return a.runFn(ctx, act, p)
+}
+
+func newApp() *executorsApp {
+	app := &executorsApp{}
+	app.evalFn = func(_ context.Context, params map[string]any) (any, error) {
 		pr, ok := params["pr"].(map[string]any)
 		if !ok || pr == nil {
-			return nil, sdk.InvalidParamsError("missing pr", nil)
+			return nil, sdk.ErrInvalidParams("missing pr")
 		}
 		h := healthPayload()
 		if hasExecutors(asStr(pr["body"])) {
@@ -109,23 +136,16 @@ func newApp() *sdk.App {
 			"finding_commits": []any{},
 			"health":          h,
 		}, nil
-	})
-
-	app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) {
-		return map[string]any{"marker": nil}, nil
-	})
-
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": execActions}, nil
-	})
-
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
+	}
+	app.runFn = func(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+		if action == "" {
+			action = strings.TrimSpace(asStr(params["action"]))
+		}
 		if action == "" {
 			action = "validate"
 		}
 		if _, ok := execActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+			return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
 		}
 		event := asMap(params["event"])
 		pr, ok := event["pr"].(map[string]any)
@@ -135,16 +155,12 @@ func newApp() *sdk.App {
 		if !hasExecutors(asStr(pr["body"])) {
 			return fixContractVerdict("no EXECUTORS"), nil
 		}
-		return map[string]any{
-			"decision": "continue",
-			"reason":   "ok",
-			"verdict":  nil,
-		}, nil
-	})
-
+		return sdk.HookOutcome{Decision: "continue", Reason: "ok", Extra: map[string]any{"verdict": nil}}, nil
+	}
 	return app
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
 }

@@ -2,12 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 const (
@@ -44,7 +45,7 @@ func rpcStdio(t *testing.T, frames []map[string]any) []map[string]any {
 	}
 	var out bytes.Buffer
 	app := newApp()
-	if err := app.ServeStdio(&in, &out); err != nil {
+	if err := sdk.Serve(context.Background(), app, appMeta(), &in, &out, appServeOpts(app)...); err != nil {
 		t.Fatalf("ServeStdio failed: %v", err)
 	}
 	var resps []map[string]any
@@ -196,7 +197,7 @@ func TestInitializeShutdownHealthAndBypass(t *testing.T) {
 		t.Errorf("expected name task-spec, got %v", initRes["name"])
 	}
 	provides, _ := initRes["provides"].([]any)
-	if len(provides) != 2 || provides[0] != "reviewer" || provides[1] != "guard" {
+	if len(provides) != 2 || provides[0] != "guard" || provides[1] != "reviewer" {
 		t.Errorf("unexpected provides: %#v", provides)
 	}
 	if ctb, _ := initRes["counts_toward_breaker"].(bool); ctb {
@@ -218,8 +219,8 @@ func TestInitializeShutdownHealthAndBypass(t *testing.T) {
 	}
 
 	shutRes, _ := resps[3]["result"].(map[string]any)
-	if stopped, _ := shutRes["stopped"].(bool); !stopped {
-		t.Errorf("expected stopped true, got %#v", shutRes)
+	if okVal, _ := shutRes["ok"].(bool); !okVal {
+		t.Errorf("expected ok true, got %#v", shutRes)
 	}
 }
 
@@ -647,7 +648,6 @@ func TestBoardReviewerEvaluateValidatesTicketsAndStates(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	a := newApp()
+	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }

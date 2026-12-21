@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -27,8 +28,8 @@ var (
 		"manual":       true,
 	}
 
-	policyActions = map[string]map[string]any{
-		"validate_staging_branch": {
+	policyActions = map[string]any{
+		"validate_staging_branch": map[string]any{
 			"read_only":   true,
 			"mutating":    false,
 			"description": "Validate staging branch against default_branch and protected_branch_globs.",
@@ -174,7 +175,7 @@ func parseStringList(key string, raw any) ([]string, error) {
 		}
 		return out, nil
 	default:
-		return nil, sdk.InvalidParamsError(fmt.Sprintf("%s must be a list of strings", key), nil)
+		return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s must be a list of strings", key))
 	}
 }
 
@@ -184,27 +185,27 @@ func parseMaxRejections(raw any) (*int, error) {
 	}
 	switch v := raw.(type) {
 	case bool:
-		return nil, sdk.InvalidParamsError("max_review_rejections must be a non-negative integer or null", nil)
+		return nil, sdk.ErrInvalidParams("max_review_rejections must be a non-negative integer or null")
 	case int:
 		if v < 0 {
-			return nil, sdk.InvalidParamsError("max_review_rejections must be a non-negative integer or null", nil)
+			return nil, sdk.ErrInvalidParams("max_review_rejections must be a non-negative integer or null")
 		}
 		n := v
 		return &n, nil
 	case int64:
 		if v < 0 {
-			return nil, sdk.InvalidParamsError("max_review_rejections must be a non-negative integer or null", nil)
+			return nil, sdk.ErrInvalidParams("max_review_rejections must be a non-negative integer or null")
 		}
 		n := int(v)
 		return &n, nil
 	case float64:
 		if v < 0 || v != float64(int(v)) {
-			return nil, sdk.InvalidParamsError("max_review_rejections must be a non-negative integer or null", nil)
+			return nil, sdk.ErrInvalidParams("max_review_rejections must be a non-negative integer or null")
 		}
 		n := int(v)
 		return &n, nil
 	default:
-		return nil, sdk.InvalidParamsError("max_review_rejections must be a non-negative integer or null", nil)
+		return nil, sdk.ErrInvalidParams("max_review_rejections must be a non-negative integer or null")
 	}
 }
 
@@ -233,7 +234,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 
 	mp := strings.TrimSpace(asStr(merged["merge_policy"]))
 	if !mergePolicies[mp] {
-		return policyOpts{}, sdk.InvalidParamsError(fmt.Sprintf("bad merge_policy: %q", merged["merge_policy"]), nil)
+		return policyOpts{}, sdk.ErrInvalidParams(fmt.Sprintf("bad merge_policy: %q", merged["merge_policy"]))
 	}
 	honorDir := true
 	if b, ok := merged["honor_body_manual_directive"].(bool); ok {
@@ -265,7 +266,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	if b, ok := merged["require_verified_commits"].(bool); ok {
 		reqVerified = b
 	} else if merged["require_verified_commits"] != nil {
-		return policyOpts{}, sdk.InvalidParamsError("require_verified_commits must be a boolean", nil)
+		return policyOpts{}, sdk.ErrInvalidParams("require_verified_commits must be a boolean")
 	}
 	return policyOpts{
 		mergePolicy:              mp,
@@ -429,28 +430,62 @@ func forgeApproveOnMerge(ctx map[string]any) bool {
 	return false
 }
 
-func newApp() *sdk.App {
-	prio := 950
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:                "pr-policy",
-		Version:             "0.3.0",
-		Provides:            []string{"reviewer", "hooks"},
-		Actions:             policyActions,
-		RunLast:             true,
-		EvaluatesOnFindings: true,
-		Priority:            &prio,
-	})
+var (
+	_ sdk.Reviewer    = (*prPolicyApp)(nil)
+	_ sdk.Hooks       = (*prPolicyApp)(nil)
+	_ sdk.Initializer = (*prPolicyApp)(nil)
+)
 
+type prPolicyApp struct {
+	initFn   func(context.Context, map[string]any) error
+	healthFn func(context.Context, map[string]any) (map[string]any, error)
+	evalFn   func(context.Context, map[string]any) (any, error)
+	runFn    func(context.Context, string, map[string]any) (sdk.HookOutcome, error)
+}
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "pr-policy", Version: "0.3.0", Actions: policyActions, RunLast: true, EvaluatesOnFindings: true, Priority: 950}
+}
+func appServeOpts(a *prPolicyApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evalFn),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"marker": nil}, nil
+		}),
+	}
+}
+func (a *prPolicyApp) Initialize(ctx context.Context, p map[string]any) error {
+	return a.initFn(ctx, p)
+}
+func (a *prPolicyApp) Health(ctx context.Context, p map[string]any) (map[string]any, error) {
+	return a.healthFn(ctx, p)
+}
+func (a *prPolicyApp) Evaluate(ctx context.Context, p map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evalFn(ctx, p)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	re, _ := m["receipt_eligible"].(bool)
+	return sdk.ReviewerVerdict{Status: asStr(m["status"]), Reason: asStr(m["reason"]), Details: asMap(m["details"]), ReceiptEligible: re}, nil
+}
+func (a *prPolicyApp) RunAction(ctx context.Context, act string, p map[string]any) (sdk.HookOutcome, error) {
+	return a.runFn(ctx, act, p)
+}
+
+func newApp() *prPolicyApp {
+	app := &prPolicyApp{}
 	defaultOpts := map[string]any{}
 	defaultBranch := "main"
 
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultBranch = firstNonEmpty(strings.TrimSpace(asStr(app.Config["default_branch"])), "main")
-		defaultOpts = maps.Clone(asMap(app.Config["options"]))
+	app.initFn = func(_ context.Context, params map[string]any) error {
+		cfg := asMap(params["config"])
+		defaultBranch = firstNonEmpty(strings.TrimSpace(asStr(cfg["default_branch"])), "main")
+		defaultOpts = maps.Clone(asMap(cfg["options"]))
 		return nil
 	}
 
-	app.Register("reviewer.health", func(params map[string]any) (any, error) {
+	app.healthFn = func(_ context.Context, params map[string]any) (map[string]any, error) {
 		ctx := params
 		if c, ok := params["context"].(map[string]any); ok && c != nil {
 			ctx = c
@@ -460,16 +495,12 @@ func newApp() *sdk.App {
 			return nil, err
 		}
 		return healthPayload(opts), nil
-	})
+	}
 
-	app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) {
-		return map[string]any{"marker": nil}, nil
-	})
-
-	app.Register("reviewer.evaluate", func(params map[string]any) (any, error) {
+	app.evalFn = func(_ context.Context, params map[string]any) (any, error) {
 		pr, ok := params["pr"].(map[string]any)
 		if !ok || pr == nil {
-			return nil, sdk.InvalidParamsError("missing pr", nil)
+			return nil, sdk.ErrInvalidParams("missing pr")
 		}
 		ctx := asMap(params["context"])
 		opts, err := resolveOpts(defaultOpts, ctx["options"])
@@ -581,25 +612,23 @@ func newApp() *sdk.App {
 			"finding_commits": []any{},
 			"health":          h,
 		}, nil
-	})
+	}
 
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": policyActions}, nil
-	})
-
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
+	app.runFn = func(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+		if action == "" {
+			action = strings.TrimSpace(asStr(params["action"]))
+		}
 		if action == "" {
 			action = "validate_staging_branch"
 		}
 		if _, ok := policyActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+			return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
 		}
 		ev := asMap(params["event"])
 		args := asMap(params["arguments"])
 		opts, err := resolveOpts(defaultOpts, ev["options"], params["options"], args)
 		if err != nil {
-			return nil, err
+			return sdk.HookOutcome{}, err
 		}
 
 		var rawBranch any
@@ -633,31 +662,27 @@ func newApp() *sdk.App {
 			if branch != "" {
 				reason = fmt.Sprintf("disallowed '%s'", branch)
 			}
-			return map[string]any{
-				"valid":    false,
-				"decision": "tighten",
-				"reason":   reason,
-				"verdict": map[string]any{
+			return sdk.HookOutcome{
+				Decision: "tighten",
+				Reason:   reason,
+				Verdict: map[string]any{
 					"exit_code":   3,
 					"status":      "FIX_CONTRACT",
 					"allow_admin": false,
 					"reason":      reason,
 					"details":     map[string]any{"branch": branch},
 				},
+				Extra: map[string]any{"valid": false},
 			}, nil
 		}
 
-		return map[string]any{
-			"valid":    true,
-			"decision": "continue",
-			"reason":   "ok",
-			"verdict":  nil,
-		}, nil
-	})
+		return sdk.HookOutcome{Decision: "continue", Reason: "ok", Extra: map[string]any{"valid": true, "verdict": nil}}, nil
+	}
 
 	return app
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
 }

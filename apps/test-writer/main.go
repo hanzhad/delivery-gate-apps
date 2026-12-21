@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const testWriterPrefix = "[test-writer] "
@@ -41,7 +42,7 @@ var (
 	globTokRe     = regexp.MustCompile(`\*\*/|\*\*|\*|\?|.`)
 	slashStarRe   = regexp.MustCompile(`^\s*\*(?:\s|$)`)
 	globCache     sync.Map
-	verifyActions = map[string]map[string]any{"verify": {"read_only": true, "mutating": false, "description": "Validate existing [test-writer] commit and post-test-writer assertions."}}
+	verifyActions = map[string]any{"verify": map[string]any{"read_only": true, "mutating": false, "description": "Validate existing [test-writer] commit and post-test-writer assertions."}}
 	healthPayload = map[string]any{"test_writer": map[string]any{"registered": true, "enabled": true}}
 )
 
@@ -338,12 +339,12 @@ func toChangedFiles(raw any) []ChangedFile {
 	}
 	return out
 }
-func tightenContract(reason string, details map[string]any) map[string]any {
-	return map[string]any{"decision": "tighten", "reason": reason, "verdict": map[string]any{"exit_code": 3, "status": "FIX_CONTRACT", "allow_admin": false, "reason": reason, "details": map[string]any{"test_writer": details}}}
+func tightenContract(reason string, details map[string]any) sdk.HookOutcome {
+	return sdk.HookOutcome{Decision: "tighten", Reason: reason, Verdict: map[string]any{"exit_code": 3, "status": "FIX_CONTRACT", "allow_admin": false, "reason": reason, "details": map[string]any{"test_writer": details}}}
 }
-func comparePair(app *sdk.App, method string, baseParams map[string]any, baseOID, twSHA, headOID string, fallback any) (b2t, t2h []ChangedFile, err error) {
+func comparePair(ctx context.Context, method string, baseParams map[string]any, baseOID, twSHA, headOID string, fallback any) (b2t, t2h []ChangedFile, err error) {
 	call := func(b, h string) ([]ChangedFile, error) {
-		raw, e := app.CallHost(method, mergeMaps(baseParams, map[string]any{"base_oid": b, "head_oid": h}))
+		raw, e := sdk.CallHost(ctx, method, mergeMaps(baseParams, map[string]any{"base_oid": b, "head_oid": h}))
 		return toChangedFiles(raw), e
 	}
 	if baseOID != "" {
@@ -388,31 +389,66 @@ func extractFilePaths(tokens []string, args any, ctx map[string]any, toolName st
 	return out
 }
 
+var (
+	_ sdk.Reviewer    = (*twApp)(nil)
+	_ sdk.Hooks       = (*twApp)(nil)
+	_ sdk.Guard       = (*twApp)(nil)
+	_ sdk.Initializer = (*twApp)(nil)
+)
+
 type twApp struct {
-	app                                     *sdk.App
+	env                                     map[string]string
 	defaultOpts                             map[string]any
 	defaultRepo, defaultBranch, defaultRoot string
 }
 
-func newApp() *sdk.App {
-	tw := &twApp{defaultOpts: map[string]any{}, defaultBranch: "main"}
-	tw.app = sdk.NewApp(sdk.AppMeta{Name: "test-writer", Version: "0.3.0", Provides: []string{"reviewer", "hooks", "guard"}, CountsTowardBreaker: true, Actions: verifyActions})
-	tw.app.OnInitialize = func(_ map[string]any) error {
-		tw.defaultRepo, tw.defaultBranch, tw.defaultRoot, tw.defaultOpts = asStr(tw.app.Config["repo"]), firstNonEmpty(asStr(tw.app.Config["default_branch"]), "main"), asStr(tw.app.Config["project_root"]), mergeMaps(asMap(tw.app.Config["options"]))
-		return nil
-	}
-	tw.app.Register("reviewer.health", func(_ map[string]any) (any, error) { return healthPayload, nil })
-	tw.app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) { return map[string]any{"marker": nil}, nil })
-	tw.app.Register("action.describe", func(_ map[string]any) (any, error) { return map[string]any{"actions": verifyActions}, nil })
-	tw.app.Register("reviewer.evaluate", tw.evaluate)
-	tw.app.Register("action.run", tw.actionRun)
-	tw.app.Register("guard.eval", tw.guardEval)
-	return tw.app
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "test-writer", Version: "0.3.0", CountsTowardBreaker: true, Actions: verifyActions}
 }
-func (t *twApp) evaluate(params map[string]any) (any, error) {
+
+func appServeOpts(tw *twApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", tw.evaluateRPC),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) { return map[string]any{"marker": nil}, nil }),
+	}
+}
+
+func newApp() *twApp {
+	return &twApp{env: map[string]string{}, defaultOpts: map[string]any{}, defaultBranch: "main"}
+}
+
+func (t *twApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg := asMap(params["config"])
+	t.defaultRepo = asStr(cfg["repo"])
+	t.defaultBranch = firstNonEmpty(asStr(cfg["default_branch"]), "main")
+	t.defaultRoot = asStr(cfg["project_root"])
+	t.defaultOpts = mergeMaps(asMap(cfg["options"]))
+	t.env = map[string]string{}
+	for k, v := range asMap(params["env"]) {
+		if s := asStr(v); s != "" {
+			t.env[k] = s
+		}
+	}
+	return nil
+}
+
+func (t *twApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
+	return healthPayload, nil
+}
+
+func (t *twApp) Evaluate(ctx context.Context, params map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := t.evaluateRPC(ctx, params)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: asStr(m["status"]), Reason: asStr(m["reason"]), Details: m}, nil
+}
+
+func (t *twApp) evaluateRPC(callCtx context.Context, params map[string]any) (any, error) {
 	pr, ok := params["pr"].(map[string]any)
 	if !ok || pr == nil {
-		return nil, sdk.InvalidParamsError("missing pr", nil)
+		return nil, sdk.ErrInvalidParams("missing pr")
 	}
 	ctx, h := asMap(params["context"]), healthPayload
 	opts := mergeMaps(t.defaultOpts, asMap(ctx["options"]))
@@ -432,7 +468,7 @@ func (t *twApp) evaluate(params map[string]any) (any, error) {
 		return map[string]any{"status": "FINDINGS", "reason": "no [test-writer]", "finding_commits": fc, "health": h}, nil
 	}
 	repo := firstNonEmpty(asStr(ctx["repo"]), asStr(pr["repo"]), t.defaultRepo)
-	b2t, t2h, err := comparePair(t.app, "host.forge_compare", map[string]any{"repo": repo}, firstNonEmpty(asStr(pr["base_sha"]), asStr(ctx["base_sha"]), firstParentOf(commits, tw)), tw.SHA, headSHA, pr["changed_files"])
+	b2t, t2h, err := comparePair(callCtx, "host.forge_compare", map[string]any{"repo": repo}, firstNonEmpty(asStr(pr["base_sha"]), asStr(ctx["base_sha"]), firstParentOf(commits, tw)), tw.SHA, headSHA, pr["changed_files"])
 	if err != nil {
 		return nil, err
 	}
@@ -441,18 +477,18 @@ func (t *twApp) evaluate(params map[string]any) (any, error) {
 	}
 	return map[string]any{"status": "CLEAN", "reason": "ok", "finding_commits": []string{}, "health": h}, nil
 }
-func (t *twApp) actionRun(params map[string]any) (any, error) {
-	if action := strings.TrimSpace(firstNonEmpty(asStr(params["action"]), "verify")); action != "verify" {
-		return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+func (t *twApp) RunAction(callCtx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	if act := strings.TrimSpace(firstNonEmpty(action, asStr(params["action"]), "verify")); act != "verify" {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", act), nil)
 	}
 	ev := asMap(params["event"])
 	opts := mergeMaps(t.defaultOpts, asMap(ev["options"]), asMap(params["options"]))
 	projectRoot, wsID, baseBranch, skipped, pr := firstNonEmpty(asStr(ev["project_root"]), t.defaultRoot, "."), asStr(ev["workspace_id"]), firstNonEmpty(asStr(ev["base_branch"]), t.defaultBranch, "main"), asBool(opts["skip_test_writer"]), asMap(ev["pr"])
 	var commits []CommitInfo
 	if wsID != "" {
-		raw, err := t.app.CallHost("host.workspace_commit_log", map[string]any{"project_root": projectRoot, "workspace_id": wsID, "base_ref": baseBranch})
+		raw, err := sdk.CallHost(callCtx, "host.workspace_commit_log", map[string]any{"project_root": projectRoot, "workspace_id": wsID, "base_ref": baseBranch})
 		if err != nil {
-			return nil, err
+			return sdk.HookOutcome{}, err
 		}
 		commits = toCommits(raw)
 	} else {
@@ -466,13 +502,13 @@ func (t *twApp) actionRun(params map[string]any) (any, error) {
 		var b2t, t2h []ChangedFile
 		var err error
 		if wsID != "" {
-			b2t, t2h, err = comparePair(t.app, "host.workspace_compare", map[string]any{"project_root": projectRoot, "workspace_id": wsID}, firstNonEmpty(firstParentOf(commits, tw), baseBranch), tw.SHA, lastSHA, nil)
+			b2t, t2h, err = comparePair(callCtx, "host.workspace_compare", map[string]any{"project_root": projectRoot, "workspace_id": wsID}, firstNonEmpty(firstParentOf(commits, tw), baseBranch), tw.SHA, lastSHA, nil)
 		} else {
 			repo := firstNonEmpty(asStr(ev["repo"]), asStr(pr["repo"]), t.defaultRepo)
-			b2t, t2h, err = comparePair(t.app, "host.forge_compare", map[string]any{"repo": repo}, firstNonEmpty(asStr(pr["base_sha"]), firstParentOf(commits, tw)), tw.SHA, firstNonEmpty(asStr(pr["head_sha"]), asStr(ev["head_sha"]), lastSHA), pr["changed_files"])
+			b2t, t2h, err = comparePair(callCtx, "host.forge_compare", map[string]any{"repo": repo}, firstNonEmpty(asStr(pr["base_sha"]), firstParentOf(commits, tw)), tw.SHA, firstNonEmpty(asStr(pr["head_sha"]), asStr(ev["head_sha"]), lastSHA), pr["changed_files"])
 		}
 		if err != nil {
-			return nil, err
+			return sdk.HookOutcome{}, err
 		}
 		res := validateTestWriter(commits, b2t, t2h, sizePolicyFromOpts(opts))
 		tf := res.TestFiles
@@ -483,7 +519,7 @@ func (t *twApp) actionRun(params map[string]any) (any, error) {
 		if !res.Valid {
 			return tightenContract(res.Reason, details), nil
 		}
-		return map[string]any{"decision": "continue", "reason": "ok", "verdict": nil, "test_writer": details}, nil
+		return sdk.HookOutcome{Decision: "continue", Reason: "ok", Extra: map[string]any{"verdict": nil, "test_writer": details}}, nil
 	}
 	if asBool(opts["require_commit"]) && !skipped {
 		return tightenContract("missing [test-writer] commit", map[string]any{"valid": false, "reason": "missing [test-writer] commit"}), nil
@@ -492,9 +528,9 @@ func (t *twApp) actionRun(params map[string]any) (any, error) {
 	if skipped {
 		reason = "skipped"
 	}
-	return map[string]any{"decision": "continue", "reason": reason, "verdict": nil}, nil
+	return sdk.HookOutcome{Decision: "continue", Reason: reason, Extra: map[string]any{"verdict": nil}}, nil
 }
-func (t *twApp) guardEval(params map[string]any) (any, error) {
+func (t *twApp) Eval(callCtx context.Context, params map[string]any) (sdk.GuardResult, error) {
 	ctx := asMap(params["context"])
 	opts := mergeMaps(t.defaultOpts, asMap(ctx["options"]), asMap(params["options"]))
 	if asBool(opts["skip_test_writer"]) {
@@ -503,17 +539,17 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 	toolName, args := unwrapToolCall(asStr(params["tool_name"]), params["args"])
 	tokens := asStrSlice(params["tokens"])
 	wsID, branch, sessionID := asStr(ctx["workspace_id"]), asStr(ctx["branch"]), asStr(ctx["session_id"])
-	stateDir := resolveStateDir(t.app.Env, ctx)
+	stateDir := resolveStateDir(t.env, ctx)
 	statePath := stateFilePath(stateDir, wsID, branch)
 	if hasTestWriterCommit(tokens, args) {
 		if sessionID != "" {
 			st, err := readGuardState(stateDir, statePath, wsID, branch)
 			if err != nil {
-				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+				return sdk.GuardResult{}, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
 			}
 			st.TestWriterSessionID, st.UpdatedAt = sessionID, time.Now().UTC().Format(time.RFC3339Nano)
 			if err := writeGuardState(stateDir, statePath, st); err != nil {
-				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+				return sdk.GuardResult{}, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
 			}
 		}
 		return sdk.GuardAllowResult("recorded test-writer session"), nil
@@ -537,7 +573,7 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 	}
 	st, err := readGuardState(stateDir, statePath, wsID, branch)
 	if err != nil {
-		return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+		return sdk.GuardResult{}, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
 	}
 	if !st.HasTestWriterCommit {
 		cbParams := map[string]any{"base_ref": firstNonEmpty(asStr(opts["default_branch"]), t.defaultBranch, "main")}
@@ -547,10 +583,10 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 		if wsID != "" {
 			cbParams["workspace_id"] = wsID
 		}
-		rawLog, err := t.app.CallHost("host.workspace_commit_log", cbParams)
+		rawLog, err := sdk.CallHost(callCtx, "host.workspace_commit_log", cbParams)
 		if err != nil {
 			msg := err.Error()
-			var pe *sdk.ProtoError
+			var pe *sdk.Error
 			if errors.As(err, &pe) {
 				msg = pe.Message
 			}
@@ -559,7 +595,7 @@ func (t *twApp) guardEval(params map[string]any) (any, error) {
 		if tw := findTestWriterCommit(toCommits(rawLog)); tw != nil {
 			st.HasTestWriterCommit, st.ConfirmedCommitSHA, st.UpdatedAt = true, tw.SHA, time.Now().UTC().Format(time.RFC3339Nano)
 			if err := writeGuardState(stateDir, statePath, st); err != nil {
-				return nil, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
+				return sdk.GuardResult{}, sdk.NewError(sdk.ErrCodePermissionDenied, err.Error(), nil)
 			}
 		}
 	}
@@ -610,4 +646,7 @@ func unwrapToolCall(toolName string, args any) (string, any) {
 	}
 	return tn, cur
 }
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
+}
