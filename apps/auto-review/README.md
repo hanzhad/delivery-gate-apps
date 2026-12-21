@@ -20,6 +20,11 @@
 
 Legacy CLI options such as `ssh_target` and `harness` are accepted and ignored for backward compatibility.
 
+## Marker Fields
+
+- Set `"non_blocking": true` in a trusted `<!-- auto-review: {...} -->` marker to return `FINDINGS` on the head commit without adding its SHA to `finding_commits`.
+- Omit `non_blocking` or set `"non_blocking": false` to include the commit SHA in `finding_commits`.
+
 ## Configuration Example
 
 ```json

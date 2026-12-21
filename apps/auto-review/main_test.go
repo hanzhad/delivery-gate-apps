@@ -393,6 +393,154 @@ func TestEvaluateVerdictAndBoundaryMatrix(t *testing.T) {
 	}
 }
 
+func TestEvaluateNonBlockingFindingsExclusion(t *testing.T) {
+	c1 := strings.Repeat("1", 40)
+	c2 := strings.Repeat("2", 40)
+	c3 := strings.Repeat("3", 40)
+	head := strings.Repeat("4", 40)
+
+	cases := []struct {
+		name         string
+		reviews      []any
+		comments     []any
+		wantStatus   string
+		wantReason   string
+		wantFindings []string
+	}{
+		{
+			name: "head_non_blocking_findings_commented",
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body":         `<!-- auto-review: {"sha":"` + head + `","verdict":"findings","non_blocking":true} -->`,
+			}},
+			wantStatus:   "FINDINGS",
+			wantReason:   "findings",
+			wantFindings: []string{},
+		},
+		{
+			name: "head_non_blocking_findings_changes_requested",
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": head,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body":         `<!-- auto-review: {"sha":"` + head + `","verdict":"findings","non_blocking":true} -->`,
+			}},
+			wantStatus:   "FINDINGS",
+			wantReason:   "findings",
+			wantFindings: []string{},
+		},
+		{
+			name: "historical_non_blocking_findings_before_clean_head",
+			reviews: []any{
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": c1,
+					"submitted_at": "2026-12-21T09:00:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + c1 + `","verdict":"findings","non_blocking":true} -->`,
+				},
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head,
+					"submitted_at": "2026-12-21T10:00:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+				},
+			},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{},
+		},
+		{
+			name: "mixed_non_blocking_and_blocking_commits",
+			reviews: []any{
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": c1,
+					"submitted_at": "2026-12-21T09:00:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + c1 + `","verdict":"findings","non_blocking":true} -->`,
+				},
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": c2,
+					"submitted_at": "2026-12-21T09:10:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + c2 + `","verdict":"findings","non_blocking":false} -->`,
+				},
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": c3,
+					"submitted_at": "2026-12-21T09:20:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + c3 + `","verdict":"findings"} -->`,
+				},
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head,
+					"submitted_at": "2026-12-21T10:00:00Z",
+					"body":         `<!-- auto-review: {"sha":"` + head + `","verdict":"clean"} -->`,
+				},
+			},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{c2, c3},
+		},
+		{
+			name: "head_blocking_findings_non_blocking_false",
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": head,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body":         `<!-- auto-review: {"sha":"` + head + `","verdict":"findings","non_blocking":false} -->`,
+			}},
+			wantStatus:   "FINDINGS",
+			wantReason:   "findings",
+			wantFindings: []string{head},
+		},
+		{
+			name: "head_blocking_findings_non_blocking_omitted",
+			comments: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true,
+				"created_at": "2026-12-21T10:00:00Z",
+				"body":       `<!-- auto-review: {"sha":"` + head + `","verdict":"findings"} -->`,
+			}},
+			wantStatus:   "FINDINGS",
+			wantReason:   "findings",
+			wantFindings: []string{head},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newAutoReviewApp()
+			reviews := tc.reviews
+			if reviews == nil {
+				reviews = []any{}
+			}
+			comments := tc.comments
+			if comments == nil {
+				comments = []any{}
+			}
+			resps := runFrames(t, app,
+				map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "auto-review"}},
+				map[string]any{
+					"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+					"params": map[string]any{
+						"pr": map[string]any{
+							"repo": "acme/demo", "number": 125, "head_sha": head,
+							"reviews": reviews, "comments": comments,
+						},
+						"context": map[string]any{"repo": "acme/demo", "head_sha": head},
+					},
+				},
+				map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
+			)
+			res := resps[1]["result"].(map[string]any)
+			if res["status"] != tc.wantStatus || res["reason"] != tc.wantReason {
+				t.Fatalf("got status=%v reason=%v, want status=%s reason=%s (full=%#v)", res["status"], res["reason"], tc.wantStatus, tc.wantReason, res)
+			}
+			rawFcs := res["finding_commits"].([]any)
+			gotFcs := make([]string, len(rawFcs))
+			for i, v := range rawFcs {
+				gotFcs[i] = v.(string)
+			}
+			if !slices.Equal(gotFcs, tc.wantFindings) {
+				t.Fatalf("finding_commits = %#v, want %#v", gotFcs, tc.wantFindings)
+			}
+			assertPassiveHealthy(t, res["health"].(map[string]any))
+		})
+	}
+}
+
 func TestEvaluateMissingPRReturnsInvalidParams(t *testing.T) {
 	app := newAutoReviewApp()
 	resps := runFrames(t, app,
