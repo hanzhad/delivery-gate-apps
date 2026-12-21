@@ -628,3 +628,35 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop infra fail: expected allow with warning, got %#v", rFail)
 	}
 }
+
+func TestAcquirePreservesDevcontainerMetadata(t *testing.T) {
+	wantSHA := strings.Repeat("c", 64)
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, _ := decodeIPC(t, cmd, stdin)
+		if method != "acquire" {
+			t.Fatalf("unexpected ipc method %q", method)
+		}
+		return 0, ipcOK(map[string]any{
+			"slot_id":             "slot-meta-1",
+			"holder":              "root-1",
+			"state":               "active",
+			"devcontainer_source": "files",
+			"devcontainer_sha256": wantSHA,
+		}), "", nil
+	})
+	initApp(t, app, map[string]any{"options": map[string]any{"transport": "docker"}}, map[string]any{})
+	res, perr := rpc(t, app, "workspace.acquire", map[string]any{
+		"project_root": "acme/demo",
+		"holder":       "root-1",
+		"session_id":   "w-1",
+	})
+	if perr != nil {
+		t.Fatalf("workspace.acquire failed: %v", perr)
+	}
+	if res["devcontainer_source"] != "files" {
+		t.Errorf("devcontainer_source = %#v, want %q", res["devcontainer_source"], "files")
+	}
+	if res["devcontainer_sha256"] != wantSHA {
+		t.Errorf("devcontainer_sha256 = %#v, want %q", res["devcontainer_sha256"], wantSHA)
+	}
+}

@@ -52,6 +52,7 @@ func (a *adoApp) extraHandlers() []sdk.ServeOption {
 		return func(_ context.Context, p map[string]any) (any, error) { return fn(p) }
 	}
 	return []sdk.ServeOption{
+		sdk.WithExtraHandler("workspace.acquire", wrap(a.acquireRPC)),
 		sdk.WithExtraHandler("workspace.resolve_project_root", wrap(a.resolveProjectRoot)),
 		sdk.WithExtraHandler("workspace.fs_read", wrap(a.fsRead)),
 		sdk.WithExtraHandler("workspace.fs_grep", wrap(a.fsGrep)),
@@ -95,6 +96,21 @@ func (a *adoApp) ProjectClone(_ context.Context, p map[string]any) (any, error) 
 }
 
 func (a *adoApp) Acquire(_ context.Context, p map[string]any) (sdk.WorkspaceLease, error) {
+	lease, _, _, err := a.acquireWithMeta(p)
+	return lease, err
+}
+
+func (a *adoApp) acquireRPC(p map[string]any) (any, error) {
+	lease, dcSource, dcSHA, err := a.acquireWithMeta(p)
+	if err != nil {
+		return nil, err
+	}
+	res := adostate.LeaseDict(lease.WorkspaceID, lease.ProjectRoot, lease.Holder, lease.SessionSHA256, lease.Branch, lease.State, lease.Repo)
+	res["devcontainer_source"], res["devcontainer_sha256"] = dcSource, dcSHA
+	return res, nil
+}
+
+func (a *adoApp) acquireWithMeta(p map[string]any) (sdk.WorkspaceLease, string, string, error) {
 	holder, sidIn := strVal(p["holder"]), strVal(p["session_id"])
 	opts, _ := p["options"].(map[string]any)
 	opt := func(k string) any {
@@ -105,7 +121,7 @@ func (a *adoApp) Acquire(_ context.Context, p map[string]any) (sdk.WorkspaceLeas
 	}
 	cs := strings.ToLower(strings.TrimSpace(strVal(opt("config_source"))))
 	if cs != "" && !slices.Contains([]string{"auto", "local", "remote"}, cs) {
-		return sdk.WorkspaceLease{}, sdk.ErrInvalid("invalid config_source: "+cs)
+		return sdk.WorkspaceLease{}, "", "", sdk.ErrInvalid("invalid config_source: "+cs)
 	}
 	ij := strVal(opt("inline_json"))
 	if m, ok := opt("inline_json").(map[string]any); ok {
@@ -116,14 +132,14 @@ func (a *adoApp) Acquire(_ context.Context, p map[string]any) (sdk.WorkspaceLeas
 	if rawPR != "" || strings.TrimSpace(ij) == "" {
 		var err error
 		if root, err = a.client.ResolveRoot(rawPR); err != nil {
-			return sdk.WorkspaceLease{}, err
+			return sdk.WorkspaceLease{}, "", "", err
 		}
 	}
 	var dcFiles map[string]string
 	if rawDC := opt("devcontainer_files"); rawDC != nil {
 		var err error
 		if dcFiles, err = adostate.ValidateDCFiles(rawDC); err != nil {
-			return sdk.WorkspaceLease{}, err
+			return sdk.WorkspaceLease{}, "", "", err
 		}
 	}
 	slot, rh := firstNonEmpty(strVal(opt("slot_id")), strVal(opt("slot"))), firstNonEmpty(strVal(opt("project_remote_hint")), strVal(opt("remote_hint")))
@@ -153,17 +169,17 @@ func (a *adoApp) Acquire(_ context.Context, p map[string]any) (sdk.WorkspaceLeas
 	}
 	d, err := a.client.IPC("acquire", pl, intVal(opt("cmd_timeout")))
 	if err != nil {
-		return sdk.WorkspaceLease{}, err
+		return sdk.WorkspaceLease{}, "", "", err
 	}
 	delete(d, "lease_token")
 	sid := strings.TrimSpace(firstNonEmpty(strVal(d["slot_id"]), strVal(d["slot"]), strVal(d["id"])))
 	if sid == "" {
-		return sdk.WorkspaceLease{}, sdk.ErrBlockedInfra("ipc acquire returned no slot_id")
+		return sdk.WorkspaceLease{}, "", "", sdk.ErrBlockedInfra("ipc acquire returned no slot_id")
 	}
 	return sdk.WorkspaceLease{
 		WorkspaceID: sid, ProjectRoot: firstNonEmpty(root, "."), Holder: firstNonEmpty(strVal(d["holder"]), holder),
 		SessionSHA256: adostate.SHA256Hex(sidIn), Branch: adostate.SlotBranch(d), State: adostate.MapState(strVal(d["state"])), Repo: adostate.SlotRepo(d),
-	}, nil
+	}, strVal(d["devcontainer_source"]), strVal(d["devcontainer_sha256"]), nil
 }
 
 func (a *adoApp) Resume(_ context.Context, p map[string]any) (sdk.WorkspaceLease, error) {
