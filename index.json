@@ -13,7 +13,7 @@
   "default_harness": "antigravity",
   "apps": {
     "agent-devcontainers-orchestrator": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "workspace",
       "provides": [
@@ -34,31 +34,31 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "df4874d4d6560323ea512c87c4779d66605f14e7224fe7339457fbdfc67d2a73",
+      "manifest_sha256": "c6256141475dc9d06f334a578f0188361377c5974fdf9d2c7b99707abca3ce36",
       "files": {
         "AGENTS.md": "6b92f7892e1f8e1a0c50c9aa6ca808cac1722d569d67a5182fbb2a8c83be7fb4",
         "SKILL.md": "e8f6fd1a2a2ede8e25faafca91b3175e5ea89b377f72778e0e791e4883c32e7f"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/agent-devcontainers-orchestrator-0.8.4-windows-amd64.zip",
-          "sha256": "0c49696a354882ddadbdf90c9adad46cb4c3ab9df04a9ac5810fb2c95e7d3dc8",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/agent-devcontainers-orchestrator-0.8.5-windows-amd64.zip",
+          "sha256": "713f7898cb802f887d8bb1cbed2c42be36f547613a3f0b9ae545efdae887db66",
           "entrypoint": "agent-devcontainers-orchestrator.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/agent-devcontainers-orchestrator-0.8.4-linux-amd64.tar.gz",
-          "sha256": "c0dfb1f1087f3aa2536d07072071adaea28b8d372265c5a15b85991cac10f390",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/agent-devcontainers-orchestrator-0.8.5-linux-amd64.tar.gz",
+          "sha256": "de7eb96b13722296100da3308c7a84dc75a033125e05fe75a0064e142eed9af6",
           "entrypoint": "agent-devcontainers-orchestrator"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/agent-devcontainers-orchestrator-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "24571985b7763158da9d139ef103e0d8c86a7d0b1f65e51667404bcc297020e2",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/agent-devcontainers-orchestrator-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "15a074fae8409c41cae5c37b6d7812dacbcaa8f3117c561708e788b379a29dac",
           "entrypoint": "agent-devcontainers-orchestrator"
         }
       }
     },
     "antigravity": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "harness",
       "provides": [
@@ -79,22 +79,22 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "b38a918d72b4c43b6349fe485cae4200227b203f296d63afe65a7311e500c435",
+      "manifest_sha256": "da138e7d867931048b07da61801b44e70fedce7d3549595d8631e216facadfe0",
       "files": {},
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/antigravity-0.8.4-windows-amd64.zip",
-          "sha256": "cc7d48214371d3b5c91de480123c0b965eadd020d551dcd2fc7e1f6a1480be4d",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/antigravity-0.8.5-windows-amd64.zip",
+          "sha256": "8b4f28bf90213ce53d265f64c67b1027b257b7f967095ad79427c8109f5535fb",
           "entrypoint": "antigravity.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/antigravity-0.8.4-linux-amd64.tar.gz",
-          "sha256": "301bf5543242436916e98a72dc44109132f4fcdccc1238ba788773253c9db3ad",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/antigravity-0.8.5-linux-amd64.tar.gz",
+          "sha256": "8ba7401f9a83bdec0ea0d0d4b4290d250ffb8d05d2d4ceaa3b405b560341fa7c",
           "entrypoint": "antigravity"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/antigravity-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "69086027ba90e7d1fd4ba4ef5ccb681ff25edbb5a4bb4bc447fc350d2391f0cb",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/antigravity-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "72df804f8e452e25aaa3446109def42ed00f6807aadd86906f384fdea13129e0",
           "entrypoint": "antigravity"
         }
       },
@@ -103,7 +103,7 @@
       ]
     },
     "auto-review": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -123,30 +123,30 @@
         "Automated review bot or workflow posting <!-- auto-review: {...} --> markers on pull requests"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "9ac3fd4f18e442a4065825067f75265488a188fbae2a0aae828215b8ecb1c26c",
+      "manifest_sha256": "a9d45235c4e7d829ad99bcaf2be695259bbcf9cafcd6e7e5e327c2cacb58a1e3",
       "files": {
         "AGENTS.md": "56e67308346513199dd17dc2bd045326c66acabe5996fa3fefc2b4c6c3fdb043"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/auto-review-0.8.4-windows-amd64.zip",
-          "sha256": "16fd429d53e812115da34a15ba76d47ac2887e0af05e5dc70530fc19ec420ac8",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/auto-review-0.8.5-windows-amd64.zip",
+          "sha256": "5e61649b0bfdfc41dbe20f4cb053e077b410275f400f1973b0c3ef70201b0d64",
           "entrypoint": "auto-review.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/auto-review-0.8.4-linux-amd64.tar.gz",
-          "sha256": "9f74be70c3c5127c8b7579805f29fa52207dc527aa414abd3f6f64897042a4c3",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/auto-review-0.8.5-linux-amd64.tar.gz",
+          "sha256": "b1366c5723f2af68da7bda63b52773d71d488d7d64eac186502d2d3ecbf7ec85",
           "entrypoint": "auto-review"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/auto-review-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "5c0ea75b3c0bf50e0721432aa192c861c5c21fb3972e5e5fe955aab16365653d",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/auto-review-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "b6c62fdc91af4b90ea5adbbe3fc41112c57c213d3132be76a979fd4e680e49b1",
           "entrypoint": "auto-review"
         }
       }
     },
     "check-run": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -164,24 +164,24 @@
       "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "ea909ffb82d773783fe6dd794fef6c828eeb008e9d610c5427b857b624ef9976",
+      "manifest_sha256": "df2686601352dfa6b745e22d05504cbf9c8f969aacd8e910ccde611f3406a6ed",
       "files": {
         "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/check-run-0.8.4-windows-amd64.zip",
-          "sha256": "0a73199f15a5f4bbd1fdd77cd084f20b6d574c916b3b45fe8e582d0c54ac6999",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/check-run-0.8.5-windows-amd64.zip",
+          "sha256": "77503c76d9c265cf8a246c3d711163dc58ec884d12ce6e8b1715b958270ca3c2",
           "entrypoint": "check-run.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/check-run-0.8.4-linux-amd64.tar.gz",
-          "sha256": "1cd49d6a24d561497d9ad3e858ea7d8c066234b6998e044f6eb31bea3afd36f2",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/check-run-0.8.5-linux-amd64.tar.gz",
+          "sha256": "25f8b8ab8e20679559187919cf0568507abb4235c1b25032c1ca92b37e1103ac",
           "entrypoint": "check-run"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/check-run-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "cfaaee596b2aa258155fae21d9b9901ce3e7f54a10bb04fa0a538027968138f7",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/check-run-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "2942bf6411381f04a43c27f0c76f1e82f0148dfc5ae0474d2a44e1ba3063aef0",
           "entrypoint": "check-run"
         }
       },
@@ -200,7 +200,7 @@
       }
     },
     "claude-code": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "harness",
       "provides": [
@@ -220,22 +220,22 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/claude-code/app.json",
-      "manifest_sha256": "775ab73d5f4b0aa3268f34d39202b5ec45f89c1d2816d647a9c0091fb055b97b",
+      "manifest_sha256": "15d2eb43d5d4cd4d3d109d683d7f889c12a5c768fa2b7cc5cbc5d3b612e10b7f",
       "files": {},
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/claude-code-0.8.4-windows-amd64.zip",
-          "sha256": "de7382bc4939bac89a0cc4f66bf5d1009b76ddaf8d5af21c39ea4711ce49d0a6",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/claude-code-0.8.5-windows-amd64.zip",
+          "sha256": "057d1cae8a64549d381ec6387484793a6fafee17a4da6d820908c4c52763fc8c",
           "entrypoint": "claude-code.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/claude-code-0.8.4-linux-amd64.tar.gz",
-          "sha256": "bdb8c7a14d388ff7b0efb6f26a755ae9658d37afb9308297189968d1960db81d",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/claude-code-0.8.5-linux-amd64.tar.gz",
+          "sha256": "63d5101e398ac73183bcd39be87680619b36b34b6ad2f77926231ba44ae168c7",
           "entrypoint": "claude-code"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/claude-code-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "b35cfc4121a7f8029aa89eec0d6b9eef414d2a0417bce2a585e386a879a081ae",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/claude-code-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "1e17dd368994e2d4f55d1e9615a1443f10b7df7aba2b8e4615a37e94c350d272",
           "entrypoint": "claude-code"
         }
       },
@@ -244,7 +244,7 @@
       ]
     },
     "cursor": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "harness",
       "provides": [
@@ -264,22 +264,22 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/cursor/app.json",
-      "manifest_sha256": "20a4cdd62bc330aab01d77c68c6f2f05a62a23dc27378f1563d66b288134355d",
+      "manifest_sha256": "27f3bf8396432a42b1e0fd3175190b1a4c190ba873a852b6d66e17ca6af59f62",
       "files": {},
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/cursor-0.8.4-windows-amd64.zip",
-          "sha256": "40121265dc4bab39a524a7fa82633d3994cefb532ae67e53e06fdabc4a479273",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/cursor-0.8.5-windows-amd64.zip",
+          "sha256": "7584d3c1906df3ec447d0ba6c514a713abb5faebf55e578a45fa6af1fa3c5f8d",
           "entrypoint": "cursor.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/cursor-0.8.4-linux-amd64.tar.gz",
-          "sha256": "1b2f5756cb969a4655d8cfeadb8222cbb144fd33b526b235c7b4427e1f455719",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/cursor-0.8.5-linux-amd64.tar.gz",
+          "sha256": "77d1bc65f728016a8d75489f6da40e4cddfb3703eea9262a3e422d944bf40d85",
           "entrypoint": "cursor"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/cursor-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "0d53419d1e065f0c688f8775118fdfbf76b48c430d67be9463f461b3d4e4ca59",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/cursor-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "c62ab523a753839cbf20b6d82fd5529cc00ecde2ae188d7bf04532b822a97b78",
           "entrypoint": "cursor"
         }
       },
@@ -288,7 +288,7 @@
       ]
     },
     "diff-budget": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -307,24 +307,24 @@
       "readme": "apps/diff-budget/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/diff-budget/app.json",
-      "manifest_sha256": "61a4c4a8487987a84b10375d15558450bc62fdef3dc652ca1d1effb1cfd3c093",
+      "manifest_sha256": "b196f1d4a92058a4e8283e6ef5b8d5dbbe798bf8248043f22a5850a6a74627ee",
       "files": {
         "AGENTS.md": "84c0726af72185bab86f2ab532ff1944e15137679739e1d5e0ca87db0f869773"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-windows-amd64.zip",
-          "sha256": "bfa0fcaba1d6a3719e9f826831fec3fdff5c7a0a7f99d92e829861d05ad5e4ad",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/diff-budget-0.8.5-windows-amd64.zip",
+          "sha256": "4bc048a985573502b59cc8a45831da70f4eb5c16520a7f1878127916216e802f",
           "entrypoint": "diff-budget.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-linux-amd64.tar.gz",
-          "sha256": "297075e2389af8949d65baef1b37f2000af2021a394f24249bc9dc6a6822a562",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/diff-budget-0.8.5-linux-amd64.tar.gz",
+          "sha256": "932606f528bfd7c93aa8f3bfef64b04464c7eaa832cca900dc9150249072b73e",
           "entrypoint": "diff-budget"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/diff-budget-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "eb6456a9168d37b4c3dd075991dde16a147d79987fcb2ebd324307e5a4fcb1b4",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/diff-budget-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "411b42b5d4d0816aac68c70871e133649184152ab84b93ca486df8232cb3de8c",
           "entrypoint": "diff-budget"
         }
       },
@@ -344,7 +344,7 @@
       }
     },
     "downstream-remind": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "hooks",
       "provides": [
@@ -361,30 +361,30 @@
       "readme": "apps/downstream-remind/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/downstream-remind/app.json",
-      "manifest_sha256": "4b093d279e5c2b4b0f168654384dae634b9226caec99220f8109dae7574ad4f7",
+      "manifest_sha256": "36eed2a41c58660280ab6dfcaa920fa82dd216bf43badb4734189f8106c50e23",
       "files": {
         "AGENTS.md": "c180428ddae21ab199aa2c34b697743667274244a8d19547381a30feab71782a"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/downstream-remind-0.8.4-windows-amd64.zip",
-          "sha256": "176754d6a7d67c328488fa8cb0d51ad4a09796a31c11762fe04cae8d2c8f60f9",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/downstream-remind-0.8.5-windows-amd64.zip",
+          "sha256": "9160acf04f3b77af05d7fa3ff73caa681ed498ea83a10d0b39ba660950816e08",
           "entrypoint": "downstream-remind.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/downstream-remind-0.8.4-linux-amd64.tar.gz",
-          "sha256": "4548c2b176545e2aee5e46ccf4ae614582095161703d203a3dc203dd556060e2",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/downstream-remind-0.8.5-linux-amd64.tar.gz",
+          "sha256": "51415a40a1a09395d8c0f6f556f1a841439a3f1104a4a3d01a62114d9a15a86d",
           "entrypoint": "downstream-remind"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/downstream-remind-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "3ee6e984c31d017f5ffc25b6440b2fb430c404cba3d4f6d1a6a9346ab2340bfc",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/downstream-remind-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "a07777307f197768662a5321e69b6739e6f2a0edbd6955263e69b21c615267f3",
           "entrypoint": "downstream-remind"
         }
       }
     },
     "executors": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -403,24 +403,24 @@
       "readme": "apps/executors/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/executors/app.json",
-      "manifest_sha256": "f2d275845a27598a766d9f14f8bab6720a0c96b73cc1917c2a1a9edfa3d868f0",
+      "manifest_sha256": "c1d2357536dbd16217643d79f952aee8a3923f2683d45592f01b4e32598818c2",
       "files": {
         "AGENTS.md": "35cfdfaa134dcf6bd3b8a6e0b0af907e7118530ed21cd263d3d2672185783739"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/executors-0.8.4-windows-amd64.zip",
-          "sha256": "9db193fdaaf5c67807328f8996c7d0ccf036c731eec058c1fb5c535d2eb99d93",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/executors-0.8.5-windows-amd64.zip",
+          "sha256": "8ff49ae1591f3428ad886833c9ee860dc8ad15bf616971f8f9251c23917296ab",
           "entrypoint": "executors.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/executors-0.8.4-linux-amd64.tar.gz",
-          "sha256": "1a1ae5f54f519a3bc273335da60caba42fc9d8cc393fd6cdf450a8c7956fd055",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/executors-0.8.5-linux-amd64.tar.gz",
+          "sha256": "25ffc9d79414e919ca7d715967aace6ab1cea7b62b608658e8609527b5f0af61",
           "entrypoint": "executors"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/executors-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "7d6da3c0aadd433b8f9024e784ee6eb0df78bc21521ce4e0857a78f440df0439",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/executors-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "60cb87a700890e7eb5f2cf7e29ad40fa7765ed67a3587fb8bd052c32aaaecf67",
           "entrypoint": "executors"
         }
       },
@@ -462,7 +462,7 @@
       ]
     },
     "github": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "forge",
       "provides": [
@@ -483,30 +483,30 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "bc50273c7f8e133c4eed0e6a8fbb5d3e2b7787fbd2a63ade082ce6f831fb95db",
+      "manifest_sha256": "ced2f4545fba2dae9c4390a4e00e9d6a56ad5a9af18b61685cf64fbeaa35562a",
       "files": {
         "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-0.8.4-windows-amd64.zip",
-          "sha256": "9a305dd81e8f14fd0939342df8a68630d933f5e77f4278cf6f0d39950bcbb016",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-0.8.5-windows-amd64.zip",
+          "sha256": "2b3f7c000205157cf21fb8adfce43d5daef18395b5d970c8376d40c8d2583e84",
           "entrypoint": "github.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-0.8.4-linux-amd64.tar.gz",
-          "sha256": "0395e782584b941454ec475f7ff58c79ee8e329da3213f3af6c3a391cb21b4b1",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-0.8.5-linux-amd64.tar.gz",
+          "sha256": "d9eeba1a8db49ef718bcf3c0c12e9f9e31a1461bd01c24f735a23feab3fbd7ae",
           "entrypoint": "github"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "bf9bc79673aa722eab59228464af0ea335976a332d1df115c3e0b2f9cb8bac12",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "96eeb8a3aa77bdd19e81215d60616cd601d74ced03d946620d02d71ae92db7a5",
           "entrypoint": "github"
         }
       }
     },
     "github-issues": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "tracker",
       "provides": [
@@ -526,24 +526,24 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "c900731629d587d3a3fa344cfbe8bbfad60caeacf761bf1b7398cbdfbeb242ba",
+      "manifest_sha256": "01302a0eee6a53fd21441a3f65f9db5cfd0b89768cf0a375ccaf7e571ac2af31",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-issues-0.8.4-windows-amd64.zip",
-          "sha256": "06a0c287e526db552e8f7e584722f92089669f732d1a08239ca59ec15c175e53",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-issues-0.8.5-windows-amd64.zip",
+          "sha256": "e6d32fa0b7346dee423df8349809cb1401292d9ac426fa086587da10e22eaec2",
           "entrypoint": "github-issues.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-issues-0.8.4-linux-amd64.tar.gz",
-          "sha256": "a0953fdf064d3f68c953020197d1c6b583e6f797af9596fc042d2b7cb5cbb77b",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-issues-0.8.5-linux-amd64.tar.gz",
+          "sha256": "9df3fa69e52e8136294cac145e192f978ccd85561297a313246596473c3dd211",
           "entrypoint": "github-issues"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/github-issues-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "b7aa3e2a62f471b7dc495e5329f62ac8e6fc4bac3eb796ff9820718ac650aef9",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/github-issues-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "edb9b31ea9ee83c609df5231f849a9b4ca11b0043073c1016fa407f0430b0ab6",
           "entrypoint": "github-issues"
         }
       },
@@ -580,7 +580,7 @@
       ]
     },
     "human-approval": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -598,30 +598,30 @@
       "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "e5187e31960f4bba4e88a64b1d0bd95a624d3fb1fb85d772cd5ba7efb0015dd4",
+      "manifest_sha256": "c47438bc4ff888f5f5cd1ce726fc220fcd8d63a0ded08ee45245350bffed4036",
       "files": {
         "AGENTS.md": "5b8d96eac9b94986971a63c60c0d8c2038a42dfabda03fdc9c1cbee710a677cb"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/human-approval-0.8.4-windows-amd64.zip",
-          "sha256": "ca2aa43470f7e733f760fc28c0130005cfe3db9fd3dc4ad219416d19fec4ad4e",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/human-approval-0.8.5-windows-amd64.zip",
+          "sha256": "51ebddb94bb154ae565c7340622010e0f1016e91d50294d57eaf1d1d347a4696",
           "entrypoint": "human-approval.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/human-approval-0.8.4-linux-amd64.tar.gz",
-          "sha256": "e98e1c0dad5da3692b4e464b18eb5d0c023a6666dcae29780c6d5250c71bbbf6",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/human-approval-0.8.5-linux-amd64.tar.gz",
+          "sha256": "31c2d63c7d96a2c89acde8a38d0d3efd9e301165b7bd7ef4b467345722c29f4d",
           "entrypoint": "human-approval"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/human-approval-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "260316ffd4928a4fa435fa9bfd0bac6bf83962fc56ecda6910f42d4de1ad27bc",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/human-approval-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "5dad11742dbac0aaeba1295e89b195df96efbc33ba6edb5cfb9d7c2a6a0d6f76",
           "entrypoint": "human-approval"
         }
       }
     },
     "linear": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "tracker",
       "provides": [
@@ -642,24 +642,24 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "62ac8b9124ae9fca58b18c1a48bfdf3ef26fc14b52cbcd192b4a5315ce95a8eb",
+      "manifest_sha256": "2554de2bcc2980f9fd890a488f60a9d941095bd6afc6ca857ce8ea28cb9cfba8",
       "files": {
         "AGENTS.md": "20c913c07bec9c69b1f34b4364ad71297549adf4d0e54292a2bf5f2373fc528f"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/linear-0.8.4-windows-amd64.zip",
-          "sha256": "41048653c29a7efffe609151aa362833fef3f4136990b6d5d56d2fa12313fbe4",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/linear-0.8.5-windows-amd64.zip",
+          "sha256": "808283a11e5b44860d9a68833a6d55b9be10344e1626e0177d0b8e51dba69344",
           "entrypoint": "linear.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/linear-0.8.4-linux-amd64.tar.gz",
-          "sha256": "9cfe11842e66aedf0a46f461e1500588dd60b4ae8d9136b21692ee9786a5d4cb",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/linear-0.8.5-linux-amd64.tar.gz",
+          "sha256": "10af0ea3679373727325d038ae61e3a3a385bf407cd0b8b325a2e94b03601e91",
           "entrypoint": "linear"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/linear-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "f9c11c4e32709388204a0351bc35092333eaacfa3450846d1d973c30b4f1d363",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/linear-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "4a6d507f068ad69e38da6d81e8ca2c760273392bd11ddf748cc349359cbe9fa3",
           "entrypoint": "linear"
         }
       },
@@ -668,7 +668,7 @@
       ]
     },
     "local-worktree": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "workspace",
       "provides": [
@@ -689,25 +689,25 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "7de2f12d843a9aded5d13d32541287b55f2ccefccd209ba0c579f0d8c1a35bc7",
+      "manifest_sha256": "b72118865d9e135be9dd0eaafd635a781b8d42be1d9bfd666c50f486fe614e58",
       "files": {
         "AGENTS.md": "ad0de307d12f8f99e2f2e4e1f195466dae9933f2f759437f6ab81afafeb8f577",
         "SKILL.md": "54db3030afc64f51f9799e229a7070f96f398726e3393cc90507beb6182fd3d5"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/local-worktree-0.8.4-windows-amd64.zip",
-          "sha256": "82f48545190d8645469b43eba0f875556b650b1eb076e378788b081b4ab75704",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/local-worktree-0.8.5-windows-amd64.zip",
+          "sha256": "b4c414f3fb4b313d76edb3bed802cf99c0eebf0f63f1ca53e53b6bfe695a0e38",
           "entrypoint": "local-worktree.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/local-worktree-0.8.4-linux-amd64.tar.gz",
-          "sha256": "5c70bd3371e88f2cc665099cf51bc0d93e9fa4d3b70757e02eb6b426aa09ef44",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/local-worktree-0.8.5-linux-amd64.tar.gz",
+          "sha256": "7a7c45d48221312cb005033c206195612a4a4ec944c494cc6a7bf4c73525bad2",
           "entrypoint": "local-worktree"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/local-worktree-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "a351884c534a176364c20a25557018a8c94a77b309cf05d98dadf74a226ce06a",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/local-worktree-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "3fd0bfba25f07c4525bb838389b0e85b8b107f8be3dd4c08f1b139f4a9749e4b",
           "entrypoint": "local-worktree"
         }
       }
@@ -742,7 +742,7 @@
       ]
     },
     "pr-auto-assign": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "hooks",
       "provides": [
@@ -762,30 +762,30 @@
         "delivery-gate host supporting host.forge_assign"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-auto-assign/app.json",
-      "manifest_sha256": "bd728ad23f8c290b2e2c174186f8ceeb64222435b7d524dc48188a09b625fb60",
+      "manifest_sha256": "b5b047afb4c3f730b029d8ea98b8b73e969d193b50c531a3594fbbc76ee3c4d1",
       "files": {
         "AGENTS.md": "0a5fe5f3309795e151aca279cad706b02c09369fb5e5767efe507decb6fa32f3"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-auto-assign-0.8.4-windows-amd64.zip",
-          "sha256": "42e8770c03c0753f5162f495f8137bd612928abd00eb7561640c0eb70fef8550",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-auto-assign-0.8.5-windows-amd64.zip",
+          "sha256": "4b3d567757579df910a19baba45ccb37b6b0d789368d8c2f27a93e6e11c330f0",
           "entrypoint": "pr-auto-assign.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-auto-assign-0.8.4-linux-amd64.tar.gz",
-          "sha256": "14f6489338efa4b7d3a523af75322d1b221bf45034b6801dd8fb7f2807cb504d",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-auto-assign-0.8.5-linux-amd64.tar.gz",
+          "sha256": "8b75afbbaf94a891d26d61fe2783c8c8fa0203fc3bbef500ef7a345730d79067",
           "entrypoint": "pr-auto-assign"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-auto-assign-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "0e6a0f117c582377875c2a4a664ae2b112ff0d6b65fa83979a863203ce31ba6f",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-auto-assign-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "3ecbd4856f54288c37d2d1608cb75fda37261d94c4630430748ad21d18d9ece7",
           "entrypoint": "pr-auto-assign"
         }
       }
     },
     "pr-policy": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -804,24 +804,24 @@
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "ca78471a10467b16fba4fd94f3103d9a1f7bc5060efd47db8b5129fcc3ef5159",
+      "manifest_sha256": "41c43bb5412698f89b96ae486cfae500bdabd351e9873ea102161420597ec77b",
       "files": {
         "AGENTS.md": "8653cf55bfc1039d6a7bf5d5d50a935c218169b2579837de595514a279bf73f0"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-policy-0.8.4-windows-amd64.zip",
-          "sha256": "6fd4a7139cec5211a40c09a062c7a729b7061d5ca99b2a552893ac38995dcab1",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-policy-0.8.5-windows-amd64.zip",
+          "sha256": "5fc69833d5d3058d3468dd7cc43d6edd48d7036a7b55377e1f38d20c14fa6cae",
           "entrypoint": "pr-policy.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-policy-0.8.4-linux-amd64.tar.gz",
-          "sha256": "a4653f106b0751deb27197d645d3467409c7a7ccd26343bfe699d9a074c59fe9",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-policy-0.8.5-linux-amd64.tar.gz",
+          "sha256": "d7a46075c74c8b175bdc047477fd0acb5e508697b2ca2862cf7b16983bc65439",
           "entrypoint": "pr-policy"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/pr-policy-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "ce192bed15af734fb84e239116bb0406ce2a5e51facbcf6ae959d68e7b9e797e",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/pr-policy-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "e3a585cd3c05a75bab104ef1ed4ec95d5c592794b719d1bd2f39a24e996a7867",
           "entrypoint": "pr-policy"
         }
       },
@@ -864,7 +864,7 @@
       ]
     },
     "self-review": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "hooks",
       "provides": [
@@ -884,24 +884,24 @@
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "1c6460506d6d782eab5ae996113b38000835cca820362ad2973c663743a4b648",
+      "manifest_sha256": "1bdd206da57351fc53529eac309de2a5def2f79cf463a7a1c5e49254deea41df",
       "files": {
         "AGENTS.md": "a2427629e66da249325cdcc17f950188b378d634eda4fd154be28a6856950230"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/self-review-0.8.4-windows-amd64.zip",
-          "sha256": "37dd6e37d47ff02e12291222493a0fcdecb0b9fb7d9030a7b63236484918a97f",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/self-review-0.8.5-windows-amd64.zip",
+          "sha256": "b3d4bf37042a8f6b05d80e0dd851c315961473f6de665043981b87193a1d0a64",
           "entrypoint": "self-review.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/self-review-0.8.4-linux-amd64.tar.gz",
-          "sha256": "37b3e6b051865f8c3d66b988532b32e042801c6ba13466a83bcd66997586954f",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/self-review-0.8.5-linux-amd64.tar.gz",
+          "sha256": "76724ce32cb684028745153c11a9075477ff76711708ea541281dc0c3026dc0b",
           "entrypoint": "self-review"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/self-review-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "28654151c4caa3acd99a9a2d5ea511eda13fe95df83d465d09d61893d4e425a3",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/self-review-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "b0a1d4a236a2b61cdbcd6e26b29cdc9abb2b3562441af7f2e839c5ea8961e2ad",
           "entrypoint": "self-review"
         }
       }
@@ -964,7 +964,7 @@
       ]
     },
     "starter": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "hooks",
       "provides": [
@@ -982,30 +982,30 @@
       "readme": "apps/starter/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "913bb377169caa2c49d6a5d0ebac5fa3cd0120633010b985f72ab841bfddd8f3",
+      "manifest_sha256": "66ce55318e17396f70d7cc921aed8cfacf3ade6bfbcff50504e21588e788d0d2",
       "files": {
         "AGENTS.md": "0575fc63a2e4c5efb1698afa872bd2c593c9ede1f00b2d88363fd169f6512a0b"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/starter-0.8.4-windows-amd64.zip",
-          "sha256": "7319ced8b169e62e8d88e1a59d281e9d91aebb0fc3a041e85013538f3d66696a",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/starter-0.8.5-windows-amd64.zip",
+          "sha256": "71882b92e5fc64ddacaff3bcf0a847ecd5a0fc973b9700212ff1b70ec9d7c898",
           "entrypoint": "starter.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/starter-0.8.4-linux-amd64.tar.gz",
-          "sha256": "032bf27a2eaf044a2213d3ee3555f7d88e3ef3c3a2cc53170adecb3beef01abf",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/starter-0.8.5-linux-amd64.tar.gz",
+          "sha256": "cab537756fff785f07047a7f49641fe11239ce572d5d7bd65e0320c51e8e75a3",
           "entrypoint": "starter"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/starter-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "3cd945a093db9d0417fe96f3b9503530d90f677130d8593fede99ba803d26d2e",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/starter-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "233f78392f86b0cb45f76bcd495e9d5fb02762ddcc92694239f590b3e6fbb5f4",
           "entrypoint": "starter"
         }
       }
     },
     "task-spec": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -1024,24 +1024,24 @@
       "readme": "apps/task-spec/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/task-spec/app.json",
-      "manifest_sha256": "b5ec3025db3bc06988c129d3e55fdb5c90fe7337b5ab4e5efe572db227648f98",
+      "manifest_sha256": "907f0ce7acecd3f0b9380335905b021813d2fd49eccd9070e3f92887f9a1de58",
       "files": {
         "AGENTS.md": "6ffc447ae4fcd20b41d8d5766621d7a72c25bc261cc53703bdf55ae7dd744453"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/task-spec-0.8.4-windows-amd64.zip",
-          "sha256": "93294dbc2a7e49693c201d9eaa6d9160de646b30070714f89fedaa7f21456c28",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/task-spec-0.8.5-windows-amd64.zip",
+          "sha256": "4d7955084a213c17a45b908c9d4667e4f3a20c22bb7593d3b79c75d13f44f5f1",
           "entrypoint": "task-spec.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/task-spec-0.8.4-linux-amd64.tar.gz",
-          "sha256": "e23651910f0ef1723e3d02fd518ba89bfe666c89f6fe03849466a0867aba87d9",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/task-spec-0.8.5-linux-amd64.tar.gz",
+          "sha256": "e4dc15408969e7a84f5fc6f9767a8298bcf3e489419ddc15fbc68c2f9754ad5f",
           "entrypoint": "task-spec"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/task-spec-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "fa2e039294975a04e8bb716472ffe5581194f7d902443c6ff341e68c2d1d795d",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/task-spec-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "d72458cc2748329ebb171da1a85cc6e9f13173221b6c0c4916a12c47a9001678",
           "entrypoint": "task-spec"
         }
       }
@@ -1078,7 +1078,7 @@
       ]
     },
     "test-writer": {
-      "version": "0.8.4",
+      "version": "0.8.5",
       "api_version": 1,
       "kind": "reviewer",
       "provides": [
@@ -1100,24 +1100,24 @@
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "67aeab67a2d8e199298636d0f9137be78c8544a1ff44e5d003863765fbcf17bd",
+      "manifest_sha256": "891d2e04b514091f2ae6fcadb0e813f699cb7504a365036848fe9fb347b2cc30",
       "files": {
         "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
       },
       "artifacts": {
         "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/test-writer-0.8.4-windows-amd64.zip",
-          "sha256": "465cd4085aa23017529a58213172f485e5b64f9064487484111a1a8a7fba919c",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/test-writer-0.8.5-windows-amd64.zip",
+          "sha256": "d5be8a2cef6a573f195f63ff845f13fa3a2d91347b26ff3d4a1b9360338b7cae",
           "entrypoint": "test-writer.exe"
         },
         "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/test-writer-0.8.4-linux-amd64.tar.gz",
-          "sha256": "50849f50228205be57b2da755017c81b1e23ac4bbb9072e47c245084cb276186",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/test-writer-0.8.5-linux-amd64.tar.gz",
+          "sha256": "53a48a9ea8de68320644adb35832e058caeb286daadb29b9d0c0e64aecefa393",
           "entrypoint": "test-writer"
         },
         "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.4/test-writer-0.8.4-darwin-arm64.tar.gz",
-          "sha256": "b97b114aa7b34330ffc67e202d5b87733682d63eebd6c0faab72ad8d37a555e2",
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.8.5/test-writer-0.8.5-darwin-arm64.tar.gz",
+          "sha256": "ef0ef96658cc2dc0d2cc9cea510aeea0a591a32f416493e17762f0b5fb0511d5",
           "entrypoint": "test-writer"
         }
       },
