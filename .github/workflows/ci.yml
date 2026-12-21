@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, v2]
   pull_request:
-    branches: [main]
+    branches: [main, v2]
 
 permissions:
   contents: read
@@ -71,4 +71,4 @@ jobs:
         run: go vet ./...
 
       - name: Run Windows Go OS smoke tests
-        run: go test ./apps/antigravity/... ./apps/agent-devcontainers-orchestrator/... ./apps/github/...
+        run: go test ./apps/antigravity/... ./apps/agent-devcontainers-orchestrator/... ./apps/github/... ./tests/contract/...
