@@ -139,14 +139,13 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
             "secrets-guard",
             "ssh-guard",
             "fast-tests",
-            "pin-vault",
             "skill-authoring",
             "test-audit",
             "ui-architecture",
             "ui-delivery",
         }
         app_manifests = sorted((REPO_ROOT / "apps").glob("*/app.json"))
-        self.assertEqual(len(app_manifests), 35, "Expected 35 apps under apps/*/app.json")
+        self.assertEqual(len(app_manifests), 34, "Expected 34 apps under apps/*/app.json")
         self.assertEqual(
             list((REPO_ROOT / "apps").rglob("*.py")),
             [],

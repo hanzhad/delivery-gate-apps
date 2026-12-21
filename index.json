@@ -927,37 +927,6 @@
         }
       }
     },
-    "pin-vault": {
-      "version": "0.1.0",
-      "api_version": 1,
-      "kind": "skill",
-      "provides": [
-        "skill"
-      ],
-      "aliases": [],
-      "default": false,
-      "required": false,
-      "summary": "Store, inspect, and unlock local PIN-protected secrets via pin-vault and pipe tokens to receivers on stdin.",
-      "tags": [
-        "skill",
-        "secrets",
-        "pin-vault",
-        "security",
-        "global"
-      ],
-      "readme": "apps/pin-vault/README.md",
-      "prerequisites": [],
-      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pin-vault/app.json",
-      "manifest_sha256": "7cbeb51b4d7d46179ecc08eddc60ccef5b185425b083876089d1a6fded3ac29e",
-      "files": {
-        "SKILL.md": "5dbbb64772ebcb443bb3fadbdaccf52c46e0f22a1024d786a5f92699a5f9960d"
-      },
-      "artifacts": {},
-      "scopes": [
-        "global",
-        "project"
-      ]
-    },
     "pr-auto-assign": {
       "version": "0.8.5",
       "api_version": 1,

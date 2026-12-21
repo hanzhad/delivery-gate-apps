@@ -40,7 +40,6 @@ var expectedCatalogApps = []string{
 	"linear",
 	"local-checkout-sync",
 	"local-worktree",
-	"pin-vault",
 	"pr-auto-assign",
 	"pr-policy",
 	"release-receipt-gate",
@@ -67,7 +66,6 @@ var declarativeGuardApps = map[string]bool{
 
 var pureSkillApps = map[string]bool{
 	"fast-tests":      true,
-	"pin-vault":       true,
 	"skill-authoring": true,
 	"test-audit":      true,
 	"ui-architecture": true,
