@@ -564,14 +564,14 @@ class CatalogValidationTests(unittest.TestCase):
             ["check-run", "diff-budget", "pr-policy", "test-writer"],
         )
         self.assertEqual(
-            set(index["presets"]["agent-devcontainers-github"]["requires_apps"]),
-            {
+            index["presets"]["agent-devcontainers-github"]["requires_apps"],
+            [
                 "agent-devcontainers-orchestrator",
                 "github",
                 "host-barrier",
                 "coordinator-barrier",
                 "local-checkout-sync",
-            },
+            ],
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -626,8 +626,8 @@ class CatalogValidationTests(unittest.TestCase):
             )
             compiled = build_index.compile_index(copy_root)
             self.assertEqual(
-                set(compiled["presets"]["composed-strict"]["requires_apps"]),
-                {
+                compiled["presets"]["composed-strict"]["requires_apps"],
+                [
                     "agent-devcontainers-orchestrator",
                     "github",
                     "host-barrier",
@@ -638,7 +638,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "pr-auto-assign",
                     "github-issues",
                     "self-review",
-                },
+                ],
             )
 
             # roles.<role>.enabled: false disables prior-layer apps providing that role.
