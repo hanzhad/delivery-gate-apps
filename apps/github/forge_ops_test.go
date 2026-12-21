@@ -301,3 +301,172 @@ func TestGitHubApp_SquashMergeAndManifestMetadata(t *testing.T) {
 		t.Fatalf("expected guard.needs_tickets=false in app.json, got %#v", guard)
 	}
 }
+
+func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
+	const (
+		headSHA = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		oid     = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	)
+
+	t.Run("approves_before_merge_when_enabled_and_actor_differs_from_author", func(t *testing.T) {
+		var order []string
+		var approveCmd string
+		runner := func(cmd []string, _ *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.Contains(j, "api user"):
+				return ExecResult{Stdout: "bot-reviewer\n"}, nil
+			case strings.Contains(j, "repos/acme/demo/pulls/20/reviews"):
+				order = append(order, "approve")
+				approveCmd = j
+				return ExecResult{Stdout: loadGHFixture(t, "create_review_response.json")}, nil
+			case strings.Contains(j, "repos/acme/demo/pulls/20"):
+				return ExecResult{Stdout: `{"number":20,"user":{"login":"alice"},"reviewDecision":"REVIEW_REQUIRED"}`}, nil
+			case strings.Contains(j, "pr view 20"):
+				return ExecResult{Stdout: `{"author":{"login":"alice"},"reviewDecision":"REVIEW_REQUIRED"}`}, nil
+			case strings.Contains(j, "pr merge 20"):
+				order = append(order, "merge")
+				return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		app.sleepFn = func(time.Duration) {}
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{
+			"app": "github",
+			"config": map[string]any{
+				"repo":    "acme/demo",
+				"options": map[string]any{"approve_on_merge": true},
+			},
+		})
+
+		resp := callAppRPC(t, app, 2, "forge.squash_merge", map[string]any{
+			"pr_number":         20,
+			"expected_head_sha": headSHA,
+		})
+		if resp["ok"] != true {
+			t.Fatalf("squash_merge failed: %#v", resp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["merged"] != true || res["merge_commit_oid"] != oid {
+			t.Fatalf("unexpected squash_merge result: %#v", res)
+		}
+		if len(order) != 2 || order[0] != "approve" || order[1] != "merge" {
+			t.Fatalf("expected [approve merge] call order, got %v", order)
+		}
+		if !strings.Contains(approveCmd, "event=APPROVE") || !strings.Contains(approveCmd, "commit_id="+headSHA) {
+			t.Fatalf("expected APPROVE review with commit_id=%s, got %q", headSHA, approveCmd)
+		}
+	})
+
+	t.Run("skips_auto_approve_when_actor_equals_author", func(t *testing.T) {
+		approveCalled := false
+		runner := func(cmd []string, _ *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.Contains(j, "api user"):
+				return ExecResult{Stdout: "Alice\n"}, nil
+			case strings.Contains(j, "repos/acme/demo/pulls/21/reviews"):
+				approveCalled = true
+				return ExecResult{Stdout: loadGHFixture(t, "create_review_response.json")}, nil
+			case strings.Contains(j, "repos/acme/demo/pulls/21"):
+				return ExecResult{Stdout: `{"number":21,"user":{"login":"alice"},"reviewDecision":"REVIEW_REQUIRED"}`}, nil
+			case strings.Contains(j, "pr view 21"):
+				return ExecResult{Stdout: `{"author":{"login":"alice"},"reviewDecision":"REVIEW_REQUIRED"}`}, nil
+			case strings.Contains(j, "pr merge 21"):
+				return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		app.sleepFn = func(time.Duration) {}
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{
+			"app": "github",
+			"config": map[string]any{
+				"repo":    "acme/demo",
+				"options": map[string]any{"approve_on_merge": true},
+			},
+		})
+
+		resp := callAppRPC(t, app, 2, "forge.squash_merge", map[string]any{
+			"pr_number":         21,
+			"expected_head_sha": headSHA,
+		})
+		if resp["ok"] != true {
+			t.Fatalf("squash_merge failed: %#v", resp)
+		}
+		if approveCalled {
+			t.Fatalf("expected auto-approve to be skipped when actor equals PR author")
+		}
+	})
+
+	t.Run("skips_auto_approve_when_option_false", func(t *testing.T) {
+		approveCalled := false
+		runner := func(cmd []string, _ *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.Contains(j, "pulls/22/reviews"):
+				approveCalled = true
+				return ExecResult{Stdout: loadGHFixture(t, "create_review_response.json")}, nil
+			case strings.Contains(j, "pr merge 22"):
+				return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		app.sleepFn = func(time.Duration) {}
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{
+			"app": "github",
+			"config": map[string]any{
+				"repo":    "acme/demo",
+				"options": map[string]any{"approve_on_merge": false},
+			},
+		})
+
+		resp := callAppRPC(t, app, 2, "forge.squash_merge", map[string]any{
+			"pr_number":         22,
+			"expected_head_sha": headSHA,
+		})
+		if resp["ok"] != true || resp["result"].(map[string]any)["merged"] != true {
+			t.Fatalf("squash_merge failed: %#v", resp)
+		}
+		if approveCalled {
+			t.Fatalf("expected auto-approve to be skipped when approve_on_merge=false")
+		}
+	})
+
+	t.Run("fails_closed_when_actor_lookup_fails", func(t *testing.T) {
+		mergeCalled := false
+		runner := func(cmd []string, _ *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.Contains(j, "api user"):
+				return ExecResult{ExitCode: 1, Stderr: "HTTP 401 Unauthorized"}, nil
+			case strings.Contains(j, "pr merge 23"):
+				mergeCalled = true
+				return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		app.sleepFn = func(time.Duration) {}
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{
+			"app": "github",
+			"config": map[string]any{
+				"repo":    "acme/demo",
+				"options": map[string]any{"approve_on_merge": true},
+			},
+		})
+
+		resp := callAppRPC(t, app, 2, "forge.squash_merge", map[string]any{
+			"pr_number":         23,
+			"expected_head_sha": headSHA,
+		})
+		if resp["ok"] != false {
+			t.Fatalf("expected error when actor lookup fails with approve_on_merge=true, got %#v", resp)
+		}
+		if mergeCalled {
+			t.Fatalf("expected pr merge not to be called when actor lookup fails")
+		}
+	})
+}

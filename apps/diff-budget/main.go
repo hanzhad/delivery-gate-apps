@@ -2,10 +2,12 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"maps"
 	"math"
 	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -534,10 +536,20 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 		return actionResult(true, 0, "OK", "continue", "rollup", evaluateBudget(nil, pol), nil), nil
 	}
 	var files []diffFile
-	if !hasRawDiff {
-		files = toDiffFiles(asMap(ev["pr"])["changed_files"])
-	} else {
+	if hasRawDiff {
 		files = parseUnifiedDiff(fmt.Sprint(rawDiff))
+	} else if prMap := asMap(ev["pr"]); len(prMap) > 0 {
+		files = toDiffFiles(prMap["changed_files"])
+	} else {
+		cwd := strings.TrimSpace(firstNonEmpty(asStr(params["cwd"]), asStr(args["cwd"]), asStr(ev["cwd"]), asStr(ev["project_root"])))
+		revRange := strings.TrimSpace(firstNonEmpty(asStr(params["rev_range"]), asStr(args["rev_range"]), asStr(ev["rev_range"])))
+		if cwd != "" || revRange != "" {
+			diffText, err := runGitDiff(cwd, revRange)
+			if err != nil {
+				return nil, err
+			}
+			files = parseUnifiedDiff(diffText)
+		}
 	}
 	summary := evaluateBudget(files, pol)
 	if summary.ExceededBucket != "" {
@@ -547,4 +559,29 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 	}
 	return actionResult(true, 0, "OK", "continue", summary.cleanReason(), summary, nil), nil
 }
+func runGitDiff(cwd, revRange string) (string, error) {
+	rev := strings.TrimSpace(revRange)
+	if strings.HasPrefix(rev, "-") {
+		return "", sdk.InvalidParamsError("rev_range must not start with '-'", nil)
+	}
+	if rev == "" {
+		rev = "HEAD"
+	}
+	diffArgs := []string{"diff", "--no-color", "--no-ext-diff", "--end-of-options", rev, "--"}
+	cmd := exec.Command("git", diffArgs...)
+	if dir := strings.TrimSpace(cwd); dir != "" {
+		cmd.Dir = dir
+	}
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errBuf.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", sdk.BlockedInfraError(fmt.Sprintf("git diff failed: %s", msg), nil)
+	}
+	return outBuf.String(), nil
+}
+
 func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }

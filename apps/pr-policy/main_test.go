@@ -398,6 +398,167 @@ func TestManifestMigrationSchema(t *testing.T) {
 	}
 }
 
+func TestCircuitBreakerPopulatesClassificationAndNextActions(t *testing.T) {
+	shaA := strings.Repeat("a", 40)
+	shaB := strings.Repeat("b", 40)
+	shaC := strings.Repeat("c", 40)
+
+	tripped := evalOnce(t, map[string]any{
+		"pr": map[string]any{"base_ref": "main", "body": "", "labels": []any{}, "changed_files": []any{}},
+		"context": map[string]any{
+			"finding_commits": []any{shaA, shaB, shaC},
+			"options":         map[string]any{"max_review_rejections": 2},
+		},
+	})
+	if tripped["status"] != "CIRCUIT_BREAKER" {
+		t.Fatalf("expected CIRCUIT_BREAKER, got %#v", tripped)
+	}
+	details, ok := tripped["details"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected details map, got %#v", tripped["details"])
+	}
+	rawClass, ok := details["classification_required"].([]any)
+	if !ok || len(rawClass) < 2 {
+		t.Fatalf("expected non-empty classification_required in details, got %#v", details)
+	}
+	classSet := map[string]bool{}
+	for _, item := range rawClass {
+		if s, ok := item.(string); ok {
+			classSet[s] = true
+		}
+	}
+	if !classSet["implementation_bug"] || !classSet["requirements_gap"] {
+		t.Fatalf("expected implementation_bug and requirements_gap in classification_required, got %#v", rawClass)
+	}
+	rawNext, ok := details["next_actions"].([]any)
+	if !ok || len(rawNext) == 0 {
+		t.Fatalf("expected non-empty next_actions in details, got %#v", details)
+	}
+}
+
+func TestNoReviewLabelSetsReceiptEligibleFalse(t *testing.T) {
+	res := evalOnce(t, map[string]any{
+		"pr": map[string]any{
+			"base_ref":      "main",
+			"body":          "",
+			"labels":        []any{"no-review"},
+			"changed_files": []any{map[string]any{"path": "src/a.go"}},
+		},
+		"context": map[string]any{
+			"options": map[string]any{"require_owner_labels": []any{"no-review"}},
+		},
+	})
+	if res["status"] != "NEEDS_OWNER" {
+		t.Fatalf("expected NEEDS_OWNER, got %#v", res)
+	}
+	if !reflect.DeepEqual(res["owner_causes"], []any{"no_review_label"}) {
+		t.Fatalf("expected owner_causes=[no_review_label], got %#v", res["owner_causes"])
+	}
+	if eligible, ok := res["receipt_eligible"].(bool); !ok || eligible {
+		t.Fatalf("expected receipt_eligible=false, got %#v", res["receipt_eligible"])
+	}
+	details, _ := res["details"].(map[string]any)
+	if eligible, ok := details["receipt_eligible"].(bool); !ok || eligible {
+		t.Fatalf("expected details.receipt_eligible=false, got %#v", details)
+	}
+}
+
+func TestReviewRequiredDecisionRespectsForgeApproveOnMerge(t *testing.T) {
+	t.Run("blocks_when_forge_approve_on_merge_false", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{
+				"base_ref":        "main",
+				"body":            "",
+				"labels":          []any{},
+				"changed_files":   []any{},
+				"review_decision": "REVIEW_REQUIRED",
+			},
+			"context": map[string]any{
+				"active_roles": map[string]any{
+					"forge": map[string]any{
+						"enabled": true,
+						"apps":    []any{"forge-app"},
+						"options": map[string]any{"approve_on_merge": false},
+					},
+				},
+			},
+		})
+		if res["status"] != "NEEDS_OWNER" {
+			t.Fatalf("expected NEEDS_OWNER when review_decision=REVIEW_REQUIRED and approve_on_merge=false, got %#v", res)
+		}
+		if !reflect.DeepEqual(res["owner_causes"], []any{"review_required"}) {
+			t.Fatalf("expected owner_causes=[review_required], got %#v", res["owner_causes"])
+		}
+	})
+
+	t.Run("blocks_when_forge_approve_on_merge_omitted", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{
+				"base_ref":        "main",
+				"body":            "",
+				"labels":          []any{},
+				"changed_files":   []any{},
+				"review_decision": "REVIEW_REQUIRED",
+			},
+			"context": map[string]any{},
+		})
+		if res["status"] != "NEEDS_OWNER" {
+			t.Fatalf("expected NEEDS_OWNER when review_decision=REVIEW_REQUIRED and approve_on_merge omitted, got %#v", res)
+		}
+		if !reflect.DeepEqual(res["owner_causes"], []any{"review_required"}) {
+			t.Fatalf("expected owner_causes=[review_required], got %#v", res["owner_causes"])
+		}
+	})
+
+	t.Run("allows_when_forge_approve_on_merge_true", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{
+				"base_ref":        "main",
+				"body":            "",
+				"labels":          []any{},
+				"changed_files":   []any{},
+				"review_decision": "REVIEW_REQUIRED",
+			},
+			"context": map[string]any{
+				"active_roles": map[string]any{
+					"forge": map[string]any{
+						"enabled": true,
+						"apps":    []any{"forge-app"},
+						"options": map[string]any{"approve_on_merge": true},
+					},
+				},
+			},
+		})
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN when review_decision=REVIEW_REQUIRED and approve_on_merge=true, got %#v", res)
+		}
+	})
+
+	t.Run("allows_when_review_decision_approved", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{
+				"base_ref":        "main",
+				"body":            "",
+				"labels":          []any{},
+				"changed_files":   []any{},
+				"review_decision": "APPROVED",
+			},
+			"context": map[string]any{
+				"active_roles": map[string]any{
+					"forge": map[string]any{
+						"enabled": true,
+						"apps":    []any{"forge-app"},
+						"options": map[string]any{"approve_on_merge": false},
+					},
+				},
+			},
+		})
+		if res["status"] != "CLEAN" {
+			t.Fatalf("expected CLEAN when review_decision=APPROVED, got %#v", res)
+		}
+	})
+}
+
 func TestSDKAppContract(t *testing.T) {
 	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
 		return newApp()

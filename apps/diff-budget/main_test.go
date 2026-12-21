@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -491,6 +494,177 @@ func TestPatchFallbackBytesAndQuotedGitPaths(t *testing.T) {
 	prod := requireMap(t, requireMap(t, requireMap(t, res["details"], "d")["buckets"], "b")["prod"], "p")
 	if prod["bytes"] != float64(10) {
 		t.Fatalf("expected fallback added_bytes=10, got %v", prod["bytes"])
+	}
+}
+
+func TestActionRunLocalGitDiffCheck(t *testing.T) {
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+
+	repoDir := t.TempDir()
+	runGit(repoDir, "init")
+	runGit(repoDir, "config", "user.name", "Test User")
+	runGit(repoDir, "config", "user.email", "test@example.com")
+
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runGit(repoDir, "add", "README.md")
+	runGit(repoDir, "commit", "-m", "chore: initial commit")
+
+	srcDir := filepath.Join(repoDir, "src")
+	if err := os.MkdirAll(srcDir, 0o755); err != nil {
+		t.Fatalf("mkdir src: %v", err)
+	}
+	committedContent := strings.Join([]string{
+		"package src",
+		"func a() int { return 1 }",
+		"func b() int { return 2 }",
+		"func c() int { return 3 }",
+		"func d() int { return 4 }",
+		"func e() int { return 5 }",
+		"func f() int { return 6 }",
+		"func g() int { return 7 }",
+	}, "\n") + "\n"
+	featureFile := filepath.Join(srcDir, "feature.go")
+	if err := os.WriteFile(featureFile, []byte(committedContent), 0o644); err != nil {
+		t.Fatalf("write feature.go: %v", err)
+	}
+	runGit(repoDir, "add", "src/feature.go")
+	runGit(repoDir, "commit", "-m", "feat: add feature")
+
+	// Add 8 uncommitted lines on top of HEAD.
+	uncommittedContent := committedContent + strings.Join([]string{
+		"func h() int { return 8 }",
+		"func i() int { return 9 }",
+		"func j() int { return 10 }",
+		"func k() int { return 11 }",
+		"func l() int { return 12 }",
+		"func m() int { return 13 }",
+		"func n() int { return 14 }",
+		"func o() int { return 15 }",
+	}, "\n") + "\n"
+	if err := os.WriteFile(featureFile, []byte(uncommittedContent), 0o644); err != nil {
+		t.Fatalf("update feature.go: %v", err)
+	}
+
+	resps := runFrames(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "diff-budget"}},
+		{
+			"api_version": 1, "id": 2, "method": "action.run",
+			"params": map[string]any{
+				"action":  "check",
+				"cwd":     repoDir,
+				"options": map[string]any{"max_prod_lines": 5},
+			},
+		},
+		{
+			"api_version": 1, "id": 3, "method": "action.run",
+			"params": map[string]any{
+				"action":  "check",
+				"cwd":     repoDir,
+				"options": map[string]any{"max_prod_lines": 50},
+			},
+		},
+		{
+			"api_version": 1, "id": 4, "method": "action.run",
+			"params": map[string]any{
+				"action":    "check",
+				"cwd":       repoDir,
+				"rev_range": "HEAD~1..HEAD",
+				"options":   map[string]any{"max_prod_lines": 5},
+			},
+		},
+		{"api_version": 1, "id": 5, "method": "shutdown", "params": map[string]any{}},
+	})
+	for i, r := range resps {
+		if ok, _ := r["ok"].(bool); !ok {
+			t.Fatalf("frame %d failed: %#v", i, r)
+		}
+	}
+
+	over := requireMap(t, resps[1]["result"], "uncommitted over budget")
+	if ok, _ := over["ok"].(bool); ok || over["status"] != "PR_TOO_LARGE" || over["decision"] != "tighten" || over["exceeded_bucket"] != "prod" {
+		t.Fatalf("expected uncommitted diff to exceed prod budget, got %#v", over)
+	}
+	overProd := requireMap(t, requireMap(t, over["buckets"], "buckets")["prod"], "prod")
+	if lines, _ := overProd["lines"].(float64); lines < 8 {
+		t.Fatalf("expected >=8 prod lines from local git diff, got %#v", overProd)
+	}
+
+	within := requireMap(t, resps[2]["result"], "uncommitted within budget")
+	if ok, _ := within["ok"].(bool); !ok || within["status"] != "OK" || within["decision"] != "continue" {
+		t.Fatalf("expected uncommitted diff within budget to pass, got %#v", within)
+	}
+	withinProd := requireMap(t, requireMap(t, within["buckets"], "buckets")["prod"], "prod")
+	if lines, _ := withinProd["lines"].(float64); lines < 8 {
+		t.Fatalf("expected >=8 prod lines counted on passing local git diff, got %#v", withinProd)
+	}
+
+	revRange := requireMap(t, resps[3]["result"], "rev_range over budget")
+	if ok, _ := revRange["ok"].(bool); ok || revRange["status"] != "PR_TOO_LARGE" || revRange["exceeded_bucket"] != "prod" {
+		t.Fatalf("expected rev_range HEAD~1..HEAD to exceed prod budget, got %#v", revRange)
+	}
+	revProd := requireMap(t, requireMap(t, revRange["buckets"], "buckets")["prod"], "prod")
+	if lines, _ := revProd["lines"].(float64); lines < 8 {
+		t.Fatalf("expected >=8 prod lines from rev_range git diff, got %#v", revProd)
+	}
+}
+
+func TestActionRunLocalGitDiffRejectsOptionLikeRevRange(t *testing.T) {
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	repoDir := t.TempDir()
+	runGit(repoDir, "init")
+	runGit(repoDir, "config", "user.name", "Test User")
+	runGit(repoDir, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runGit(repoDir, "add", "README.md")
+	runGit(repoDir, "commit", "-m", "chore: initial commit")
+
+	outFile := filepath.Join(t.TempDir(), "should-not-exist.txt")
+	resps := runFrames(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "diff-budget"}},
+		{
+			"api_version": 1, "id": 2, "method": "action.run",
+			"params": map[string]any{
+				"action":    "check",
+				"cwd":       repoDir,
+				"rev_range": "--output=" + outFile,
+			},
+		},
+		{
+			"api_version": 1, "id": 3, "method": "action.run",
+			"params": map[string]any{
+				"action":    "check",
+				"cwd":       repoDir,
+				"rev_range": "--ext-diff",
+			},
+		},
+		{"api_version": 1, "id": 4, "method": "shutdown", "params": map[string]any{}},
+	})
+	if ok, _ := resps[1]["ok"].(bool); ok {
+		t.Fatalf("expected --output rev_range to fail, got %#v", resps[1])
+	}
+	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
+		t.Fatalf("expected %s not to be created, stat err=%v", outFile, err)
+	}
+	if ok, _ := resps[2]["ok"].(bool); ok {
+		t.Fatalf("expected --ext-diff rev_range to fail, got %#v", resps[2])
 	}
 }
 

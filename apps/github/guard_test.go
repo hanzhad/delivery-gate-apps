@@ -177,3 +177,80 @@ func TestEvalGHGuard_APIGuard(t *testing.T) {
 		t.Fatalf("unexpected deny reason: %#v", d)
 	}
 }
+
+func TestGitHubApp_GuardEvalProtectedBranchPush(t *testing.T) {
+	app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+		return ExecResult{}, nil
+	})
+	initResp := callAppRPC(t, app, 1, "initialize", map[string]any{
+		"app": "github",
+		"config": map[string]any{
+			"repo":           "acme/demo",
+			"default_branch": "main",
+			"options": map[string]any{
+				"protected_branch_globs": []any{"release/*"},
+			},
+		},
+	})
+	if initResp["ok"] != true {
+		t.Fatalf("initialize failed: %#v", initResp)
+	}
+
+	blockedCases := []struct {
+		name   string
+		tokens []any
+		branch string
+	}{
+		{"direct_default_branch", []any{"git", "push", "origin", "main"}, "feat/topic"},
+		{"refspec_to_default_branch", []any{"git", "push", "origin", "feat/topic:main"}, "feat/topic"},
+		{"refs_heads_default_branch", []any{"git", "push", "origin", "refs/heads/main"}, "feat/topic"},
+		{"force_refspec_default_branch", []any{"git", "push", "origin", "+main"}, "feat/topic"},
+		{"push_all", []any{"git", "push", "--all", "origin"}, "feat/topic"},
+		{"push_mirror", []any{"git", "push", "--mirror", "origin"}, "feat/topic"},
+		{"protected_glob_branch", []any{"git", "push", "origin", "release/1.0"}, "feat/topic"},
+	}
+	for i, tc := range blockedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := callAppRPC(t, app, i+10, "guard.eval", map[string]any{
+				"tool_name": "run_command",
+				"tokens":    tc.tokens,
+				"branch":    tc.branch,
+			})
+			if resp["ok"] != true {
+				t.Fatalf("guard.eval failed: %#v", resp)
+			}
+			dec, _ := resp["result"].(map[string]any)["decision"].(map[string]any)
+			if dec == nil {
+				t.Fatalf("expected deny/ask decision for %v, got nil (allow)", tc.tokens)
+			}
+			action, _ := dec["action"].(string)
+			if action != "deny" && action != "ask" {
+				t.Fatalf("expected action deny or ask for %v, got %#v", tc.tokens, dec)
+			}
+		})
+	}
+
+	allowedCases := []struct {
+		name   string
+		tokens []any
+	}{
+		{"feature_branch_push", []any{"git", "push", "origin", "feat/137-s8b1-forge-reviewer-diff"}},
+		{"git_status", []any{"git", "status"}},
+	}
+	for i, tc := range allowedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := callAppRPC(t, app, i+50, "guard.eval", map[string]any{
+				"tool_name": "run_command",
+				"tokens":    tc.tokens,
+				"branch":    "feat/137-s8b1-forge-reviewer-diff",
+			})
+			if resp["ok"] != true {
+				t.Fatalf("guard.eval failed: %#v", resp)
+			}
+			dec, _ := resp["result"].(map[string]any)["decision"].(map[string]any)
+			if dec != nil && dec["action"] != "allow" {
+				t.Fatalf("expected allow for %v, got %#v", tc.tokens, dec)
+			}
+		})
+	}
+}
