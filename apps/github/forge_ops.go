@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -9,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -21,14 +22,14 @@ var (
 func requirePRNumber(params map[string]any) (int, error) {
 	raw, ok := params["pr_number"]
 	if !ok {
-		return 0, sdk.InvalidParamsError("missing pr_number", nil)
+		return 0, sdk.ErrInvalidParams("missing pr_number")
 	}
 	if _, isBool := raw.(bool); isBool {
-		return 0, sdk.InvalidParamsError("pr_number must be an integer", nil)
+		return 0, sdk.ErrInvalidParams("pr_number must be an integer")
 	}
 	n := mapInt(params, "pr_number")
 	if n <= 0 {
-		return 0, sdk.InvalidParamsError("pr_number must be positive", nil)
+		return 0, sdk.ErrInvalidParams("pr_number must be positive")
 	}
 	return n, nil
 }
@@ -41,7 +42,7 @@ func (g *githubApp) reviewDecision(repo string, prNum int, pr map[string]any) (s
 	}
 	res, err := invokeRunner(g.runner, []string{"gh", "pr", "view", strconv.Itoa(prNum), "--repo", repo, "--json", "reviewDecision"}, nil)
 	if err != nil {
-		if sdk.IsBlockedInfra(err) {
+		if isBlockedInfra(err) {
 			return "", err
 		}
 		return "ERROR", nil
@@ -55,7 +56,7 @@ func (g *githubApp) reviewDecision(repo string, prNum int, pr map[string]any) (s
 			if msg == "" {
 				msg = "gh pr view failed"
 			}
-			return "", sdk.BlockedInfraError(msg, nil)
+			return "", sdk.ErrBlockedInfra(msg)
 		}
 		return "ERROR", nil
 	}
@@ -147,7 +148,7 @@ func (g *githubApp) collectChecks(repo, sha string) ([]any, error) {
 	return res, nil
 }
 
-func (g *githubApp) fetchPRSnapshot(params map[string]any) (any, error) {
+func (g *githubApp) FetchPRSnapshot(_ context.Context, params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
@@ -165,7 +166,7 @@ func (g *githubApp) fetchPRSnapshot(params map[string]any) (any, error) {
 	sha := mapStr(pr["head"], "sha", "")
 	files, filesStatus := []any{}, "ok"
 	if rawFiles, fErr := ghList(g.runner, "repos/"+repo+"/"+base+"/files", ""); fErr != nil {
-		if sdk.IsBlockedInfra(fErr) {
+		if isBlockedInfra(fErr) {
 			return nil, fErr
 		}
 		filesStatus = "error"
@@ -249,14 +250,14 @@ func escapeGitRef(ref string) string {
 	return strings.Join(parts, "/")
 }
 
-func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
+func (g *githubApp) ensureRemoteBranch(_ context.Context, params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
 	}
 	branch, fromRef := strings.TrimSpace(mapStr(params, "branch", "")), strings.TrimSpace(mapStr(params, "from_ref", ""))
 	if branch == "" || fromRef == "" {
-		return nil, sdk.InvalidParamsError("missing branch or from_ref", nil)
+		return nil, sdk.ErrInvalidParams("missing branch or from_ref")
 	}
 	rp := "repos/" + repo
 	lookup := func(ref string) (ExecResult, error) {
@@ -308,14 +309,14 @@ func (g *githubApp) ensureRemoteBranch(params map[string]any) (any, error) {
 	return map[string]any{"sha": oid}, nil
 }
 
-func (g *githubApp) createPR(params map[string]any) (any, error) {
+func (g *githubApp) CreatePR(_ context.Context, params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
 	}
 	title, head, base := strings.TrimSpace(mapStr(params, "title", "")), strings.TrimSpace(mapStr(params, "head", "")), strings.TrimSpace(mapStr(params, "base", ""))
 	if title == "" || head == "" || base == "" {
-		return nil, sdk.InvalidParamsError("missing title, head, or base", nil)
+		return nil, sdk.ErrInvalidParams("missing title, head, or base")
 	}
 	raw, err := ghAPI(g.runner, "repos/"+repo+"/pulls", false, "POST", map[string]any{"title": title, "head": head, "base": base, "body": mapStr(params, "body", "")})
 	if err != nil {
@@ -329,18 +330,18 @@ func (g *githubApp) createPR(params map[string]any) (any, error) {
 	return map[string]any{"number": num}, nil
 }
 
-func (g *githubApp) assignPR(params map[string]any) (any, error) {
+func (g *githubApp) AssignPR(_ context.Context, params map[string]any) error {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	prNum, err := requirePRNumber(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	rawList, ok := params["assignees"].([]any)
 	if !ok {
-		return nil, sdk.InvalidParamsError("assignees must be a sequence of logins", nil)
+		return sdk.ErrInvalidParams("assignees must be a sequence of logins")
 	}
 	assignees, seen := []string{}, map[string]bool{}
 	for _, item := range rawList {
@@ -356,34 +357,34 @@ func (g *githubApp) assignPR(params map[string]any) (any, error) {
 		}
 	}
 	if len(assignees) == 0 {
-		return map[string]any{"ok": true, "assignees": []string{}}, nil
+		return nil
 	}
 	res, err := invokeRunner(g.runner, []string{"gh", "pr", "edit", strconv.Itoa(prNum), "--repo", repo, "--add-assignee", strings.Join(assignees, ",")}, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if res.ExitCode != 0 {
-		return nil, raiseGHError(res, "assign_pr failed")
+		return raiseGHError(res, "assign_pr failed")
 	}
-	return map[string]any{"ok": true, "assignees": assignees}, nil
+	return nil
 }
 
-func (g *githubApp) postComment(params map[string]any) (any, error) {
+func (g *githubApp) PostComment(_ context.Context, params map[string]any) error {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	prNum, err := requirePRNumber(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/issues/%d/comments", repo, prNum), false, "POST", map[string]any{"body": mapStr(params, "body", "")}); err != nil {
-		return nil, err
+		return err
 	}
-	return map[string]any{"ok": true}, nil
+	return nil
 }
 
-func (g *githubApp) currentActor(_ map[string]any) (any, error) {
+func (g *githubApp) currentActor(_ context.Context, _ map[string]any) (any, error) {
 	if g.actor != nil {
 		return map[string]any{"actor": *g.actor}, nil
 	}
@@ -396,7 +397,7 @@ func (g *githubApp) currentActor(_ map[string]any) (any, error) {
 	return map[string]any{"actor": ""}, nil
 }
 
-func (g *githubApp) approvePR(params map[string]any) (any, error) {
+func (g *githubApp) approvePR(_ context.Context, params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
@@ -407,7 +408,7 @@ func (g *githubApp) approvePR(params map[string]any) (any, error) {
 	}
 	headSHA := strings.TrimSpace(mapStr(params, "head_sha", ""))
 	if headSHA == "" {
-		return nil, sdk.InvalidParamsError("missing head_sha", nil)
+		return nil, sdk.ErrInvalidParams("missing head_sha")
 	}
 	msg := mapStr(params, "body", "")
 	if msg == "" {
@@ -427,18 +428,18 @@ func (g *githubApp) approvePR(params map[string]any) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-func (g *githubApp) squashMerge(params map[string]any) (any, error) {
+func (g *githubApp) squashMergeRaw(ctx context.Context, params map[string]any) (bool, string, bool, string, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return false, "", false, "", err
 	}
 	prNum, err := requirePRNumber(params)
 	if err != nil {
-		return nil, err
+		return false, "", false, "", err
 	}
 	expSHA := strings.TrimSpace(mapStr(params, "expected_head_sha", ""))
 	if expSHA == "" {
-		return nil, sdk.InvalidParamsError("missing expected_head_sha", nil)
+		return false, "", false, "", sdk.ErrInvalidParams("missing expected_head_sha")
 	}
 	if g.approveOnMerge {
 		actor := ""
@@ -448,46 +449,46 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 		if actor == "" {
 			actorRes, err := invokeRunner(g.runner, []string{"gh", "api", "user", "--jq", ".login"}, nil)
 			if err != nil {
-				return nil, err
+				return false, "", false, "", err
 			}
 			if actorRes.ExitCode != 0 {
-				return nil, raiseGHError(actorRes, "current_actor failed")
+				return false, "", false, "", raiseGHError(actorRes, "current_actor failed")
 			}
 			actor = strings.TrimSpace(actorRes.Stdout)
 			if actor == "" {
-				return nil, sdk.BlockedInfraError("failed to resolve current actor for approve_on_merge", nil)
+				return false, "", false, "", sdk.ErrBlockedInfra("failed to resolve current actor for approve_on_merge")
 			}
 			g.actor = &actor
 		}
 		prRaw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil)
 		if err != nil {
-			return nil, err
+			return false, "", false, "", err
 		}
 		prMap, _ := prRaw.(map[string]any)
 		author := strings.TrimSpace(mapStr(prMap["user"], "login", ""))
 		if author == "" {
-			return nil, sdk.NewError("FORGE_ERROR", "failed to resolve PR author for approve_on_merge", nil)
+			return false, "", false, "", sdk.NewError("FORGE_ERROR", "failed to resolve PR author for approve_on_merge", nil)
 		}
 		if !strings.EqualFold(actor, author) {
-			if _, err := g.approvePR(map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
-				return nil, err
+			if _, err := g.approvePR(ctx, map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
+				return false, "", false, "", err
 			}
 		}
 	}
 	res, err := invokeRunner(g.runner, []string{"gh", "pr", "merge", strconv.Itoa(prNum), "--repo", repo, "--squash", "--match-head-commit", expSHA}, nil)
 	if err != nil {
-		return nil, err
+		return false, "", false, "", err
 	}
 	if res.ExitCode == 0 {
 		if m := sha40Re.FindStringSubmatch(res.Stdout); len(m) > 1 {
-			return map[string]any{"merged": true, "merge_commit_oid": m[1], "drifted": false, "error": nil}, nil
+			return true, m[1], false, "", nil
 		}
 		lastErr := ""
 		for idx := 0; idx < 3; idx++ {
 			if raw, pErr := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil); pErr != nil {
 				lastErr = pErr.Error()
 			} else if oid := mapStr(raw, "merge_commit_sha", ""); fullSHA40Re.MatchString(oid) {
-				return map[string]any{"merged": true, "merge_commit_oid": oid, "drifted": false, "error": nil}, nil
+				return true, oid, false, "", nil
 			} else if oid != "" {
 				lastErr = "invalid merge_commit_sha: " + oid
 			} else {
@@ -500,7 +501,7 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 		if lastErr == "" {
 			lastErr = "missing merge_commit_sha"
 		}
-		return map[string]any{"merged": true, "merge_commit_oid": "", "drifted": false, "error": lastErr}, nil
+		return true, "", false, lastErr, nil
 	}
 	msg := strings.TrimSpace(res.Stderr)
 	if msg == "" {
@@ -510,7 +511,7 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 		if msg == "" {
 			msg = fmt.Sprintf("squash_merge failed (exit %d)", res.ExitCode)
 		}
-		return nil, sdk.BlockedInfraError(msg, nil)
+		return false, "", false, "", sdk.ErrBlockedInfra(msg)
 	}
 	drifted, low := false, strings.ToLower(msg)
 	for _, kw := range driftHints {
@@ -522,5 +523,29 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 	if msg == "" {
 		msg = strconv.Itoa(res.ExitCode)
 	}
-	return map[string]any{"merged": false, "merge_commit_oid": "", "drifted": drifted, "error": msg}, nil
+	return false, "", drifted, msg, nil
+}
+
+func (g *githubApp) SquashMerge(ctx context.Context, params map[string]any) (sdk.MergeOutcome, error) {
+	merged, oid, _, errMsg, err := g.squashMergeRaw(ctx, params)
+	if err != nil {
+		return sdk.MergeOutcome{}, err
+	}
+	var oidPtr *string
+	if oid != "" {
+		oidPtr = &oid
+	}
+	return sdk.MergeOutcome{Merged: merged, MergeCommitOID: oidPtr, Reason: errMsg}, nil
+}
+
+func (g *githubApp) squashMergeRPC(ctx context.Context, params map[string]any) (any, error) {
+	merged, oid, drifted, errMsg, err := g.squashMergeRaw(ctx, params)
+	if err != nil {
+		return nil, err
+	}
+	var errVal any
+	if errMsg != "" {
+		errVal = errMsg
+	}
+	return map[string]any{"merged": merged, "merge_commit_oid": oid, "drifted": drifted, "error": errVal}, nil
 }

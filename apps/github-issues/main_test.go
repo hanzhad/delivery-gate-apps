@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 type fakeGHStep struct {
@@ -35,14 +36,14 @@ func initTestApp(t *testing.T, runner cmdRunner, repo string, repos []string) *g
 	for i, r := range repos {
 		rawRepos[i] = r
 	}
-	err := app.sdkApp.OnInitialize(map[string]any{
+	err := app.Initialize(context.Background(), map[string]any{
 		"config": map[string]any{
 			"repo":    repo,
 			"options": map[string]any{"repos": rawRepos},
 		},
 	})
 	if err != nil {
-		t.Fatalf("OnInitialize: %v", err)
+		t.Fatalf("Initialize: %v", err)
 	}
 	return app
 }
@@ -52,31 +53,30 @@ func TestTrackerHealthAndExtractRefs(t *testing.T) {
 		{match: "gh auth status", result: execResult{ExitCode: 0, Stdout: "Logged in"}},
 	}), "acme/demo", []string{"acme/demo"})
 
-	res, err := okApp.health(map[string]any{})
+	ctx := context.Background()
+	m, err := okApp.Health(ctx, map[string]any{})
 	if err != nil {
-		t.Fatalf("health error: %v", err)
+		t.Fatalf("Health error: %v", err)
 	}
-	m := res.(map[string]any)
 	if m["ok"] != true || m["status"] != "OK" {
-		t.Fatalf("health = %v, want ok/OK", m)
+		t.Fatalf("Health = %v, want ok/OK", m)
 	}
 
 	failApp := initTestApp(t, makeFakeRunner(t, []fakeGHStep{
 		{match: "gh auth status", result: execResult{ExitCode: 1, Stderr: "not logged in"}},
 	}), "acme/demo", []string{"acme/demo"})
-	fRes, _ := failApp.health(map[string]any{})
-	if fm := fRes.(map[string]any); fm["ok"] != false || fm["status"] != "BLOCKED_INFRA" {
-		t.Errorf("health(fail) = %v, want BLOCKED_INFRA", fm)
+	fm, _ := failApp.Health(ctx, map[string]any{})
+	if fm["ok"] != false || fm["status"] != "BLOCKED_INFRA" {
+		t.Errorf("Health(fail) = %v, want BLOCKED_INFRA", fm)
 	}
 
 	// Extract explicit repo#N, bare #N, skip hex colors, and extract branch refs.
-	er, err := okApp.extractRefs(map[string]any{"text": "Fixes acme/demo#12 and #34 color #123456 other/repo#99"})
+	refs, err := okApp.ExtractRefs(ctx, map[string]any{"text": "Fixes acme/demo#12 and #34 color #123456 other/repo#99"})
 	if err != nil {
-		t.Fatalf("extractRefs: %v", err)
+		t.Fatalf("ExtractRefs: %v", err)
 	}
-	refs := er.(map[string]any)["refs"].([]map[string]string)
-	if len(refs) != 2 || refs[0]["key"] != "acme/demo#12" || refs[1]["key"] != "acme/demo#34" {
-		t.Fatalf("extractRefs = %+v, want [acme/demo#12, acme/demo#34]", refs)
+	if len(refs) != 2 || refs[0].Key != "acme/demo#12" || refs[1].Key != "acme/demo#34" {
+		t.Fatalf("ExtractRefs = %+v, want [acme/demo#12, acme/demo#34]", refs)
 	}
 
 	for _, tc := range []struct{ branch, want string }{
@@ -84,10 +84,9 @@ func TestTrackerHealthAndExtractRefs(t *testing.T) {
 		{"feat/55-add-go", "acme/demo#55"},
 		{"fix/77", "acme/demo#77"},
 	} {
-		brRes, _ := okApp.extractRefs(map[string]any{"text": tc.branch})
-		brRefs := brRes.(map[string]any)["refs"].([]map[string]string)
-		if len(brRefs) != 1 || brRefs[0]["key"] != tc.want {
-			t.Errorf("extractRefs(%q) = %+v, want %s", tc.branch, brRefs, tc.want)
+		brRefs, _ := okApp.ExtractRefs(ctx, map[string]any{"text": tc.branch})
+		if len(brRefs) != 1 || brRefs[0].Key != tc.want {
+			t.Errorf("ExtractRefs(%q) = %+v, want %s", tc.branch, brRefs, tc.want)
 		}
 	}
 }
@@ -110,35 +109,34 @@ func TestValidateOpenAndGetTicketsWithParent(t *testing.T) {
 		{match: "repos/acme/demo/issues/500", result: execResult{ExitCode: 1, Stderr: "HTTP 502 Bad Gateway"}},
 	}), "acme/demo", []string{"acme/demo"})
 
-	res, err := app.validateOpen(map[string]any{"key": "acme/demo#12"})
+	ctx := context.Background()
+	res, err := app.ValidateOpen(ctx, map[string]any{"key": "acme/demo#12"})
 	if err != nil {
-		t.Fatalf("validateOpen: %v", err)
+		t.Fatalf("ValidateOpen: %v", err)
 	}
-	m := res.(map[string]any)
-	if m["valid"] != true || m["status"] != "VALID" {
-		t.Fatalf("validateOpen(12) = %v, want VALID", m)
+	if !res.Valid || res.Status != "VALID" {
+		t.Fatalf("ValidateOpen(12) = %+v, want VALID", res)
 	}
-	tkts := m["tickets"].([]map[string]any)
-	if len(tkts) != 1 || tkts[0]["parent"] == nil {
-		t.Fatalf("expected parent ticket populated, got %+v", tkts)
+	if len(res.Tickets) != 1 || res.Tickets[0]["parent"] == nil {
+		t.Fatalf("expected parent ticket populated, got %+v", res.Tickets)
 	}
 
-	prRes, _ := app.validateOpen(map[string]any{"key": "acme/demo#99"})
-	if pm := prRes.(map[string]any); pm["valid"] != false || pm["status"] != "INVALID" {
-		t.Errorf("validateOpen(PR) = %v, want INVALID", pm)
+	prRes, _ := app.ValidateOpen(ctx, map[string]any{"key": "acme/demo#99"})
+	if prRes.Valid || prRes.Status != "INVALID" {
+		t.Errorf("ValidateOpen(PR) = %+v, want INVALID", prRes)
 	}
-	nfRes, _ := app.validateOpen(map[string]any{"key": "acme/demo#404"})
-	if nm := nfRes.(map[string]any); nm["status"] != "INVALID" || nm["state"] != "not_found" {
-		t.Errorf("validateOpen(404) = %v, want INVALID/not_found", nm)
+	nfRes, _ := app.ValidateOpen(ctx, map[string]any{"key": "acme/demo#404"})
+	if nfRes.Status != "INVALID" || !strings.Contains(nfRes.Reason, "not_found") {
+		t.Errorf("ValidateOpen(404) = %+v, want INVALID/not_found", nfRes)
 	}
-	infRes, _ := app.validateOpen(map[string]any{"key": "acme/demo#500"})
-	if im := infRes.(map[string]any); im["status"] != "BLOCKED_INFRA" {
-		t.Errorf("validateOpen(500) = %v, want BLOCKED_INFRA", im)
+	infRes, _ := app.ValidateOpen(ctx, map[string]any{"key": "acme/demo#500"})
+	if infRes.Status != "BLOCKED_INFRA" {
+		t.Errorf("ValidateOpen(500) = %+v, want BLOCKED_INFRA", infRes)
 	}
 
-	gtRes, _ := app.getTickets(map[string]any{"refs": []any{map[string]any{"key": "acme/demo#12"}}})
-	if gm := gtRes.(map[string]any); gm["valid"] != true || gm["status"] != "VALID" {
-		t.Errorf("getTickets = %v, want VALID", gm)
+	gtRes, _ := app.GetTickets(ctx, map[string]any{"refs": []any{map[string]any{"key": "acme/demo#12"}}})
+	if !gtRes.Valid || gtRes.Status != "VALID" {
+		t.Errorf("GetTickets = %+v, want VALID", gtRes)
 	}
 }
 
@@ -172,8 +170,9 @@ func TestEnsurePlanTicketsChecklistAndSubIssues(t *testing.T) {
 		return execResult{ExitCode: 1, Stderr: "unexpected: " + joined}, nil
 	}
 
+	ctx := context.Background()
 	app := initTestApp(t, runner, "acme/demo", []string{"acme/demo"})
-	res, err := app.ensurePlanTickets(map[string]any{
+	res, err := app.EnsurePlanTickets(ctx, map[string]any{
 		"staging_branch": "staging/s1",
 		"plan": []any{
 			map[string]any{"task_id": "t1", "title": "First"},
@@ -181,7 +180,7 @@ func TestEnsurePlanTicketsChecklistAndSubIssues(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("ensurePlanTickets(checklist): %v", err)
+		t.Fatalf("EnsurePlanTickets(checklist): %v", err)
 	}
 	m := res.(map[string]any)
 	if m["mode"] != "checklist" || m["parent_id"] != "acme/demo#5" {
@@ -191,7 +190,7 @@ func TestEnsurePlanTicketsChecklistAndSubIssues(t *testing.T) {
 		t.Errorf("checklist body did not preserve checked item: %q", patchedBody)
 	}
 
-	resSub, err := app.ensurePlanTickets(map[string]any{
+	resSub, err := app.EnsurePlanTickets(ctx, map[string]any{
 		"staging_branch": "staging/s2",
 		"plan": []any{
 			map[string]any{"task_id": "a", "title": "A"},
@@ -201,7 +200,7 @@ func TestEnsurePlanTicketsChecklistAndSubIssues(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("ensurePlanTickets(sub_issues): %v", err)
+		t.Fatalf("EnsurePlanTickets(sub_issues): %v", err)
 	}
 	if sm := resSub.(map[string]any); sm["mode"] != "sub_issues" || len(postedTitles) != 5 {
 		t.Errorf("sub_issues res = (%v, posted=%v)", sm, postedTitles)
@@ -217,17 +216,17 @@ func TestEnsurePlanTicketsMalformedIssueResponse(t *testing.T) {
 		return execResult{ExitCode: 0, Stdout: ""}, nil
 	}
 	app := initTestApp(t, runner, "acme/demo", []string{"acme/demo"})
-	_, err := app.ensurePlanTickets(map[string]any{
+	_, err := app.EnsurePlanTickets(context.Background(), map[string]any{
 		"staging_branch": "staging/s-bad",
 		"plan":           []any{map[string]any{"task_id": "t1", "title": "First"}},
 	})
-	if !sdk.IsBlockedInfra(err) {
+	var se *sdk.Error
+	if !errors.As(err, &se) || se.Code != sdk.ErrCodeBlockedInfra {
 		t.Fatalf("expected BLOCKED_INFRA error on empty POST response, got %v", err)
 	}
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newGHIssuesApp(nil).sdkApp
-	})
+	app := newGHIssuesApp(nil)
+	sdktest.RunContract(t, app, app.meta, "app.json")
 }

@@ -284,7 +284,7 @@ func TestGitHubApp_SquashMergeAndManifestMetadata(t *testing.T) {
 		t.Fatalf("squash_merge drift failed: %#v", r3)
 	}
 	r4 := callAppRPC(t, app, 5, "forge.squash_merge", map[string]any{"pr_number": 13, "expected_head_sha": "abc"})
-	if r4["ok"] != false || r4["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
+	if ok, _ := r4["ok"].(bool); ok || r4["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
 		t.Fatalf("squash_merge infra error failed: %#v", r4)
 	}
 
@@ -462,7 +462,7 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 			"pr_number":         23,
 			"expected_head_sha": headSHA,
 		})
-		if resp["ok"] != false {
+		if ok, _ := resp["ok"].(bool); ok || resp["error"] == nil {
 			t.Fatalf("expected error when actor lookup fails with approve_on_merge=true, got %#v", resp)
 		}
 		if mergeCalled {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -28,12 +31,8 @@ var (
 	}
 )
 
-func decRes(action, reason string) map[string]any {
-	d := map[string]any{"action": action}
-	if reason != "" {
-		d["reason"] = reason
-	}
-	return map[string]any{"decision": d}
+func decRes(action, reason string) sdk.GuardResult {
+	return sdk.GuardResult{Decision: &sdk.GuardDecision{Action: action, Reason: reason}}
 }
 
 func isPathLink(p string) bool {
@@ -284,7 +283,7 @@ func isGHIssueCreate(tokens []string, args any) bool {
 	return false
 }
 
-func (a *ghIssuesApp) guardEval(params map[string]any) (any, error) {
+func (a *ghIssuesApp) Eval(callCtx context.Context, params map[string]any) (sdk.GuardResult, error) {
 	tool, args := unwrapTool(strVal(params["tool_name"]), params["args"])
 	var toks []string
 	if rawToks, ok := params["tokens"].([]any); ok {
@@ -317,7 +316,7 @@ func (a *ghIssuesApp) guardEval(params map[string]any) (any, error) {
 		return decRes("deny", "no open issue in context"), nil
 	}
 	wsID, br := strVal(ctx["workspace_id"]), strVal(ctx["branch"])
-	sd := resolveStateDir(a.sdkApp.Env, ctx)
+	sd := resolveStateDir(a.env, ctx)
 	sum := sha256.Sum256([]byte(wsID + "\n" + br))
 	cp := filepath.Join(sd, "github_issues_guard", hex.EncodeToString(sum[:])+".json")
 	if readGuardCache(sd, cp, wsID, br) {
@@ -327,13 +326,12 @@ func (a *ghIssuesApp) guardEval(params map[string]any) (any, error) {
 	if extOpts == nil {
 		extOpts, _ = ctx["options"].(map[string]any)
 	}
-	var refs []map[string]string
+	var refs []sdk.TaskRef
 	for _, cand := range []string{strVal(ctx["task_id"]), br} {
 		if strings.TrimSpace(cand) == "" {
 			continue
 		}
-		rRes, _ := a.extractRefs(map[string]any{"text": cand, "options": extOpts})
-		if list, ok := rRes.(map[string]any)["refs"].([]map[string]string); ok && len(list) > 0 {
+		if list, _ := a.ExtractRefs(callCtx, map[string]any{"text": cand, "options": extOpts}); len(list) > 0 {
 			refs = list
 			break
 		}
@@ -342,7 +340,7 @@ func (a *ghIssuesApp) guardEval(params map[string]any) (any, error) {
 		return decRes("deny", "no issue ref in task_id or branch"), nil
 	}
 	repos := a.effectiveRepos(map[string]any{"options": extOpts})
-	repo, num, errSt, errMsg := a.parseRef(refs[0]["key"], repos)
+	repo, num, errSt, errMsg := a.parseRef(refs[0].Key, repos, "")
 	if errSt != "" {
 		return decRes("deny", firstNonEmpty(errMsg, "invalid issue ref")), nil
 	}

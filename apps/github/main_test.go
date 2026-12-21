@@ -1,22 +1,25 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func callAppRPC(t *testing.T, app *githubApp, id int, method string, params map[string]any) map[string]any {
 	t.Helper()
 	req, _ := json.Marshal(map[string]any{"api_version": 1, "id": id, "method": method, "params": params})
-	raw, _, err := app.HandleLine(req)
-	if err != nil {
-		t.Fatalf("HandleLine(%s) err: %v", method, err)
+	var out bytes.Buffer
+	if err := sdk.Serve(context.Background(), app, app.Meta, bytes.NewReader(append(req, '\n')), &out, app.serveOptions()...); err != nil {
+		t.Fatalf("Serve(%s) err: %v", method, err)
 	}
+	raw := bytes.TrimSpace(out.Bytes())
 	var resp map[string]any
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		t.Fatalf("unmarshal(%s) err: %v (%s)", method, err, string(raw))
@@ -115,7 +118,6 @@ func TestGitHubApp_ProtectWorkflowsDefaultAndExplicit(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newGitHubApp(nil).App
-	})
+	app := newGitHubApp(nil)
+	sdktest.RunContract(t, app, app.Meta, "app.json", app.serveOptions()...)
 }

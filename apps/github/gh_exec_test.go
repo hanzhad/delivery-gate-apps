@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 type ghErrorFixture struct {
@@ -163,9 +163,9 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 		for _, tc := range cases {
 			t.Run("HTTP_"+tc.status, func(t *testing.T) {
 				_, err := ghAPI(makeRunner(t), "errors/"+tc.status, false, "GET", nil)
-				var pe *sdk.ProtoError
+				var pe *sdk.Error
 				if !errors.As(err, &pe) {
-					t.Fatalf("expected *sdk.ProtoError for HTTP %s, got %T (%v)", tc.status, err, err)
+					t.Fatalf("expected *sdk.Error for HTTP %s, got %T (%v)", tc.status, err, err)
 				}
 				if pe.Code != tc.wantCode {
 					t.Fatalf("HTTP %s code=%q want %q (msg=%q)", tc.status, pe.Code, tc.wantCode, pe.Message)
@@ -175,7 +175,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	})
 
 	t.Run("Runner_exec_error", func(t *testing.T) {
-		if _, err := ghAPI(makeRunner(t), "errors/exec", false, "GET", nil); !sdk.IsBlockedInfra(err) {
+		if _, err := ghAPI(makeRunner(t), "errors/exec", false, "GET", nil); !isBlockedInfra(err) {
 			t.Fatalf("expected BLOCKED_INFRA on runner error, got %v", err)
 		}
 	})
@@ -204,9 +204,9 @@ func TestRaiseGHErrorClassification(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			err := raiseGHError(tc.res, "gh command failed")
-			var pe *sdk.ProtoError
+			var pe *sdk.Error
 			if !errors.As(err, &pe) {
-				t.Fatalf("expected *sdk.ProtoError, got %T", err)
+				t.Fatalf("expected *sdk.Error, got %T", err)
 			}
 			if pe.Code != tc.wantCode {
 				t.Fatalf("code=%q want %q (msg=%q)", pe.Code, tc.wantCode, pe.Message)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,7 +14,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -155,42 +156,54 @@ func normState(raw any) string {
 	}
 	return "unknown"
 }
-func trRes(valid bool, status, state string, errMsg any, tickets []map[string]any) map[string]any {
+func trVal(valid bool, status, reason string, tickets []map[string]any) sdk.TrackerValidation {
 	if tickets == nil {
 		tickets = []map[string]any{}
 	}
-	return map[string]any{"valid": valid, "status": status, "state": state, "error": errMsg, "tickets": tickets}
+	return sdk.TrackerValidation{Valid: valid, Status: status, Reason: reason, Tickets: tickets}
+}
+
+func repoAllowed(repo string, repos []string) bool {
+	return slices.Contains(repos, "*") || slices.ContainsFunc(repos, func(r string) bool {
+		return strings.EqualFold(r, repo)
+	})
 }
 
 type ghIssuesApp struct {
-	sdkApp      *sdk.App
+	meta        sdk.AppMeta
+	env         map[string]string
 	runner      cmdRunner
 	repos       []string
 	defaultRepo string
 }
 
+var (
+	_ sdk.Tracker         = (*ghIssuesApp)(nil)
+	_ sdk.Guard           = (*ghIssuesApp)(nil)
+	_ sdk.PlanSyncTracker = (*ghIssuesApp)(nil)
+	_ sdk.Initializer     = (*ghIssuesApp)(nil)
+)
+
 func newGHIssuesApp(runner cmdRunner) *ghIssuesApp {
 	if runner == nil {
 		runner = runSystemCmd
 	}
-	a := &ghIssuesApp{
-		sdkApp: sdk.NewApp(sdk.AppMeta{
-			Name: "github-issues", Version: "0.5.3",
-			Provides: []string{"tracker", "guard"}, Capabilities: []string{"plan_sync"},
-		}),
+	return &ghIssuesApp{
+		meta:   sdk.AppMeta{Name: "github-issues", Version: "0.9.0"},
+		env:    map[string]string{},
 		runner: runner,
 	}
-	a.sdkApp.OnInitialize = a.onInitialize
-	a.sdkApp.Register("tracker.health", a.health)
-	a.sdkApp.Register("tracker.extract_refs", a.extractRefs)
-	a.sdkApp.Register("tracker.validate_open", a.validateOpen)
-	a.sdkApp.Register("tracker.get_tickets", a.getTickets)
-	a.sdkApp.Register("tracker.ensure_plan_tickets", a.ensurePlanTickets)
-	a.sdkApp.Register("guard.eval", a.guardEval)
-	return a
 }
 
-func (a *ghIssuesApp) onInitialize(params map[string]any) error {
+func (a *ghIssuesApp) Initialize(_ context.Context, params map[string]any) error {
+	a.env = map[string]string{}
+	if rawEnv, ok := params["env"].(map[string]any); ok {
+		for k, v := range rawEnv {
+			if s, ok := v.(string); ok {
+				a.env[k] = s
+			}
+		}
+	}
 	cfg, _ := params["config"].(map[string]any)
 	a.defaultRepo, a.repos = strVal(cfg["repo"]), nil
 	if rs := a.effectiveRepos(cfg); len(rs) > 0 {
@@ -199,6 +212,24 @@ func (a *ghIssuesApp) onInitialize(params map[string]any) error {
 		a.repos = []string{a.defaultRepo}
 	}
 	return nil
+}
+
+func (a *ghIssuesApp) resolveDefaultRepo(targetRepo string, repos []string) (string, bool) {
+	if target := strings.TrimSpace(targetRepo); target != "" {
+		if !repoAllowed(target, repos) {
+			return "", true
+		}
+		return target, false
+	}
+	for _, r := range repos {
+		if r != "*" {
+			return r, false
+		}
+	}
+	if slices.Contains(repos, "*") {
+		return a.defaultRepo, false
+	}
+	return a.defaultRepo, false
 }
 
 func (a *ghIssuesApp) effectiveRepos(params map[string]any) []string {
@@ -216,7 +247,7 @@ func (a *ghIssuesApp) effectiveRepos(params map[string]any) []string {
 	return a.repos
 }
 
-func (a *ghIssuesApp) health(params map[string]any) (any, error) {
+func (a *ghIssuesApp) Health(_ context.Context, params map[string]any) (map[string]any, error) {
 	res, err := a.runner([]string{"gh", "auth", "status"}, "")
 	if err != nil {
 		return map[string]any{"ok": false, "status": "BLOCKED_INFRA", "error": err.Error(), "reason": err.Error()}, nil
@@ -229,23 +260,18 @@ func (a *ghIssuesApp) health(params map[string]any) (any, error) {
 	return map[string]any{"ok": true, "status": "OK", "repos": repos, "output": firstNonEmpty(strings.TrimSpace(res.Stdout), strings.TrimSpace(res.Stderr))}, nil
 }
 
-func (a *ghIssuesApp) extractRefs(params map[string]any) (any, error) {
+func (a *ghIssuesApp) ExtractRefs(_ context.Context, params map[string]any) ([]sdk.TaskRef, error) {
 	text, repos := strVal(params["text"]), a.effectiveRepos(params)
-	allowAll, allowed, defRepo := slices.Contains(repos, "*"), map[string]bool{}, ""
+	allowAll, allowed := slices.Contains(repos, "*"), map[string]bool{}
 	for _, r := range repos {
 		allowed[strings.ToLower(r)] = true
-		if r != "*" && defRepo == "" {
-			defRepo = r
-		}
 	}
-	if defRepo == "" && allowAll {
-		defRepo = a.defaultRepo
-	}
-	seen, out := map[string]bool{}, []map[string]string{}
+	defRepo, _ := a.resolveDefaultRepo(strVal(params["target_repo"]), repos)
+	seen, out := map[string]bool{}, []sdk.TaskRef{}
 	add := func(key, raw string) {
 		if !seen[key] {
 			seen[key] = true
-			out = append(out, map[string]string{"tracker_kind": "github-issues", "key": key, "raw": raw})
+			out = append(out, sdk.TaskRef{TrackerKind: "github-issues", Key: key, Raw: raw})
 		}
 	}
 	for _, loc := range repoIssueRe.FindAllStringSubmatchIndex(text, -1) {
@@ -308,10 +334,10 @@ func (a *ghIssuesApp) extractRefs(params map[string]any) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"refs": out}, nil
+	return out, nil
 }
 
-func (a *ghIssuesApp) parseRef(rawRef any, repos []string) (string, string, string, string) {
+func (a *ghIssuesApp) parseRef(rawRef any, repos []string, targetRepo string) (string, string, string, string) {
 	key := strings.TrimSpace(strVal(rawRef))
 	if m, ok := rawRef.(map[string]any); ok {
 		key = strings.TrimSpace(strVal(m["key"]))
@@ -321,13 +347,11 @@ func (a *ghIssuesApp) parseRef(rawRef any, repos []string) (string, string, stri
 		return "", "", "invalid", "missing #"
 	}
 	if repo == "" {
-		for _, r := range repos {
-			if r != "*" {
-				repo = r
-				break
-			}
+		var disallowed bool
+		repo, disallowed = a.resolveDefaultRepo(targetRepo, repos)
+		if disallowed {
+			return "", "", "out_of_scope", fmt.Sprintf("repo %s not in allowed repos", strings.TrimSpace(targetRepo))
 		}
-		repo = firstNonEmpty(repo, a.defaultRepo)
 	}
 	if repo == "" || !strings.Contains(repo, "/") || num == "" {
 		return "", "", "invalid", "invalid issue key"
@@ -335,7 +359,7 @@ func (a *ghIssuesApp) parseRef(rawRef any, repos []string) (string, string, stri
 	if _, err := strconv.Atoi(num); err != nil || strings.HasPrefix(num, "-") || strings.HasPrefix(num, "+") {
 		return "", "", "invalid", "invalid issue key"
 	}
-	if !slices.Contains(repos, "*") && !slices.ContainsFunc(repos, func(r string) bool { return strings.EqualFold(r, repo) }) {
+	if !repoAllowed(repo, repos) {
 		return "", "", "out_of_scope", fmt.Sprintf("repo %s not in allowed repos", repo)
 	}
 	return repo, num, "", ""
@@ -381,39 +405,43 @@ func (a *ghIssuesApp) fetchTicket(repo, num string, repos []string, fetchParent 
 	return ok, strings.ToLower(rawState), errVal, ticket, nil
 }
 
-func (a *ghIssuesApp) validateOpen(params map[string]any) (any, error) {
-	repos, rawRef := a.effectiveRepos(params), params["ref"]
+func (a *ghIssuesApp) ValidateOpen(_ context.Context, params map[string]any) (sdk.TrackerValidation, error) {
+	repos, rawRef, targetRepo := a.effectiveRepos(params), params["ref"], strVal(params["target_repo"])
 	if rawRef == nil {
 		rawRef = params["key"]
 	}
-	repo, num, errSt, errMsg := a.parseRef(rawRef, repos)
+	repo, num, errSt, errMsg := a.parseRef(rawRef, repos, targetRepo)
 	if errSt != "" {
-		return trRes(false, "INVALID", errSt, errMsg, nil), nil
+		return trVal(false, "INVALID", firstNonEmpty(errMsg, errSt), nil), nil
 	}
 	ok, st, errVal, ticket, err := a.fetchTicket(repo, num, repos, true)
 	if err != nil {
 		var te *trackerError
 		if errors.As(err, &te) && te.notFound {
-			return trRes(false, "INVALID", "not_found", err.Error(), nil), nil
+			return trVal(false, "INVALID", "not_found: "+err.Error(), nil), nil
 		}
-		return trRes(false, "BLOCKED_INFRA", "error", err.Error(), nil), nil
+		return trVal(false, "BLOCKED_INFRA", err.Error(), nil), nil
 	}
 	tkts := []map[string]any{}
 	if ticket != nil {
 		tkts = []map[string]any{ticket}
 	}
-	return trRes(ok, map[bool]string{true: "VALID", false: "INVALID"}[ok], st, errVal, tkts), nil
+	reason := ""
+	if !ok {
+		reason = firstNonEmpty(strVal(errVal), st)
+	}
+	return trVal(ok, map[bool]string{true: "VALID", false: "INVALID"}[ok], reason, tkts), nil
 }
 
-func (a *ghIssuesApp) getTickets(params map[string]any) (any, error) {
-	repos := a.effectiveRepos(params)
+func (a *ghIssuesApp) GetTickets(_ context.Context, params map[string]any) (sdk.TrackerValidation, error) {
+	repos, targetRepo := a.effectiveRepos(params), strVal(params["target_repo"])
 	rawRefs, ok := params["refs"].([]any)
 	if !ok {
-		return map[string]any{"valid": false, "status": "INVALID", "tickets": []map[string]any{}}, nil
+		return trVal(false, "INVALID", "", nil), nil
 	}
 	tickets, anyOpen := []map[string]any{}, false
 	for _, rawRef := range rawRefs {
-		repo, num, errSt, _ := a.parseRef(rawRef, repos)
+		repo, num, errSt, _ := a.parseRef(rawRef, repos, targetRepo)
 		if errSt != "" {
 			continue
 		}
@@ -423,7 +451,7 @@ func (a *ghIssuesApp) getTickets(params map[string]any) (any, error) {
 			if errors.As(err, &te) && te.notFound {
 				continue
 			}
-			return trRes(false, "BLOCKED_INFRA", "error", err.Error(), nil), nil
+			return trVal(false, "BLOCKED_INFRA", err.Error(), nil), nil
 		}
 		if ticket != nil {
 			tickets = append(tickets, ticket)
@@ -432,7 +460,7 @@ func (a *ghIssuesApp) getTickets(params map[string]any) (any, error) {
 			}
 		}
 	}
-	return map[string]any{"valid": anyOpen, "status": map[bool]string{true: "VALID", false: "INVALID"}[anyOpen], "tickets": tickets}, nil
+	return trVal(anyOpen, map[bool]string{true: "VALID", false: "INVALID"}[anyOpen], "", tickets), nil
 }
 
 func trackerHit(issue map[string]any, marker string, par bool, required ...string) bool {
@@ -484,10 +512,10 @@ func mergeChecklistBody(existing, pm, sb, pid string, plan []map[string]any) str
 	return strings.Join(nonChecklist, "\n")
 }
 
-func (a *ghIssuesApp) ensurePlanTickets(params map[string]any) (any, error) {
+func (a *ghIssuesApp) EnsurePlanTickets(_ context.Context, params map[string]any) (any, error) {
 	rawPlan, ok := params["plan"].([]any)
 	if !ok || len(rawPlan) == 0 {
-		return nil, sdk.InvalidParamsError("empty plan", nil)
+		return nil, sdk.ErrInvalidParams("empty plan")
 	}
 	plan := make([]map[string]any, 0, len(rawPlan))
 	for _, item := range rawPlan {
@@ -503,21 +531,21 @@ func (a *ghIssuesApp) ensurePlanTickets(params map[string]any) (any, error) {
 		}
 	}
 	if repo = firstNonEmpty(repo, a.defaultRepo); repo == "" {
-		return nil, sdk.InvalidParamsError("repos[0] required", nil)
+		return nil, sdk.ErrInvalidParams("repos[0] required")
 	}
 	sb, ep := strVal(params["staging_branch"]), fmt.Sprintf("repos/%s/issues", repo)
 	pm := fmt.Sprintf("<!-- plan:%s -->", sb)
 	post := func(title, body string) (map[string]any, error) {
 		raw, err := ghAPI(a.runner, ep, false, "POST", map[string]any{"title": title, "body": body})
 		if err != nil {
-			return nil, sdk.BlockedInfraError(err.Error(), nil)
+			return nil, sdk.ErrBlockedInfra(err.Error())
 		}
 		m, _ := raw.(map[string]any)
 		return m, nil
 	}
 	allIssues, err := ghList(a.runner, ep+"?state=open")
 	if err != nil {
-		return nil, sdk.BlockedInfraError(err.Error(), nil)
+		return nil, sdk.ErrBlockedInfra(err.Error())
 	}
 	var issues []map[string]any
 	var parent map[string]any
@@ -543,7 +571,7 @@ func (a *ghIssuesApp) ensurePlanTickets(params map[string]any) (any, error) {
 		existing := strVal(parent["body"])
 		if newBody := mergeChecklistBody(existing, pm, sb, pid, plan); newBody != existing {
 			if _, err := ghAPI(a.runner, fmt.Sprintf("%s/%d", ep, pnum), false, "PATCH", map[string]any{"body": newBody}); err != nil {
-				return nil, sdk.BlockedInfraError(err.Error(), nil)
+				return nil, sdk.ErrBlockedInfra(err.Error())
 			}
 		}
 		for _, t := range plan {
@@ -589,9 +617,10 @@ func issueNumber(m map[string]any) (int, error) {
 	if n, ok := m["number"].(float64); ok && n > 0 && float64(int(n)) == n {
 		return int(n), nil
 	}
-	return 0, sdk.BlockedInfraError("malformed gh issue response: missing number", nil)
+	return 0, sdk.ErrBlockedInfra("malformed gh issue response: missing number")
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newGHIssuesApp(nil).sdkApp, os.Args[1:], os.Stdin, os.Stdout))
+	app := newGHIssuesApp(nil)
+	os.Exit(sdk.RunCLI(app, app.meta, os.Args[1:], os.Stdin, os.Stdout))
 }

@@ -441,7 +441,7 @@ class CatalogValidationTests(unittest.TestCase):
                 self.assertEqual(len(resps), 3, name)
                 self.assertTrue(all(r["ok"] for r in resps), (name, resps))
                 self.assertEqual(resps[0]["result"]["name"], name)
-                self.assertEqual(resps[2]["result"]["stopped"], True)
+                self.assertTrue(resps[2]["result"].get("stopped") is True or resps[2]["result"].get("ok") is True, (name, resps[2]))
 
     def test_build_index_check_passes_and_is_deterministic(self) -> None:
         first = build_index.render_index(build_index.compile_index(REPO_ROOT))

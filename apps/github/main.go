@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -445,20 +446,25 @@ func raiseGHError(res ExecResult, defaultMsg string) error {
 	}
 	switch {
 	case isInfraError(msg, res.ExitCode):
-		return sdk.BlockedInfraError(msg, nil)
+		return sdk.ErrBlockedInfra(msg)
 	case is404(msg):
 		return sdk.NewError("NOT_FOUND", msg, nil)
 	case invalidParamsRe.MatchString(msg):
-		return sdk.InvalidParamsError(msg, nil)
+		return sdk.ErrInvalidParams(msg)
 	default:
 		return sdk.NewError("FORGE_ERROR", msg, nil)
 	}
 }
 
+func isBlockedInfra(err error) bool {
+	var se *sdk.Error
+	return errors.As(err, &se) && se.Code == sdk.ErrCodeBlockedInfra
+}
+
 func invokeRunner(runner Runner, cmd []string, input *string) (ExecResult, error) {
 	res, err := runner(cmd, input)
 	if err != nil {
-		return ExecResult{}, sdk.BlockedInfraError(fmt.Sprintf("gh CLI unavailable: %v", err), nil)
+		return ExecResult{}, sdk.ErrBlockedInfra(fmt.Sprintf("gh CLI unavailable: %v", err))
 	}
 	return res, nil
 }
@@ -475,7 +481,7 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 	if payload != nil {
 		b, err := json.Marshal(payload)
 		if err != nil {
-			return nil, sdk.InvalidParamsError(err.Error(), nil)
+			return nil, sdk.ErrInvalidParams(err.Error())
 		}
 		s := string(b)
 		inp, cmd = &s, append(cmd, "--input", "-")
@@ -618,7 +624,7 @@ func prSnapshot(repo string, pr, extra map[string]any) map[string]any {
 }
 
 type githubApp struct {
-	*sdk.App
+	Meta                 sdk.AppMeta
 	runner               Runner
 	sleepFn              func(time.Duration)
 	actor                *string
@@ -629,28 +635,32 @@ type githubApp struct {
 	protectedBranchGlobs []string
 }
 
+var (
+	_ sdk.Forge       = (*githubApp)(nil)
+	_ sdk.Guard       = (*githubApp)(nil)
+	_ sdk.Initializer = (*githubApp)(nil)
+)
+
 func newGitHubApp(runner Runner) *githubApp {
 	if runner == nil {
 		runner = runCmd
 	}
-	g := &githubApp{runner: runner, sleepFn: time.Sleep, ghGuard: maps.Clone(ghGuardDefaults)}
-	g.App = sdk.NewApp(sdk.AppMeta{
-		Name: "github", Version: "0.5.3", Provides: []string{"forge", "guard"},
-		ProtectedPathGlobs: []string{},
-	})
-	g.App.OnInitialize = g.onInitialize
-	g.Register("forge.fetch_pr_snapshot", g.fetchPRSnapshot)
-	g.Register("forge.find_open_prs_by_head", g.findOpenPRsByHead)
-	g.Register("forge.compare_commits", g.compareCommits)
-	g.Register("forge.ensure_remote_branch", g.ensureRemoteBranch)
-	g.Register("forge.create_pr", g.createPR)
-	g.Register("forge.assign_pr", g.assignPR)
-	g.Register("forge.post_comment", g.postComment)
-	g.Register("forge.current_actor", g.currentActor)
-	g.Register("forge.approve_pr", g.approvePR)
-	g.Register("forge.squash_merge", g.squashMerge)
-	g.Register("guard.eval", g.guardEval)
-	return g
+	return &githubApp{
+		Meta:    sdk.AppMeta{Name: "github", Version: "0.9.0", ProtectedPathGlobs: []string{}},
+		runner:  runner,
+		sleepFn: time.Sleep,
+		ghGuard: maps.Clone(ghGuardDefaults),
+	}
+}
+
+func (g *githubApp) serveOptions() []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("forge.find_open_prs_by_head", g.findOpenPRsByHead),
+		sdk.WithExtraHandler("forge.ensure_remote_branch", g.ensureRemoteBranch),
+		sdk.WithExtraHandler("forge.current_actor", g.currentActor),
+		sdk.WithExtraHandler("forge.approve_pr", g.approvePR),
+		sdk.WithExtraHandler("forge.squash_merge", g.squashMergeRPC),
+	}
 }
 
 func parseStringSlice(raw any) []string {
@@ -674,13 +684,14 @@ func parseStringSlice(raw any) []string {
 	return out
 }
 
-func (g *githubApp) onInitialize(_ map[string]any) error {
-	g.defaultRepo = mapStr(g.Config, "repo", "")
-	g.defaultBranch = strings.TrimSpace(mapStr(g.Config, "default_branch", "main"))
+func (g *githubApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg, _ := params["config"].(map[string]any)
+	g.defaultRepo = mapStr(cfg, "repo", "")
+	g.defaultBranch = strings.TrimSpace(mapStr(cfg, "default_branch", "main"))
 	if g.defaultBranch == "" {
 		g.defaultBranch = "main"
 	}
-	opts, _ := g.Config["options"].(map[string]any)
+	opts, _ := cfg["options"].(map[string]any)
 	g.Meta.ProtectedPathGlobs = []string{}
 	if raw, ok := opts["protect_workflows"].(bool); ok && raw {
 		g.Meta.ProtectedPathGlobs = []string{".github/workflows/**"}
@@ -689,7 +700,7 @@ func (g *githubApp) onInitialize(_ map[string]any) error {
 	g.protectedBranchGlobs = parseStringSlice(opts["protected_branch_globs"])
 	pol, err := resolveGHGuard(opts["gh_guard"])
 	if err != nil {
-		return sdk.InvalidParamsError(err.Error(), nil)
+		return sdk.ErrInvalidParams(err.Error())
 	}
 	g.ghGuard = pol
 	return nil
@@ -699,17 +710,17 @@ func (g *githubApp) requireRepo(params map[string]any) (string, error) {
 	if r := strings.TrimSpace(mapStr(params, "repo", g.defaultRepo)); r != "" {
 		return r, nil
 	}
-	return "", sdk.InvalidParamsError("missing repo", nil)
+	return "", sdk.ErrInvalidParams("missing repo")
 }
 
-func (g *githubApp) findOpenPRsByHead(params map[string]any) (any, error) {
+func (g *githubApp) findOpenPRsByHead(_ context.Context, params map[string]any) (any, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
 	}
 	qh := strings.TrimSpace(mapStr(params, "head_ref", ""))
 	if qh == "" {
-		return nil, sdk.InvalidParamsError("missing head_ref", nil)
+		return nil, sdk.ErrInvalidParams("missing head_ref")
 	}
 	if !strings.Contains(qh, ":") {
 		owner, _, _ := strings.Cut(repo, "/")
@@ -728,14 +739,14 @@ func (g *githubApp) findOpenPRsByHead(params map[string]any) (any, error) {
 	return map[string]any{"prs": out}, nil
 }
 
-func (g *githubApp) compareCommits(params map[string]any) (any, error) {
+func (g *githubApp) CompareCommits(_ context.Context, params map[string]any) ([]sdk.ChangedFile, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
 	}
 	baseOID, headOID := strings.TrimSpace(mapStr(params, "base_oid", "")), strings.TrimSpace(mapStr(params, "head_oid", ""))
 	if baseOID == "" || headOID == "" {
-		return nil, sdk.InvalidParamsError("missing base_oid or head_oid", nil)
+		return nil, sdk.ErrInvalidParams("missing base_oid or head_oid")
 	}
 	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/compare/%s...%s", repo, baseOID, headOID), false, "GET", nil)
 	if err != nil {
@@ -743,16 +754,36 @@ func (g *githubApp) compareCommits(params map[string]any) (any, error) {
 	}
 	m, _ := raw.(map[string]any)
 	rawFiles, _ := m["files"].([]any)
-	files := make([]any, 0, len(rawFiles))
+	files := make([]sdk.ChangedFile, 0, len(rawFiles))
 	for _, f := range rawFiles {
 		if fm, ok := f.(map[string]any); ok {
-			files = append(files, changedFile(fm))
+			cf := sdk.ChangedFile{
+				Path:      mapStr(fm, "filename", ""),
+				Status:    mapStr(fm, "status", "modified"),
+				Additions: mapInt(fm, "additions"),
+				Deletions: mapInt(fm, "deletions"),
+				Patch:     mapStr(fm, "patch", ""),
+			}
+			if prev := mapStr(fm, "previous_filename", ""); prev != "" {
+				cf.PreviousPath = &prev
+			}
+			files = append(files, cf)
 		}
 	}
-	return map[string]any{"files": files, "changed_files": files}, nil
+	return files, nil
 }
 
-func (g *githubApp) guardEval(params map[string]any) (any, error) {
+func toSDKGuardResult(dec map[string]any) sdk.GuardResult {
+	if dec == nil {
+		return sdk.GuardResult{}
+	}
+	return sdk.GuardResult{Decision: &sdk.GuardDecision{
+		Action: mapStr(dec, "action", ""),
+		Reason: mapStr(dec, "reason", ""),
+	}}
+}
+
+func (g *githubApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
 	rawTokens, _ := params["tokens"].([]any)
 	if rawTokens == nil {
 		rawTokens, _ = params["args"].([]any)
@@ -762,9 +793,12 @@ func (g *githubApp) guardEval(params map[string]any) (any, error) {
 		tokens = append(tokens, fmt.Sprint(t))
 	}
 	if dec := evalGitPushGuard(g.defaultBranch, g.protectedBranchGlobs, tokens, mapStr(params, "branch", "")); dec != nil {
-		return map[string]any{"decision": dec}, nil
+		return toSDKGuardResult(dec), nil
 	}
-	return map[string]any{"decision": evalGHGuard(g.ghGuard, mapStr(params, "tool_name", ""), tokens)}, nil
+	return toSDKGuardResult(evalGHGuard(g.ghGuard, mapStr(params, "tool_name", ""), tokens)), nil
 }
 
-func main() { os.Exit(sdk.RunCLI(newGitHubApp(nil).App, os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	app := newGitHubApp(nil)
+	os.Exit(sdk.RunCLI(app, app.Meta, os.Args[1:], os.Stdin, os.Stdout, app.serveOptions()...))
+}
