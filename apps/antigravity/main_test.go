@@ -553,8 +553,14 @@ func TestManifestDeclaresGlobalCapabilitiesAndProtectedPaths(t *testing.T) {
 		t.Fatalf("unmarshal app.json: %v", err)
 	}
 	caps, _ := mf["capabilities"].([]any)
-	if len(caps) != 1 || caps[0] != "global_rules_sync" {
-		t.Fatalf("manifest capabilities = %#v, want [global_rules_sync]", caps)
+	wantCaps := []string{"global_rules_sync", "session_spawn", "session_transcript"}
+	if len(caps) != len(wantCaps) {
+		t.Fatalf("manifest capabilities = %#v, want %v", caps, wantCaps)
+	}
+	for i, want := range wantCaps {
+		if caps[i] != want {
+			t.Fatalf("manifest capabilities = %#v, want %v", caps, wantCaps)
+		}
 	}
 	gd, _ := mf["guard"].(map[string]any)
 	rawProtected, _ := gd["protected_paths"].([]any)
@@ -588,8 +594,13 @@ func TestManifestDeclaresGlobalCapabilitiesAndProtectedPaths(t *testing.T) {
 	}
 	res, _ := initEnv["result"].(map[string]any)
 	initCaps, _ := res["capabilities"].([]any)
-	if len(initCaps) != 1 || initCaps[0] != "global_rules_sync" {
-		t.Fatalf("initialize capabilities = %#v, want [global_rules_sync]", initCaps)
+	if len(initCaps) != len(wantCaps) {
+		t.Fatalf("initialize capabilities = %#v, want %v", initCaps, wantCaps)
+	}
+	for i, want := range wantCaps {
+		if initCaps[i] != want {
+			t.Fatalf("initialize capabilities = %#v, want %v", initCaps, wantCaps)
+		}
 	}
 }
 
