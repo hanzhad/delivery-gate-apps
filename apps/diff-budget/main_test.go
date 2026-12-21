@@ -617,6 +617,57 @@ func TestActionRunLocalGitDiffCheck(t *testing.T) {
 	}
 }
 
+func TestActionRunLocalGitDiffRejectsOptionLikeRevRange(t *testing.T) {
+	runGit := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	repoDir := t.TempDir()
+	runGit(repoDir, "init")
+	runGit(repoDir, "config", "user.name", "Test User")
+	runGit(repoDir, "config", "user.email", "test@example.com")
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("# demo\n"), 0o644); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runGit(repoDir, "add", "README.md")
+	runGit(repoDir, "commit", "-m", "chore: initial commit")
+
+	outFile := filepath.Join(t.TempDir(), "should-not-exist.txt")
+	resps := runFrames(t, []map[string]any{
+		{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "diff-budget"}},
+		{
+			"api_version": 1, "id": 2, "method": "action.run",
+			"params": map[string]any{
+				"action":    "check",
+				"cwd":       repoDir,
+				"rev_range": "--output=" + outFile,
+			},
+		},
+		{
+			"api_version": 1, "id": 3, "method": "action.run",
+			"params": map[string]any{
+				"action":    "check",
+				"cwd":       repoDir,
+				"rev_range": "--ext-diff",
+			},
+		},
+		{"api_version": 1, "id": 4, "method": "shutdown", "params": map[string]any{}},
+	})
+	if ok, _ := resps[1]["ok"].(bool); ok {
+		t.Fatalf("expected --output rev_range to fail, got %#v", resps[1])
+	}
+	if _, err := os.Stat(outFile); !os.IsNotExist(err) {
+		t.Fatalf("expected %s not to be created, stat err=%v", outFile, err)
+	}
+	if ok, _ := resps[2]["ok"].(bool); ok {
+		t.Fatalf("expected --ext-diff rev_range to fail, got %#v", resps[2])
+	}
+}
+
 func TestSDKAppContract(t *testing.T) {
 	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
 		return newApp()

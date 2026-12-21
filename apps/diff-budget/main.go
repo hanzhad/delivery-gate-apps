@@ -560,12 +560,14 @@ func (d *diffBudgetApp) actionRun(params map[string]any) (any, error) {
 	return actionResult(true, 0, "OK", "continue", summary.cleanReason(), summary, nil), nil
 }
 func runGitDiff(cwd, revRange string) (string, error) {
-	diffArgs := []string{"diff", "--no-color", "--no-ext-diff"}
-	if rev := strings.TrimSpace(revRange); rev != "" {
-		diffArgs = append(diffArgs, rev)
-	} else {
-		diffArgs = append(diffArgs, "HEAD")
+	rev := strings.TrimSpace(revRange)
+	if strings.HasPrefix(rev, "-") {
+		return "", sdk.InvalidParamsError("rev_range must not start with '-'", nil)
 	}
+	if rev == "" {
+		rev = "HEAD"
+	}
+	diffArgs := []string{"diff", "--no-color", "--no-ext-diff", "--end-of-options", rev, "--"}
 	cmd := exec.Command("git", diffArgs...)
 	if dir := strings.TrimSpace(cwd); dir != "" {
 		cmd.Dir = dir
