@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -11,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var tsLayouts = []string{
@@ -141,27 +142,59 @@ func shaMatch(oid, head string) bool {
 	return oid == head || (len(oid) >= 7 && len(head) >= 7 && (strings.HasPrefix(head, oid) || strings.HasPrefix(oid, head)))
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name: "human-approval", Version: "0.3.0", Provides: []string{"reviewer"}, RunLast: true,
-	})
+var (
+	_ sdk.Reviewer    = (*humanApprovalApp)(nil)
+	_ sdk.Initializer = (*humanApprovalApp)(nil)
+)
+
+type humanApprovalApp struct {
+	initFn   func(context.Context, map[string]any) error
+	healthFn func(context.Context, map[string]any) (map[string]any, error)
+	evalFn   func(context.Context, map[string]any) (any, error)
+}
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "human-approval", Version: "0.3.0", RunLast: true}
+}
+func appServeOpts(a *humanApprovalApp) []sdk.ServeOption {
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("reviewer.evaluate", a.evalFn),
+		sdk.WithExtraHandler("reviewer.format_rollup_bypass_marker", func(_ context.Context, _ map[string]any) (any, error) {
+			return map[string]any{"marker": nil}, nil
+		}),
+	}
+}
+func (a *humanApprovalApp) Initialize(ctx context.Context, p map[string]any) error {
+	return a.initFn(ctx, p)
+}
+func (a *humanApprovalApp) Health(ctx context.Context, p map[string]any) (map[string]any, error) {
+	return a.healthFn(ctx, p)
+}
+func (a *humanApprovalApp) Evaluate(ctx context.Context, p map[string]any) (sdk.ReviewerVerdict, error) {
+	raw, err := a.evalFn(ctx, p)
+	if err != nil {
+		return sdk.ReviewerVerdict{}, err
+	}
+	m := asMap(raw)
+	return sdk.ReviewerVerdict{Status: strVal(m["status"]), Reason: strVal(m["reason"]), Details: m}, nil
+}
+
+func newApp() *humanApprovalApp {
+	app := &humanApprovalApp{}
 	defaultOpts := map[string]any{}
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultOpts = maps.Clone(asMap(app.Config["options"]))
+	app.initFn = func(_ context.Context, params map[string]any) error {
+		defaultOpts = maps.Clone(asMap(asMap(params["config"])["options"]))
 		return nil
 	}
 	healthPayload := map[string]any{"human_approval": map[string]any{"registered": true, "enabled": true}}
-	app.Register("reviewer.health", func(_ map[string]any) (any, error) { return healthPayload, nil })
-	app.Register("reviewer.format_rollup_bypass_marker", func(_ map[string]any) (any, error) {
-		return map[string]any{"marker": nil}, nil
-	})
-	app.Register("reviewer.evaluate", func(params map[string]any) (any, error) {
+	app.healthFn = func(_ context.Context, _ map[string]any) (map[string]any, error) { return healthPayload, nil }
+	app.evalFn = func(_ context.Context, params map[string]any) (any, error) {
 		pr, ok := params["pr"].(map[string]any)
 		if !ok || pr == nil {
-			return nil, sdk.InvalidParamsError("missing pr", nil)
+			return nil, sdk.ErrInvalidParams("missing pr")
 		}
 		ctx := asMap(params["context"])
-		opts := mergeOpts(defaultOpts, ctx, app.Meta.Name)
+		opts := mergeOpts(defaultOpts, ctx, "human-approval")
 		head := lw(ctx["head_sha"])
 		if head == "" {
 			head = lw(pr["head_sha"])
@@ -257,8 +290,11 @@ func newApp() *sdk.App {
 			return map[string]any{"status": "CLEAN", "reason": fmt.Sprintf("%d approved", approvals), "finding_commits": fcs, "health": healthPayload}, nil
 		}
 		return map[string]any{"status": "NEEDS_OWNER", "reason": "human approval required", "finding_commits": fcs, "health": healthPayload}, nil
-	})
+	}
 	return app
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() {
+	a := newApp()
+	os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...))
+}

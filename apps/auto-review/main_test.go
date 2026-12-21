@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -10,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, app *autoReviewApp, frames ...map[string]any) []map[string]any {
@@ -26,7 +27,7 @@ func runFrames(t *testing.T, app *autoReviewApp, frames ...map[string]any) []map
 		in.WriteByte('\n')
 	}
 	var out bytes.Buffer
-	if err := app.sdkApp.ServeStdio(&in, &out); err != nil {
+	if err := sdk.Serve(context.Background(), app, appMeta(), &in, &out, appServeOpts(app)...); err != nil {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	var resps []map[string]any
@@ -1031,7 +1032,6 @@ func TestEvaluateTreeAndPatchIDMatching(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newAutoReviewApp().sdkApp
-	})
+	a := newAutoReviewApp()
+	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }

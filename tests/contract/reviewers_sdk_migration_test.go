@@ -194,7 +194,8 @@ func verifyReviewerStdioInterfaces(t *testing.T, binPath string, spec reviewerSD
 	} else {
 		diffResp := rpc("reviewer.diff_check", map[string]any{})
 		errObj, _ := diffResp["error"].(map[string]any)
-		if diffResp["ok"] != false || errObj["code"] != sdk.ErrCodeUnsupportedCapability {
+		okVal, _ := diffResp["ok"].(bool)
+		if okVal || errObj["code"] != sdk.ErrCodeUnsupportedCapability {
 			t.Errorf("%s reviewer.diff_check = %v, want error code %s", spec.name, diffResp, sdk.ErrCodeUnsupportedCapability)
 		}
 	}
