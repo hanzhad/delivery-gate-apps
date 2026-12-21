@@ -198,7 +198,7 @@ func auditGoFile(appName, relPath string, src any, allowlist []string, prefixes 
 				violations = append(violations, fmt.Sprintf("%s:%d: foreign app import %q", relPath, pos.Line, importPath))
 			}
 		}
-		if strings.HasPrefix(importPath, "github.com/hanzhad/delivery-gate/") {
+		if strings.HasPrefix(importPath, "github.com/hanzhad/delivery-gate/") && importPath != "github.com/hanzhad/delivery-gate/sdk" && !strings.HasPrefix(importPath, "github.com/hanzhad/delivery-gate/sdk/") {
 			violations = append(violations, fmt.Sprintf("%s:%d: host core import %q", relPath, pos.Line, importPath))
 		}
 	}
@@ -555,6 +555,9 @@ func TestAppSegregation(t *testing.T) {
 					cleaned := line
 					if strings.Contains(cleaned, "https://github.com/hanzhad/") {
 						cleaned = urlRepoRe.ReplaceAllString(cleaned, "")
+					}
+					if strings.Contains(cleaned, "github.com/hanzhad/delivery-gate/sdk") {
+						cleaned = strings.ReplaceAll(cleaned, "github.com/hanzhad/delivery-gate/sdk", "")
 					}
 					cleaned = selfReplacer.Replace(cleaned)
 					switch appName {

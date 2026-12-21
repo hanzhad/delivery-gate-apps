@@ -2,15 +2,16 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-var parkActions = map[string]map[string]any{
-	"park_on_breaker": {
+var parkActions = map[string]any{
+	"park_on_breaker": map[string]any{
 		"read_only":   false,
 		"mutating":    true,
 		"description": "Park the active workspace when gate evaluation returns CIRCUIT_BREAKER.",
@@ -34,73 +35,71 @@ func asStr(v any) string {
 	return fmt.Sprint(v)
 }
 
-func continueResult(reason string) map[string]any {
-	return map[string]any{
-		"decision": "continue",
-		"reason":   reason,
-		"verdict":  nil,
+func continueResult(reason string) sdk.HookOutcome {
+	return sdk.HookOutcome{
+		Decision: "continue",
+		Reason:   reason,
 	}
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:     "breaker-auto-park",
-		Version:  "0.1.0",
-		Provides: []string{"hooks"},
-		Actions:  parkActions,
-	})
+type breakerApp struct{}
 
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": parkActions}, nil
-	})
+var _ sdk.Hooks = (*breakerApp)(nil)
 
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
-		if _, ok := parkActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
-		}
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{
+		Name:    "breaker-auto-park",
+		Version: "0.1.0",
+		Actions: parkActions,
+	}
+}
 
-		event := asMap(params["event"])
-		if readOnly, _ := event["read_only"].(bool); readOnly {
-			return continueResult("skipped: read_only"), nil
-		}
+func newApp() *breakerApp { return &breakerApp{} }
 
-		verdict := asMap(event["verdict"])
-		if strings.TrimSpace(asStr(verdict["status"])) != "CIRCUIT_BREAKER" {
-			return continueResult("skipped: non-breaker verdict"), nil
-		}
+func (a *breakerApp) RunAction(ctx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	action = strings.TrimSpace(action)
+	if _, ok := parkActions[action]; !ok {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+	}
 
-		workspaceID := strings.TrimSpace(asStr(event["workspace_id"]))
-		if workspaceID == "" {
-			return continueResult("skipped: missing workspace_id"), nil
-		}
+	event := asMap(params["event"])
+	if readOnly, _ := event["read_only"].(bool); readOnly {
+		return continueResult("skipped: read_only"), nil
+	}
 
-		parkReason := "CIRCUIT_BREAKER"
-		if vReason := strings.TrimSpace(asStr(verdict["reason"])); vReason != "" {
-			parkReason = "CIRCUIT_BREAKER: " + vReason
-		}
+	verdict := asMap(event["verdict"])
+	if strings.TrimSpace(asStr(verdict["status"])) != "CIRCUIT_BREAKER" {
+		return continueResult("skipped: non-breaker verdict"), nil
+	}
 
-		parkParams := map[string]any{
-			"workspace_id": workspaceID,
-			"reason":       parkReason,
-		}
-		holder := strings.TrimSpace(asStr(event["session_id"]))
-		if holder == "" {
-			holder = strings.TrimSpace(asStr(event["holder"]))
-		}
-		if holder != "" {
-			parkParams["holder"] = holder
-		}
+	workspaceID := strings.TrimSpace(asStr(event["workspace_id"]))
+	if workspaceID == "" {
+		return continueResult("skipped: missing workspace_id"), nil
+	}
 
-		if _, err := app.CallHost("host.workspace_park", parkParams); err != nil {
-			return continueResult(fmt.Sprintf("warning: host.workspace_park failed: %v", err)), nil
-		}
-		return continueResult("parked workspace on CIRCUIT_BREAKER"), nil
-	})
+	parkReason := "CIRCUIT_BREAKER"
+	if vReason := strings.TrimSpace(asStr(verdict["reason"])); vReason != "" {
+		parkReason = "CIRCUIT_BREAKER: " + vReason
+	}
 
-	return app
+	parkParams := map[string]any{
+		"workspace_id": workspaceID,
+		"reason":       parkReason,
+	}
+	holder := strings.TrimSpace(asStr(event["session_id"]))
+	if holder == "" {
+		holder = strings.TrimSpace(asStr(event["holder"]))
+	}
+	if holder != "" {
+		parkParams["holder"] = holder
+	}
+
+	if _, err := sdk.CallHost(ctx, "host.workspace_park", parkParams); err != nil {
+		return continueResult(fmt.Sprintf("warning: host.workspace_park failed: %v", err)), nil
+	}
+	return continueResult("parked workspace on CIRCUIT_BREAKER"), nil
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
 }

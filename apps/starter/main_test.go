@@ -2,13 +2,14 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
@@ -23,7 +24,7 @@ func runFrames(t *testing.T, frames ...map[string]any) []map[string]any {
 		in.WriteByte('\n')
 	}
 	var out bytes.Buffer
-	if err := newApp().ServeStdio(&in, &out); err != nil {
+	if err := sdk.Serve(context.Background(), newApp(), appMeta(), &in, &out); err != nil {
 		t.Fatalf("ServeStdio: %v", err)
 	}
 	var resps []map[string]any
@@ -220,7 +221,5 @@ func TestCheckFallsBackToPRChangedFilesAndAdvisoryMode(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	sdktest.RunContract(t, newApp(), appMeta(), "app.json")
 }

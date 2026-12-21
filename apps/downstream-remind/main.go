@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -10,14 +11,14 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
 	globTokRe     = regexp.MustCompile(`\*\*/|\*\*|\*|\?|.`)
 	globCache     sync.Map
-	remindActions = map[string]map[string]any{
-		"remind": {
+	remindActions = map[string]any{
+		"remind": map[string]any{
 			"read_only":   true,
 			"mutating":    false,
 			"description": "Emit an advisory reminder when changed files match configured globs.",
@@ -144,71 +145,72 @@ func collectChangedPaths(params, event map[string]any) []string {
 	return out
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:     "downstream-remind",
-		Version:  "0.1.0",
-		Provides: []string{"hooks"},
-		Actions:  remindActions,
-	})
-	defaultOpts := map[string]any{}
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultOpts = mergeMaps(asMap(app.Config["options"]))
-		return nil
+type remindApp struct {
+	defaultOpts map[string]any
+}
+
+var (
+	_ sdk.Hooks       = (*remindApp)(nil)
+	_ sdk.Initializer = (*remindApp)(nil)
+)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{
+		Name:    "downstream-remind",
+		Version: "0.1.0",
+		Actions: remindActions,
 	}
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": remindActions}, nil
-	})
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
-		if action == "" {
-			action = "remind"
-		}
-		if action != "remind" {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
-		}
-		event := asMap(params["event"])
-		opts := mergeMaps(defaultOpts, asMap(event["options"]), asMap(params["options"]))
-		patterns := asStrSlice(opts["when_any_files_match"])
-		message := strings.TrimSpace(asStr(opts["message"]))
-		if len(patterns) == 0 || message == "" {
-			return map[string]any{
-				"decision":      "continue",
-				"reason":        "skipped",
-				"verdict":       nil,
-				"reminder":      "",
-				"matched_files": []string{},
-			}, nil
-		}
-		matched := []string{}
-		for _, p := range collectChangedPaths(params, event) {
-			for _, pat := range patterns {
-				if matchGlob(p, pat) {
-					matched = append(matched, p)
-					break
-				}
+}
+
+func newApp() *remindApp { return &remindApp{defaultOpts: map[string]any{}} }
+
+func (a *remindApp) Initialize(_ context.Context, params map[string]any) error {
+	a.defaultOpts = mergeMaps(asMap(asMap(params["config"])["options"]))
+	return nil
+}
+
+func (a *remindApp) RunAction(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	action = strings.TrimSpace(action)
+	if action == "" {
+		action = "remind"
+	}
+	if action != "remind" {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+	}
+	event := asMap(params["event"])
+	opts := mergeMaps(a.defaultOpts, asMap(event["options"]), asMap(params["options"]))
+	patterns := asStrSlice(opts["when_any_files_match"])
+	message := strings.TrimSpace(asStr(opts["message"]))
+	if len(patterns) == 0 || message == "" {
+		return sdk.HookOutcome{
+			Decision: "continue",
+			Reason:   "skipped",
+			Extra:    map[string]any{"reminder": "", "matched_files": []string{}},
+		}, nil
+	}
+	matched := []string{}
+	for _, p := range collectChangedPaths(params, event) {
+		for _, pat := range patterns {
+			if matchGlob(p, pat) {
+				matched = append(matched, p)
+				break
 			}
 		}
-		if len(matched) == 0 {
-			return map[string]any{
-				"decision":      "continue",
-				"reason":        "no_match",
-				"verdict":       nil,
-				"reminder":      "",
-				"matched_files": []string{},
-			}, nil
-		}
-		return map[string]any{
-			"decision":      "continue",
-			"reason":        "reminder",
-			"verdict":       nil,
-			"reminder":      message,
-			"matched_files": matched,
+	}
+	if len(matched) == 0 {
+		return sdk.HookOutcome{
+			Decision: "continue",
+			Reason:   "no_match",
+			Extra:    map[string]any{"reminder": "", "matched_files": []string{}},
 		}, nil
-	})
-	return app
+	}
+	return sdk.HookOutcome{
+		Decision: "continue",
+		Reason:   "reminder",
+		Extra:    map[string]any{"reminder": message, "matched_files": matched},
+	}, nil
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
 }

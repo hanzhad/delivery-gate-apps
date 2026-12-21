@@ -1,38 +1,40 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
-func callStagingRaw(t *testing.T, app *sdk.App, method string, params map[string]any) map[string]any {
+type stagingClient struct {
+	enc *json.Encoder
+	dec *json.Decoder
+}
+
+func callStagingRaw(t *testing.T, app *stagingClient, method string, params map[string]any) map[string]any {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{
+	if err := app.enc.Encode(map[string]any{
 		"api_version": sdk.APIVersion,
 		"id":          1,
 		"method":      method,
 		"params":      params,
-	})
-	if err != nil {
-		t.Fatalf("marshal request: %v", err)
-	}
-	respBytes, _, err := app.HandleLine(raw)
-	if err != nil {
-		t.Fatalf("HandleLine(%s) error: %v", method, err)
+	}); err != nil {
+		t.Fatalf("encode request(%s): %v", method, err)
 	}
 	var resp map[string]any
-	if err := json.Unmarshal(respBytes, &resp); err != nil {
-		t.Fatalf("unmarshal response %q: %v", string(respBytes), err)
+	if err := app.dec.Decode(&resp); err != nil {
+		t.Fatalf("decode response(%s): %v", method, err)
 	}
 	return resp
 }
 
-func callStagingOK(t *testing.T, app *sdk.App, method string, params map[string]any) map[string]any {
+func callStagingOK(t *testing.T, app *stagingClient, method string, params map[string]any) map[string]any {
 	t.Helper()
 	resp := callStagingRaw(t, app, method, params)
 	if ok, _ := resp["ok"].(bool); !ok {
@@ -45,9 +47,20 @@ func callStagingOK(t *testing.T, app *sdk.App, method string, params map[string]
 	return res
 }
 
-func initStagingApp(t *testing.T, stateDir string) *sdk.App {
+func initStagingApp(t *testing.T, stateDir string) *stagingClient {
 	t.Helper()
-	app := newApp()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- sdk.Serve(context.Background(), newApp(), appMeta(), inR, outW)
+		_ = outW.Close()
+	}()
+	t.Cleanup(func() {
+		_ = inW.Close()
+		<-done
+	})
+	app := &stagingClient{enc: json.NewEncoder(inW), dec: json.NewDecoder(outR)}
 	callStagingOK(t, app, "initialize", map[string]any{
 		"app": "staging-workflow",
 		"config": map[string]any{
@@ -284,7 +297,7 @@ func TestStagingPushGuard(t *testing.T) {
 				"context":   map[string]any{"repo": "acme/demo", "branch": tc.branch},
 			})
 			dec, _ := res["decision"].(map[string]any)
-			if dec == nil || dec["action"] != sdk.GuardDeny {
+			if dec == nil || dec["action"] != "deny" {
 				t.Fatalf("case %s: expected deny, got %#v", tc.name, res)
 			}
 		})
@@ -297,7 +310,7 @@ func TestStagingPushGuard(t *testing.T) {
 		"context":   map[string]any{"repo": "acme/demo", "branch": ""},
 	})
 	askDec, _ := askRes["decision"].(map[string]any)
-	if askDec == nil || askDec["action"] != sdk.GuardAsk {
+	if askDec == nil || askDec["action"] != "ask" {
 		t.Fatalf("implicit push with empty branch: expected ask, got %#v", askRes)
 	}
 
@@ -327,7 +340,7 @@ func TestStagingPushGuard(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", newApp)
+	sdktest.RunContract(t, newApp(), appMeta(), "app.json")
 }
 
 func TestStagingPushGuardSymbolicAndGlobRefspecs(t *testing.T) {
@@ -346,11 +359,11 @@ func TestStagingPushGuardSymbolicAndGlobRefspecs(t *testing.T) {
 		branch string
 		want   string
 	}{
-		{"head_on_staging", []string{"git", "push", "origin", "HEAD"}, "staging/sprint-1", sdk.GuardDeny},
-		{"at_on_staging", []string{"git", "push", "origin", "@"}, "staging/sprint-1", sdk.GuardDeny},
-		{"head_colon_on_staging", []string{"git", "push", "origin", "HEAD:"}, "staging/sprint-1", sdk.GuardDeny},
-		{"head_unknown_branch", []string{"git", "push", "origin", "HEAD"}, "", sdk.GuardAsk},
-		{"glob_refspec", []string{"git", "push", "origin", "refs/heads/*:refs/heads/*"}, "feat/1", sdk.GuardDeny},
+		{"head_on_staging", []string{"git", "push", "origin", "HEAD"}, "staging/sprint-1", "deny"},
+		{"at_on_staging", []string{"git", "push", "origin", "@"}, "staging/sprint-1", "deny"},
+		{"head_colon_on_staging", []string{"git", "push", "origin", "HEAD:"}, "staging/sprint-1", "deny"},
+		{"head_unknown_branch", []string{"git", "push", "origin", "HEAD"}, "", "ask"},
+		{"glob_refspec", []string{"git", "push", "origin", "refs/heads/*:refs/heads/*"}, "feat/1", "deny"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res := callStagingOK(t, app, "guard.eval", map[string]any{
