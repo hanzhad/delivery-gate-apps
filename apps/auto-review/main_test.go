@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -585,6 +587,446 @@ func TestManifestDecoupledFromCLI(t *testing.T) {
 	}
 	if _, hasAllow := props["allow_skipped_low_risk"]; !hasAllow {
 		t.Fatalf("allow_skipped_low_risk must remain in options_schema.properties")
+	}
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v failed: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func gitTree(t *testing.T, dir, rev string) string {
+	t.Helper()
+	return runGit(t, dir, "rev-parse", rev+"^{tree}")
+}
+
+func gitPatchID(t *testing.T, dir, base, head string) string {
+	t.Helper()
+	diffCmd := exec.Command("git", "-C", dir, "diff", base+"..."+head)
+	diffOut, err := diffCmd.Output()
+	if err != nil {
+		t.Fatalf("git diff %s...%s failed: %v", base, head, err)
+	}
+	pidCmd := exec.Command("git", "patch-id", "--stable")
+	pidCmd.Stdin = bytes.NewReader(diffOut)
+	pidOut, err := pidCmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git patch-id --stable failed: %v\n%s", err, pidOut)
+	}
+	fields := strings.Fields(string(pidOut))
+	if len(fields) == 0 {
+		t.Fatalf("empty patch-id output for %s...%s", base, head)
+	}
+	return fields[0]
+}
+
+func writeRepoFile(t *testing.T, dir, name, content string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", p, err)
+	}
+}
+
+func makeAutoReviewMarker(t *testing.T, payload map[string]any) string {
+	t.Helper()
+	b, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal marker: %v", err)
+	}
+	return "<!-- auto-review: " + string(b) + " -->"
+}
+
+func TestEvaluateTreeAndPatchIDMatching(t *testing.T) {
+	repoDir := t.TempDir()
+	runGit(t, repoDir, "init", "-b", "main")
+	runGit(t, repoDir, "config", "user.name", "Test User")
+	runGit(t, repoDir, "config", "user.email", "test@example.com")
+	runGit(t, repoDir, "config", "commit.gpgsign", "false")
+
+	// Base commit base1 on main.
+	writeRepoFile(t, repoDir, "app.go", "package demo\n\nfunc Value() int { return 1 }\n")
+	writeRepoFile(t, repoDir, "base.txt", "base v1\n")
+	runGit(t, repoDir, "add", ".")
+	runGit(t, repoDir, "commit", "-m", "chore: initial commit")
+	base1 := runGit(t, repoDir, "rev-parse", "HEAD")
+
+	// Feature commit head1 on top of base1.
+	runGit(t, repoDir, "checkout", "-b", "feat/demo", base1)
+	writeRepoFile(t, repoDir, "app.go", "package demo\n\nfunc Value() int { return 2 }\n")
+	runGit(t, repoDir, "add", "app.go")
+	runGit(t, repoDir, "commit", "-m", "feat: return 2")
+	head1 := runGit(t, repoDir, "rev-parse", "HEAD")
+	tree1 := gitTree(t, repoDir, head1)
+	pid1 := gitPatchID(t, repoDir, base1, head1)
+
+	// Re-signed / amended commit head2 on same base1: new SHA, identical tree and patch_id.
+	runGit(t, repoDir, "checkout", "-b", "feat/resigned", head1)
+	runGit(t, repoDir, "commit", "--amend", "-m", "feat: return 2 (resigned)")
+	head2 := runGit(t, repoDir, "rev-parse", "HEAD")
+	tree2 := gitTree(t, repoDir, head2)
+	pid2 := gitPatchID(t, repoDir, base1, head2)
+	if head2 == head1 || tree2 != tree1 || pid2 != pid1 {
+		t.Fatalf("resign invariant failed: head1=%s head2=%s tree1=%s tree2=%s pid1=%s pid2=%s", head1, head2, tree1, tree2, pid1, pid2)
+	}
+
+	// Code change commit headChanged on base1: new SHA, different tree and different patch_id.
+	runGit(t, repoDir, "checkout", "-b", "feat/changed", head1)
+	writeRepoFile(t, repoDir, "app.go", "package demo\n\nfunc Value() int { return 3 }\n")
+	runGit(t, repoDir, "add", "app.go")
+	runGit(t, repoDir, "commit", "-m", "feat: return 3")
+	headChanged := runGit(t, repoDir, "rev-parse", "HEAD")
+	treeChanged := gitTree(t, repoDir, headChanged)
+	pidChanged := gitPatchID(t, repoDir, base1, headChanged)
+	if treeChanged == tree1 || pidChanged == pid1 {
+		t.Fatalf("code change invariant failed: tree1=%s treeChanged=%s pid1=%s pidChanged=%s", tree1, treeChanged, pid1, pidChanged)
+	}
+
+	// Advance main to base2 with an unrelated file.
+	runGit(t, repoDir, "checkout", "main")
+	writeRepoFile(t, repoDir, "unrelated.txt", "upstream update\n")
+	runGit(t, repoDir, "add", "unrelated.txt")
+	runGit(t, repoDir, "commit", "-m", "chore: unrelated upstream commit")
+	base2 := runGit(t, repoDir, "rev-parse", "HEAD")
+
+	// Cleanly rebase feat/demo onto base2 -> headRebased: different SHA, different base, different tree, identical patch_id.
+	runGit(t, repoDir, "checkout", "-b", "feat/rebased", head1)
+	runGit(t, repoDir, "rebase", base2)
+	headRebased := runGit(t, repoDir, "rev-parse", "HEAD")
+	treeRebased := gitTree(t, repoDir, headRebased)
+	pidRebased := gitPatchID(t, repoDir, base2, headRebased)
+	if headRebased == head1 || treeRebased == tree1 || pidRebased != pid1 {
+		t.Fatalf("rebase invariant failed: head1=%s headRebased=%s tree1=%s treeRebased=%s pid1=%s pidRebased=%s", head1, headRebased, tree1, treeRebased, pid1, pidRebased)
+	}
+
+	// Commit on base2 whose tree equals tree1 (deletes unrelated.txt): same tree as head1, changed base, different patch_id.
+	runGit(t, repoDir, "checkout", "-b", "feat/same-tree-new-base", base2)
+	headSameTree := runGit(t, repoDir, "commit-tree", tree1, "-p", base2, "-m", "feat: same tree on moved base")
+	treeSameTree := gitTree(t, repoDir, headSameTree)
+	pidSameTree := gitPatchID(t, repoDir, base2, headSameTree)
+	if treeSameTree != tree1 || pidSameTree == pid1 {
+		t.Fatalf("same-tree-new-base invariant failed: tree1=%s treeSameTree=%s pid1=%s pidSameTree=%s", tree1, treeSameTree, pid1, pidSameTree)
+	}
+
+	cases := []struct {
+		name         string
+		baseSHA      string
+		headSHA      string
+		ctxOpts      map[string]any
+		reviews      []any
+		comments     []any
+		wantStatus   string
+		wantReason   string
+		wantFindings []string
+	}{
+		{
+			name:    "exact_sha_match_preserves_existing_behavior",
+			baseSHA: base1,
+			headSHA: head1,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{},
+		},
+		{
+			name:    "tree_match_clean_after_commit_resign",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{},
+		},
+		{
+			name:    "tree_match_skipped_low_risk_default_needs_owner",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "verdict": "skipped_low_risk", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "NEEDS_OWNER",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:    "tree_match_skipped_low_risk_allowed_returns_clean",
+			baseSHA: base1,
+			headSHA: head2,
+			ctxOpts: map[string]any{"allow_skipped_low_risk": true},
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "verdict": "skipped_low_risk", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:    "tree_match_rejected_when_base_changed",
+			baseSHA: base2,
+			headSHA: headSameTree,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "patch_id_match_clean_after_clean_rebase",
+			baseSHA: base2,
+			headSHA: headRebased,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "clean",
+			wantFindings: []string{},
+		},
+		{
+			name:    "patch_id_match_skipped_low_risk_after_clean_rebase",
+			baseSHA: base2,
+			headSHA: headRebased,
+			ctxOpts: map[string]any{"allow_skipped_low_risk": true},
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "skipped_low_risk", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "CLEAN",
+			wantReason:   "skipped_low_risk",
+			wantFindings: []string{},
+		},
+		{
+			name:    "code_change_mismatches_tree_and_patch_id",
+			baseSHA: base1,
+			headSHA: headChanged,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "legacy_marker_without_tree_and_patch_id_rejected_on_new_sha",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "findings_verdict_not_accepted_on_matching_tree_or_patch_id",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "findings", "findings": 1, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{head1},
+		},
+		{
+			name:    "refused_size_verdict_not_accepted_on_matching_tree_or_patch_id",
+			baseSHA: base1,
+			headSHA: head2,
+			comments: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true,
+				"created_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "refused_size", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "malformed_verdict_not_accepted_on_matching_tree_or_patch_id",
+			baseSHA: base1,
+			headSHA: head2,
+			comments: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true,
+				"created_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "malformed", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "dismissed_review_not_accepted_even_when_tree_and_patch_id_match",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "bot[bot]", "is_bot": true, "state": "DISMISSED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "untrusted_author_not_accepted_even_when_tree_and_patch_id_match",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{map[string]any{
+				"author": "human-reviewer", "is_bot": false, "state": "COMMENTED", "commit_oid": head1,
+				"submitted_at": "2026-12-21T10:00:00Z",
+				"body": makeAutoReviewMarker(t, map[string]any{
+					"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+				}),
+			}},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{},
+		},
+		{
+			name:    "latest_non_passing_supersedes_earlier_passing_mark",
+			baseSHA: base1,
+			headSHA: head2,
+			reviews: []any{
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "COMMENTED", "commit_oid": head1,
+					"submitted_at": "2026-12-21T09:00:00Z",
+					"body": makeAutoReviewMarker(t, map[string]any{
+						"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "clean", "findings": 0, "ts": 1700000000,
+					}),
+				},
+				map[string]any{
+					"author": "bot[bot]", "is_bot": true, "state": "CHANGES_REQUESTED", "commit_oid": head1,
+					"submitted_at": "2026-12-21T10:00:00Z",
+					"body": makeAutoReviewMarker(t, map[string]any{
+						"v": 1, "tool": "auto-review", "sha": head1, "tree": tree1, "patch_id": pid1, "verdict": "findings", "findings": 1, "ts": 1700000100,
+					}),
+				},
+			},
+			wantStatus:   "WAIT",
+			wantReason:   "awaiting",
+			wantFindings: []string{head1},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newAutoReviewApp()
+			reviews := tc.reviews
+			if reviews == nil {
+				reviews = []any{}
+			}
+			comments := tc.comments
+			if comments == nil {
+				comments = []any{}
+			}
+			ctxMap := map[string]any{
+				"repo":         "acme/demo",
+				"pr_number":    127,
+				"base_sha":     tc.baseSHA,
+				"head_sha":     tc.headSHA,
+				"project_root": repoDir,
+			}
+			if tc.ctxOpts != nil {
+				ctxMap["options"] = tc.ctxOpts
+			}
+			resps := runFrames(t, app,
+				map[string]any{
+					"api_version": 1, "id": 1, "method": "initialize",
+					"params": map[string]any{
+						"app": "auto-review",
+						"config": map[string]any{
+							"repo":         "acme/demo",
+							"project_root": repoDir,
+						},
+					},
+				},
+				map[string]any{
+					"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+					"params": map[string]any{
+						"pr": map[string]any{
+							"repo": "acme/demo", "number": 127,
+							"base_sha": tc.baseSHA, "head_sha": tc.headSHA,
+							"author":  "alice",
+							"reviews": reviews, "comments": comments,
+						},
+						"context": ctxMap,
+					},
+				},
+				map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
+			)
+			for i, r := range resps {
+				if ok, _ := r["ok"].(bool); !ok {
+					t.Fatalf("resp %d not ok: %#v", i, r)
+				}
+			}
+			res := resps[1]["result"].(map[string]any)
+			if res["status"] != tc.wantStatus || res["reason"] != tc.wantReason {
+				t.Fatalf("got status=%v reason=%v, want status=%s reason=%s (full=%#v)", res["status"], res["reason"], tc.wantStatus, tc.wantReason, res)
+			}
+			rawFcs := res["finding_commits"].([]any)
+			gotFcs := make([]string, len(rawFcs))
+			for i, v := range rawFcs {
+				gotFcs[i] = v.(string)
+			}
+			if !slices.Equal(gotFcs, tc.wantFindings) {
+				t.Fatalf("finding_commits = %#v, want %#v", gotFcs, tc.wantFindings)
+			}
+			assertPassiveHealthy(t, res["health"].(map[string]any))
+		})
 	}
 }
 
