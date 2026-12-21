@@ -6,9 +6,13 @@
     "github-default"
   ],
   "default_apps": [
+    "engine-self-protection",
     "github",
     "check-run",
     "pr-policy"
+  ],
+  "required_apps": [
+    "engine-self-protection"
   ],
   "default_harness": "antigravity",
   "apps": {
@@ -21,6 +25,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
       "tags": [
         "agent-devcontainers-orchestrator",
@@ -66,6 +72,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
       "tags": [
         "antigravity",
@@ -110,6 +118,8 @@
         "reviewer"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Evaluate automated pull request review verdicts from pull request review and comment markers.",
       "tags": [
         "auto-review",
@@ -153,6 +163,8 @@
         "reviewer"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters.",
       "tags": [
         "check-run",
@@ -207,6 +219,8 @@
         "harness"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Install Claude Code plugin hooks, MCP servers, and per-project rule projections for delivery-gate.",
       "tags": [
         "claude-code",
@@ -243,6 +257,36 @@
         "global_rules_sync"
       ]
     },
+    "coordinator-barrier": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Block mutating tool calls from coordinator sessions so only dedicated worker sessions modify code.",
+      "tags": [
+        "guard",
+        "swarm",
+        "security",
+        "global"
+      ],
+      "readme": "apps/coordinator-barrier/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/coordinator-barrier/app.json",
+      "manifest_sha256": "a4c8a59c91c4afed9179f46b64326e30a721b822f430beaa4eda860a7a43fad2",
+      "files": {
+        "AGENTS.md": "5dddc39934001f5c24c46235ac55f62dcccabba6bb9e3dbd4c72027210ebfe80"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "cursor": {
       "version": "0.8.5",
       "api_version": 1,
@@ -251,6 +295,8 @@
         "harness"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Install Cursor hooks, MCP server definitions, and per-project .mdc rule projections for delivery-gate.",
       "tags": [
         "cursor",
@@ -296,6 +342,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Enforce line and byte budgets across zero, test, and production diff buckets.",
       "tags": [
         "diff-budget",
@@ -351,6 +399,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Emit an advisory reminder when changed files match configured glob patterns.",
       "tags": [
         "downstream-remind",
@@ -383,6 +433,35 @@
         }
       }
     },
+    "engine-self-protection": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": true,
+      "required": true,
+      "summary": "Protect delivery-gate configuration, state, harness paths, and administrative mutations from unauthorized agent changes.",
+      "tags": [
+        "guard",
+        "security",
+        "global",
+        "system"
+      ],
+      "readme": "apps/engine-self-protection/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/engine-self-protection/app.json",
+      "manifest_sha256": "84bbeedc0ba7c9fbd5cbf0dd83970b0796215c0e32c218c3d38d35b8bd2b4156",
+      "files": {
+        "AGENTS.md": "7288b9dc48da1c3b696b37e28ce0cac2a25eb01c48d34cbecc518d53e4cbe29e"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global"
+      ]
+    },
     "executors": {
       "version": "0.8.5",
       "api_version": 1,
@@ -392,6 +471,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Require a non-empty EXECUTORS block in pull request bodies.",
       "tags": [
         "executors",
@@ -438,6 +519,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Author defect-falsifying millisecond zero-boot tests, boundary matrices, semantic snapshots, and contract-verified fakes.",
       "tags": [
         "skill",
@@ -470,6 +553,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
       "tags": [
         "github",
@@ -514,6 +599,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
       "tags": [
         "github-issues",
@@ -551,6 +638,36 @@
         "plan_sync"
       ]
     },
+    "host-barrier": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Block mutating agent actions on the host checkout outside an active isolated workspace slot.",
+      "tags": [
+        "guard",
+        "workspace",
+        "security",
+        "global"
+      ],
+      "readme": "apps/host-barrier/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-barrier/app.json",
+      "manifest_sha256": "89276e9eb365cb2e35f7856e9af57e538209bfb32d953b0126ed76b6495d4bca",
+      "files": {
+        "AGENTS.md": "35e290cff16db39ca04156b902f2bc57645e92c6f7b39c92cc597a42aa43080b"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "host-tools-guard": {
       "version": "0.1.0",
       "api_version": 1,
@@ -559,6 +676,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
       "tags": [
         "guard",
@@ -587,6 +706,8 @@
         "reviewer"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Require non-bot human pull request approvals on the current head commit.",
       "tags": [
         "human-approval",
@@ -629,6 +750,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
       "tags": [
         "linear",
@@ -676,6 +799,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
       "tags": [
         "local-worktree",
@@ -720,6 +845,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Store, inspect, and unlock local PIN-protected secrets via pin-vault and pipe tokens to receivers on stdin.",
       "tags": [
         "skill",
@@ -749,6 +876,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Assign configured pull request assignees after pull request creation.",
       "tags": [
         "pr-auto-assign",
@@ -793,6 +922,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers.",
       "tags": [
         "pr-policy",
@@ -843,6 +974,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Deny tool access to .env files, *.pem certificates, and *.key files while allowing env templates.",
       "tags": [
         "guard",
@@ -871,6 +1004,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
       "tags": [
         "self-review",
@@ -914,6 +1049,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Author, refactor, and audit Antigravity skill bundles with strict verb routing, progressive disclosure, and compliance checks.",
       "tags": [
         "skill",
@@ -943,6 +1080,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Deny tool access to ~/.ssh and .ssh credential paths while allowing ssh CLI invocations.",
       "tags": [
         "guard",
@@ -971,6 +1110,8 @@
         "hooks"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
       "tags": [
         "starter",
@@ -1013,6 +1154,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Validate problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.",
       "tags": [
         "task-spec",
@@ -1054,6 +1197,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Audit existing test suites and CI pipelines to specify behavior-preserving overhauls across any stack.",
       "tags": [
         "skill",
@@ -1087,6 +1232,8 @@
         "guard"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
       "tags": [
         "test-writer",
@@ -1141,6 +1288,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Enforce a three-zone compositional UI primitive DAG and DESIGN.md token locks in under 50 ms across four stacks.",
       "tags": [
         "skill",
@@ -1171,6 +1320,8 @@
         "skill"
       ],
       "aliases": [],
+      "default": false,
+      "required": false,
       "summary": "Orchestrate end-to-end UI/UX redesigns and multi-screen rebuilds from Stitch DESIGN.md to millisecond-verified code.",
       "tags": [
         "skill",

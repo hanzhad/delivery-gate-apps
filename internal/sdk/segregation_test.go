@@ -24,13 +24,16 @@ var expectedCatalogApps = []string{
 	"auto-review",
 	"check-run",
 	"claude-code",
+	"coordinator-barrier",
 	"cursor",
 	"diff-budget",
 	"downstream-remind",
+	"engine-self-protection",
 	"executors",
 	"fast-tests",
 	"github",
 	"github-issues",
+	"host-barrier",
 	"host-tools-guard",
 	"human-approval",
 	"linear",
@@ -51,9 +54,12 @@ var expectedCatalogApps = []string{
 }
 
 var declarativeGuardApps = map[string]bool{
-	"host-tools-guard": true,
-	"secrets-guard":    true,
-	"ssh-guard":        true,
+	"coordinator-barrier":    true,
+	"engine-self-protection": true,
+	"host-barrier":           true,
+	"host-tools-guard":       true,
+	"secrets-guard":          true,
+	"ssh-guard":              true,
 }
 
 var pureSkillApps = map[string]bool{
@@ -347,14 +353,26 @@ func TestAppSegregation(t *testing.T) {
 			}
 			if declarativeGuardApps[appName] {
 				askRules, _ := mf.Guard["ask_rules"].([]any)
-				if len(askRules) == 0 {
-					t.Errorf("apps/%s/app.json: missing guard.ask_rules", appName)
+				barriers, _ := mf.Guard["barriers"].([]any)
+				if len(askRules) == 0 && len(barriers) == 0 {
+					t.Errorf("apps/%s/app.json: missing guard.ask_rules or guard.barriers", appName)
 				}
 				for idx, rawRule := range askRules {
 					rule, _ := rawRule.(map[string]any)
 					pat, _ := rule["pattern"].(string)
 					if _, err := regexp.Compile(pat); err != nil {
 						t.Errorf("apps/%s/app.json guard.ask_rules[%d] invalid RE2 pattern %q: %v", appName, idx, pat, err)
+					}
+				}
+				validBarriers := map[string]bool{
+					"host_checkout_write":        true,
+					"coordinator_mutating_tools": true,
+					"engine_perimeter":           true,
+				}
+				for idx, rawBarrier := range barriers {
+					b, ok := rawBarrier.(string)
+					if !ok || !validBarriers[b] {
+						t.Errorf("apps/%s/app.json guard.barriers[%d] invalid barrier %#v", appName, idx, rawBarrier)
 					}
 				}
 			}
@@ -579,6 +597,7 @@ func TestAppSegregation(t *testing.T) {
 		var idx struct {
 			DefaultPresets []string `json:"default_presets"`
 			DefaultApps    []string `json:"default_apps"`
+			RequiredApps   []string `json:"required_apps"`
 			DefaultHarness string   `json:"default_harness"`
 			Presets        map[string]struct {
 				RequiresApps []string `json:"requires_apps"`
@@ -590,12 +609,17 @@ func TestAppSegregation(t *testing.T) {
 		if !slices.Equal(idx.DefaultPresets, []string{"github-default"}) {
 			t.Errorf("default_presets = %v, want [github-default]", idx.DefaultPresets)
 		}
-		wantApps := []string{"github", "check-run", "pr-policy"}
-		if !slices.Equal(idx.Presets["github-default"].RequiresApps, wantApps) {
-			t.Errorf("presets.github-default.requires_apps = %v, want %v", idx.Presets["github-default"].RequiresApps, wantApps)
+		wantPresetApps := []string{"github", "check-run", "pr-policy"}
+		if !slices.Equal(idx.Presets["github-default"].RequiresApps, wantPresetApps) {
+			t.Errorf("presets.github-default.requires_apps = %v, want %v", idx.Presets["github-default"].RequiresApps, wantPresetApps)
 		}
-		if !slices.Equal(idx.DefaultApps, wantApps) {
-			t.Errorf("default_apps = %v, want %v", idx.DefaultApps, wantApps)
+		wantDefaultApps := []string{"engine-self-protection", "github", "check-run", "pr-policy"}
+		if !slices.Equal(idx.DefaultApps, wantDefaultApps) {
+			t.Errorf("default_apps = %v, want %v", idx.DefaultApps, wantDefaultApps)
+		}
+		wantRequiredApps := []string{"engine-self-protection"}
+		if !slices.Equal(idx.RequiredApps, wantRequiredApps) {
+			t.Errorf("required_apps = %v, want %v", idx.RequiredApps, wantRequiredApps)
 		}
 		if idx.DefaultHarness != "antigravity" {
 			t.Errorf("default_harness = %q, want %q", idx.DefaultHarness, "antigravity")

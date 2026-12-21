@@ -132,6 +132,9 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
 
     def test_all_apps_are_go_only_with_no_legacy_python_files(self) -> None:
         declarative_apps = {
+            "coordinator-barrier",
+            "engine-self-protection",
+            "host-barrier",
             "host-tools-guard",
             "secrets-guard",
             "ssh-guard",
@@ -143,7 +146,7 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
             "ui-delivery",
         }
         app_manifests = sorted((REPO_ROOT / "apps").glob("*/app.json"))
-        self.assertEqual(len(app_manifests), 29, "Expected 29 apps under apps/*/app.json")
+        self.assertEqual(len(app_manifests), 32, "Expected 32 apps under apps/*/app.json")
         self.assertEqual(
             list((REPO_ROOT / "apps").rglob("*.py")),
             [],

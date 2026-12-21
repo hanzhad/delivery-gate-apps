@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "name": "engine-self-protection",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global"
+  ],
+  "default": true,
+  "required": true,
+  "summary": "Protect delivery-gate configuration, state, harness paths, and administrative mutations from unauthorized agent changes.",
+  "tags": [
+    "guard",
+    "security",
+    "global",
+    "system"
+  ],
+  "license": "MIT",
+  "guard": {
+    "barriers": [
+      "engine_perimeter"
+    ]
+  },
+  "agent": {
+    "when_to_use": "Keep engine-self-protection enabled globally to protect delivery-gate state, configuration, and administrative commands.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "engine-self-protection": {
+          "enabled": true
+        }
+      }
+    }
+  }
+}

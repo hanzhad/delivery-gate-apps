@@ -41,10 +41,15 @@ def detect_app_runtime(app_dir: Path) -> str:
         has_exec = bool(manifest.get("command") or manifest.get("entrypoint"))
         guard = manifest.get("guard")
         has_ask_rules = isinstance(guard, Mapping) and isinstance(guard.get("ask_rules"), list)
+        has_barriers = (
+            isinstance(guard, Mapping)
+            and isinstance(guard.get("barriers"), list)
+            and len(guard["barriers"]) > 0
+        )
         if not has_exec and (
             kind == "skill"
             or provides == ["skill"]
-            or (kind == "guard" and provides == ["guard"] and has_ask_rules)
+            or (kind == "guard" and provides == ["guard"] and (has_ask_rules or has_barriers))
         ):
             return "declarative"
     return "python"

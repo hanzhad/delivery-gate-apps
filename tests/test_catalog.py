@@ -50,7 +50,11 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "claude-code": REPO_ROOT / "apps" / "claude-code" / "main.go",
     "cursor": REPO_ROOT / "apps" / "cursor" / "main.go",
 }
-DECLARATIVE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
+DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
+DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
+    {"host-barrier", "coordinator-barrier", "engine-self-protection"}
+)
+DECLARATIVE_GUARD_APPS = DECLARATIVE_ASK_RULE_GUARD_APPS | DECLARATIVE_BARRIER_GUARD_APPS
 PURE_SKILL_APPS = frozenset(
     {
         "fast-tests",
@@ -120,7 +124,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
         self.assertEqual(len(APP_ENTRYPOINTS), 20)
-        self.assertEqual(len(DECLARATIVE_GUARD_APPS), 3)
+        self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
             all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
@@ -143,6 +147,10 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIn(entry["kind"], manifest["provides"])
             self.assertEqual(entry["provides"], manifest["provides"])
             self.assertEqual(entry.get("aliases", []), manifest.get("aliases", []))
+            self.assertIsInstance(entry.get("default"), bool, f"{name}: index default flag must be bool")
+            self.assertIsInstance(entry.get("required"), bool, f"{name}: index required flag must be bool")
+            self.assertEqual(entry["default"], bool(manifest.get("default", False)), name)
+            self.assertEqual(entry["required"], bool(manifest.get("required", False)), name)
             self.assertEqual(entry["summary"], manifest["summary"])
             self.assertEqual(entry["tags"], manifest["tags"])
             self.assertTrue(entry["tags"])
@@ -727,12 +735,20 @@ class CatalogValidationTests(unittest.TestCase):
     def test_index_defaults_use_minimal_github_default_catalog(self) -> None:
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertEqual(index["default_presets"], ["github-default"])
-        self.assertEqual(index["default_apps"], ["github", "check-run", "pr-policy"])
+        self.assertEqual(index["required_apps"], ["engine-self-protection"])
+        self.assertEqual(
+            index["default_apps"],
+            ["engine-self-protection", "github", "check-run", "pr-policy"],
+        )
         self.assertEqual(index["default_harness"], "antigravity")
 
         compiled = build_index.compile_index(REPO_ROOT)
         self.assertEqual(compiled["default_presets"], ["github-default"])
-        self.assertEqual(compiled["default_apps"], ["github", "check-run", "pr-policy"])
+        self.assertEqual(compiled["required_apps"], ["engine-self-protection"])
+        self.assertEqual(
+            compiled["default_apps"],
+            ["engine-self-protection", "github", "check-run", "pr-policy"],
+        )
         self.assertEqual(compiled["default_harness"], "antigravity")
 
     def test_github_default_preset_requires_only_minimal_apps(self) -> None:
@@ -1203,7 +1219,7 @@ class CatalogValidationTests(unittest.TestCase):
         lookaround_re = re.compile(r"\(\?(?:[=!]|<[=!])")
 
         compiled_rules: dict[str, list[tuple[dict[str, Any], re.Pattern[str]]]] = {}
-        for name in sorted(DECLARATIVE_GUARD_APPS):
+        for name in sorted(DECLARATIVE_ASK_RULE_GUARD_APPS):
             self.assertIn(name, index["apps"], f"{name} missing from index.json")
             entry = index["apps"][name]
             self.assertEqual(entry["kind"], "guard", name)
@@ -1338,6 +1354,130 @@ class CatalogValidationTests(unittest.TestCase):
                 rx.search(sample),
                 f"PEM/KEY regex must match protected path/command: {sample!r}",
             )
+
+    def test_declarative_barrier_guard_apps_and_required_index_metadata(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertIn("engine-self-protection", index.get("required_apps", []))
+        self.assertIn("engine-self-protection", index.get("default_apps", []))
+
+        expected_specs: dict[str, dict[str, Any]] = {
+            "engine-self-protection": {
+                "scopes": ["global"],
+                "default": True,
+                "required": True,
+                "barriers": ["engine_perimeter"],
+            },
+            "host-barrier": {
+                "scopes": ["global", "project"],
+                "default": False,
+                "required": False,
+                "barriers": ["host_checkout_write"],
+            },
+            "coordinator-barrier": {
+                "scopes": ["global", "project"],
+                "default": False,
+                "required": False,
+                "barriers": ["coordinator_mutating_tools"],
+            },
+        }
+        forbidden_code_keys = (
+            "command",
+            "entrypoint",
+            "default_hooks",
+            "mcp_tools",
+            "env_allowlist",
+            "env_prefixes",
+        )
+        allowed_files = {"app.json", "README.md", "AGENTS.md"}
+
+        for name, spec in expected_specs.items():
+            app_dir = REPO_ROOT / "apps" / name
+            self.assertTrue(app_dir.is_dir(), f"missing barrier guard app dir {app_dir}")
+            self.assertIn(name, index["apps"], f"{name} missing from index.json")
+
+            children = sorted(app_dir.iterdir())
+            self.assertEqual(
+                {child.name for child in children},
+                allowed_files,
+                f"{name} must contain only app.json, README.md, and AGENTS.md (zero executable code)",
+            )
+            for child in children:
+                self.assertFalse(child.is_symlink(), f"symlink forbidden: {child}")
+                self.assertTrue(child.is_file(), f"subdirectory forbidden in zero-code guard: {child}")
+                self.assertEqual(child.stat().st_mode & 0o111, 0, f"exec bit forbidden: {child}")
+                raw = child.read_bytes()
+                self.assertNotIn(b"\r\n", raw, f"CRLF forbidden: {child}")
+                self.assertTrue(raw.decode("utf-8").strip(), f"empty file: {child}")
+
+            manifest = json.loads((app_dir / "app.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest.get("kind"), "guard", name)
+            self.assertEqual(manifest.get("provides"), ["guard"], name)
+            self.assertEqual(manifest.get("scopes"), spec["scopes"], name)
+            self.assertFalse(manifest.get("artifacts"), f"{name} must not declare platform artifacts")
+            for bad_key in forbidden_code_keys:
+                self.assertNotIn(bad_key, manifest, f"{name} must not declare {bad_key}")
+            self.assertEqual(bool(manifest.get("default", False)), spec["default"], name)
+            self.assertEqual(bool(manifest.get("required", False)), spec["required"], name)
+            if spec["default"]:
+                self.assertIs(manifest.get("default"), True, name)
+            if spec["required"]:
+                self.assertIs(manifest.get("required"), True, name)
+
+            guard_cfg = manifest.get("guard")
+            self.assertIsInstance(guard_cfg, dict, name)
+            self.assertEqual(guard_cfg.get("barriers"), spec["barriers"], name)
+
+            entry = index["apps"][name]
+            self.assertEqual(entry["kind"], "guard", name)
+            self.assertEqual(entry["provides"], ["guard"], name)
+            self.assertEqual(entry.get("scopes"), spec["scopes"], name)
+            self.assertIs(entry.get("default"), spec["default"], name)
+            self.assertIs(entry.get("required"), spec["required"], name)
+            self.assertEqual(entry["artifacts"], {}, name)
+            self.assertEqual(
+                entry.get("files", {}).get("AGENTS.md"),
+                _sha256(app_dir / "AGENTS.md"),
+                name,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            sys_guard_dir = copy_root / "apps" / "demo-required-barrier"
+            sys_guard_dir.mkdir()
+            (sys_guard_dir / "README.md").write_bytes(b"# demo-required-barrier\n\nSystem barrier.\n")
+            (sys_guard_dir / "AGENTS.md").write_bytes(b"# demo-required-barrier\n\nBarrier rules.\n")
+            manifest = {
+                "schema": 1,
+                "name": "demo-required-barrier",
+                "version": "0.1.0",
+                "api_version": 1,
+                "kind": "guard",
+                "provides": ["guard"],
+                "scopes": ["global"],
+                "default": True,
+                "required": True,
+                "summary": "Required barrier test app.",
+                "tags": ["guard"],
+                "guard": {
+                    "barriers": ["engine_perimeter"],
+                },
+                "agent": {
+                    "when_to_use": "Test required barrier compilation.",
+                    "prerequisites": [],
+                    "options_schema": {},
+                    "config_example": {"version": 3, "apps": {"demo-required-barrier": {}}},
+                },
+            }
+            (sys_guard_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+            compiled = build_index.compile_index(copy_root)
+            self.assertIn("demo-required-barrier", compiled.get("required_apps", []))
+            self.assertIn("demo-required-barrier", compiled.get("default_apps", []))
+            compiled_entry = compiled["apps"]["demo-required-barrier"]
+            self.assertIs(compiled_entry.get("default"), True)
+            self.assertIs(compiled_entry.get("required"), True)
+            self.assertEqual(compiled_entry["artifacts"], {})
 
     def test_build_index_compiles_declarative_guard_without_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
