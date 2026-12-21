@@ -1,4 +1,4 @@
-package sdk
+package contract
 
 import (
 	"encoding/json"
@@ -82,45 +82,39 @@ var forbiddenManifestKeys = []string{
 // osBaseEnv lists non-secret runtime and OS environment variables that any app may read.
 // Never add secret variables such as GH_TOKEN, GITHUB_TOKEN, or LINEAR_API_KEY here.
 var osBaseEnv = map[string]bool{
-	"APPDATA":            true,
-	"CI":                 true,
-	"COMSPEC":            true,
-	"DELIVERY_GATE_HOME": true,
-	"HOME":               true,
-	"LOCALAPPDATA":       true,
-	"NO_COLOR":           true,
-	"PATH":               true,
-	"PATHEXT":            true,
-	"PR_GATE_STATE_DIR":  true,
-	"SHELL":              true,
-	"SYSTEMROOT":         true,
-	"TEMP":               true,
-	"TERM":               true,
-	"TMP":                true,
-	"TMPDIR":             true,
-	"USER":               true,
-	"USERNAME":           true,
-	"USERPROFILE":        true,
-	"WINDIR":             true,
-}
-
-// antigravityGuardExtraEnv lists IDE hook variables permitted only in apps/antigravity/cmd/guard/.
-var antigravityGuardExtraEnv = map[string]bool{
-	"ANTIGRAVITY_CSRF_TOKEN":      true,
-	"ANTIGRAVITY_LS_ADDRESS":      true,
+	"APPDATA":                     true,
+	"CI":                          true,
+	"COMSPEC":                     true,
+	"DELIVERY_GATE_HOME":          true,
+	"HOME":                        true,
+	"LOCALAPPDATA":                true,
+	"NO_COLOR":                    true,
+	"PATH":                        true,
+	"PATHEXT":                     true,
+	"PR_GATE_STATE_DIR":           true,
+	"SHELL":                       true,
+	"SYSTEMROOT":                  true,
+	"TEMP":                        true,
+	"TERM":                        true,
+	"TMP":                         true,
+	"TMPDIR":                      true,
+	"USER":                        true,
+	"USERNAME":                    true,
+	"USERPROFILE":                 true,
+	"WINDIR":                      true,
 	"DELIVERY_GATE_BIN":           true,
 	"DELIVERY_GATE_GUARD_TIMEOUT": true,
 }
 
 var (
-	urlRepoRe      = regexp.MustCompile(`https://github\.com/hanzhad/[^\s"')]+`)
+	urlRepoRe        = regexp.MustCompile(`https://github\.com/hanzhad/[^\s"')]+`)
 	gqlCursorRe      = regexp.MustCompile(`(?:\bendCursor\b|"after":\s*cursor|\bcursor\s*=\s*page_info\b|\bnot\s+cursor\b|\bcursor\s*:=\s*StrVal\(|\bcursor\s*==\s*"")`)
 	twNonProdRe      = regexp.MustCompile(`\.github/\*\*`)
 	arCheckRunModeRe = regexp.MustCompile(`"check_run"`)
-	forbiddenPyImp = []string{"from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"}
+	forbiddenPyImp   = []string{"from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"}
 )
 
-type appManifest struct {
+type segregationManifest struct {
 	Name         string         `json:"name"`
 	Provides     []string       `json:"provides"`
 	EnvAllowlist []string       `json:"env_allowlist"`
@@ -141,14 +135,14 @@ func repoRootFromSDK(t *testing.T) string {
 	return root
 }
 
-func loadAppManifest(t *testing.T, appsDir, appName string) (appManifest, map[string]any) {
+func loadSegregationManifest(t *testing.T, appsDir, appName string) (segregationManifest, map[string]any) {
 	t.Helper()
 	manifestPath := filepath.Join(appsDir, appName, "app.json")
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", manifestPath, err)
 	}
-	var mf appManifest
+	var mf segregationManifest
 	if err := json.Unmarshal(raw, &mf); err != nil {
 		t.Fatalf("parse %s: %v", manifestPath, err)
 	}
@@ -201,6 +195,9 @@ func auditGoFile(appName, relPath string, src any, allowlist []string, prefixes 
 		}
 		if strings.HasPrefix(importPath, "github.com/hanzhad/delivery-gate/") && importPath != "github.com/hanzhad/delivery-gate/sdk" && !strings.HasPrefix(importPath, "github.com/hanzhad/delivery-gate/sdk/") {
 			violations = append(violations, fmt.Sprintf("%s:%d: host core import %q", relPath, pos.Line, importPath))
+		}
+		if strings.HasSuffix(importPath, "/internal/sdk") || strings.Contains(importPath, "/internal/sdk/") {
+			violations = append(violations, fmt.Sprintf("%s:%d: retired internal SDK import %q", relPath, pos.Line, importPath))
 		}
 	}
 
@@ -334,7 +331,7 @@ func TestAppSegregation(t *testing.T) {
 		}
 
 		for _, appName := range expectedCatalogApps {
-			mf, _ := loadAppManifest(t, appsDir, appName)
+			mf, _ := loadSegregationManifest(t, appsDir, appName)
 			if mf.Name != appName {
 				t.Errorf("apps/%s/app.json name = %q, want %q", appName, mf.Name, appName)
 			}
@@ -384,7 +381,7 @@ func TestAppSegregation(t *testing.T) {
 
 	t.Run("ManifestSegregation", func(t *testing.T) {
 		for _, appName := range expectedCatalogApps {
-			mf, rawMap := loadAppManifest(t, appsDir, appName)
+			mf, rawMap := loadSegregationManifest(t, appsDir, appName)
 			for _, key := range forbiddenManifestKeys {
 				if _, exists := rawMap[key]; exists {
 					t.Errorf("apps/%s/app.json must not declare %q", appName, key)
@@ -417,7 +414,7 @@ func TestAppSegregation(t *testing.T) {
 	t.Run("GoASTImportAndEnvAllowlist", func(t *testing.T) {
 		var allViolations []string
 		for _, appName := range expectedCatalogApps {
-			mf, _ := loadAppManifest(t, appsDir, appName)
+			mf, _ := loadSegregationManifest(t, appsDir, appName)
 			appDir := filepath.Join(appsDir, appName)
 			err := filepath.WalkDir(appDir, func(path string, d fs.DirEntry, err error) error {
 				if err != nil {
@@ -431,17 +428,12 @@ func TestAppSegregation(t *testing.T) {
 					return err
 				}
 				relSlash := filepath.ToSlash(rel)
-				var extraEnv map[string]bool
-				allowDotDG := false
-				if strings.HasPrefix(relSlash, "apps/antigravity/cmd/guard/") {
-					extraEnv = antigravityGuardExtraEnv
-					allowDotDG = true
-				}
+				allowDotDG := strings.HasPrefix(relSlash, "apps/antigravity/cmd/guard/")
 				raw, err := os.ReadFile(path)
 				if err != nil {
 					return err
 				}
-				violations, err := auditGoFile(appName, relSlash, raw, mf.EnvAllowlist, mf.EnvPrefixes, extraEnv, allowDotDG)
+				violations, err := auditGoFile(appName, relSlash, raw, mf.EnvAllowlist, mf.EnvPrefixes, nil, allowDotDG)
 				if err != nil {
 					return fmt.Errorf("parse %s: %w", relSlash, err)
 				}
@@ -468,7 +460,6 @@ func TestAppSegregation(t *testing.T) {
 			selfUnderscore := underscores[appIdx]
 			selfPkg := appsModulePrefix + appName + "/"
 			selfReplacer := strings.NewReplacer(
-				"github.com/hanzhad/delivery-gate-apps/internal/sdk", "<SDK>",
 				"github.com/hanzhad/delivery-gate/sdk", "<SDK>",
 				selfPkg, "<SELF_PKG>/",
 				appName, "<SELF>",

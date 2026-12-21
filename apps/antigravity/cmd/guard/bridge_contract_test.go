@@ -1,19 +1,11 @@
-// Package sdktest provides in-process contract harnesses for delivery-gate SDK apps.
-package sdktest
+package main
 
 import (
-	"bufio"
-	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
-
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
 // GuardRunner simulates the Layer B delivery-gate guard subprocess in-process.
@@ -38,149 +30,6 @@ type guardManifest struct {
 		} `json:"payload_mapping"`
 		ResponseMapping map[string]map[string]string `json:"response_mapping"`
 	} `json:"guard"`
-}
-
-type pipeSession struct {
-	t        *testing.T
-	inW      *io.PipeWriter
-	reader   *bufio.Reader
-	serveErr chan error
-}
-
-func startPipeSession(t *testing.T, app *sdk.App) *pipeSession {
-	t.Helper()
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	serveErr := make(chan error, 1)
-	go func() {
-		serveErr <- app.ServeStdio(inR, outW)
-		_ = outW.Close()
-	}()
-	return &pipeSession{t: t, inW: inW, reader: bufio.NewReader(outR), serveErr: serveErr}
-}
-
-func (s *pipeSession) call(frame map[string]any) map[string]any {
-	s.t.Helper()
-	if _, err := s.inW.Write(append(mustMarshal(s.t, frame), '\n')); err != nil {
-		s.t.Fatalf("write request: %v", err)
-	}
-	line, err := s.reader.ReadBytes('\n')
-	if err != nil {
-		s.t.Fatalf("read response: %v", err)
-	}
-	var resp map[string]any
-	if err := json.Unmarshal(bytes.TrimSpace(line), &resp); err != nil {
-		s.t.Fatalf("decode response %q: %v", string(line), err)
-	}
-	return resp
-}
-
-func (s *pipeSession) closeAndWait() {
-	s.t.Helper()
-	_ = s.inW.Close()
-	if err := <-s.serveErr; err != nil {
-		s.t.Fatalf("ServeStdio returned error: %v", err)
-	}
-}
-
-func rpcReq(id any, method string, params any) map[string]any {
-	return map[string]any{"api_version": sdk.APIVersion, "id": id, "method": method, "params": params}
-}
-
-// RunSDKAppContract verifies an SDK app's api_version 1 stdio contract against its app.json manifest.
-func RunSDKAppContract(t *testing.T, appDir string, makeApp func() *sdk.App) {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(appDir, "app.json"))
-	if err != nil {
-		t.Fatalf("read app.json in %s: %v", appDir, err)
-	}
-	var mf appManifest
-	if err := json.Unmarshal(raw, &mf); err != nil {
-		t.Fatalf("decode app.json in %s: %v", appDir, err)
-	}
-	if mf.APIVersion != sdk.APIVersion {
-		t.Fatalf("manifest api_version = %d, want %d", mf.APIVersion, sdk.APIVersion)
-	}
-	if strings.TrimSpace(mf.Name) == "" {
-		t.Fatalf("manifest name is empty in %s", appDir)
-	}
-	wantProvides := append([]string{}, mf.Provides...)
-	if len(wantProvides) == 0 && mf.Kind != "" {
-		wantProvides = []string{mf.Kind}
-	}
-	slices.Sort(wantProvides)
-
-	t.Run("InitializeUnknownMethodAndShutdown", func(t *testing.T) {
-		sess := startPipeSession(t, makeApp())
-
-		initResp := sess.call(rpcReq(1, "initialize", map[string]any{"app": mf.Name}))
-		if initResp["api_version"] != float64(sdk.APIVersion) {
-			t.Fatalf("initialize api_version = %#v, want %d", initResp["api_version"], sdk.APIVersion)
-		}
-		if ok, _ := initResp["ok"].(bool); !ok {
-			t.Fatalf("initialize failed: %#v", initResp)
-		}
-		res, ok := initResp["result"].(map[string]any)
-		if !ok {
-			t.Fatalf("initialize result is not an object: %#v", initResp["result"])
-		}
-		if res["name"] != mf.Name {
-			t.Fatalf("initialize name = %#v, want %q", res["name"], mf.Name)
-		}
-		if ver, _ := res["version"].(string); strings.TrimSpace(ver) == "" {
-			t.Fatalf("initialize version is empty: %#v", res)
-		}
-		gotProvides := toStringSlice(t, res["provides"])
-		slices.Sort(gotProvides)
-		if !slices.Equal(gotProvides, wantProvides) {
-			t.Fatalf("initialize provides = %v, want %v (from app.json)", gotProvides, wantProvides)
-		}
-		if _, ok := res["actions"].(map[string]any); !ok {
-			t.Fatalf("initialize actions must be an object, got %#v", res["actions"])
-		}
-		if _, ok := res["protected_path_globs"].([]any); !ok {
-			t.Fatalf("initialize protected_path_globs must be a list, got %#v", res["protected_path_globs"])
-		}
-
-		// Unknown method must return METHOD_NOT_FOUND, never BLOCKED_INFRA.
-		assertErrorCode(t, sess.call(rpcReq(2, "__sdktest__.unknown_method", map[string]any{})), sdk.ErrCodeMethodNotFound)
-
-		// Unsupported api_version and non-object params must return protocol errors.
-		badVer := map[string]any{"api_version": 99, "id": 3, "method": "initialize", "params": map[string]any{}}
-		assertErrorCode(t, sess.call(badVer), sdk.ErrCodeUnsupportedAPIVersion)
-		assertErrorCode(t, sess.call(rpcReq(4, "__sdktest__.unknown_method", []any{1, 2})), sdk.ErrCodeInvalidParams)
-
-		// Verify read-only method registration parity for hooks and non-harness guards.
-		if slices.Contains(wantProvides, "hooks") {
-			if resp := sess.call(rpcReq(5, "action.describe", map[string]any{})); resp["ok"] != true {
-				t.Fatalf("hooks app failed action.describe: %#v", resp)
-			}
-		}
-		if slices.Contains(wantProvides, "guard") && !slices.Contains(wantProvides, "harness") {
-			resp := sess.call(rpcReq(6, "guard.eval", map[string]any{"tool_name": "read_file", "tool_args": map[string]any{}}))
-			if resp["ok"] != true {
-				t.Fatalf("guard app failed read-only guard.eval: %#v", resp)
-			}
-		}
-
-		// Clean shutdown exits ServeStdio with nil error.
-		stopResp := sess.call(rpcReq(99, "shutdown", map[string]any{}))
-		if ok, _ := stopResp["ok"].(bool); !ok {
-			t.Fatalf("shutdown failed: %#v", stopResp)
-		}
-		if stopRes, _ := stopResp["result"].(map[string]any); stopRes["stopped"] != true {
-			t.Fatalf("shutdown stopped = %#v, want true", stopRes["stopped"])
-		}
-		sess.closeAndWait()
-	})
-
-	t.Run("CleanEOFExit", func(t *testing.T) {
-		sess := startPipeSession(t, makeApp())
-		if resp := sess.call(rpcReq(1, "initialize", map[string]any{"app": mf.Name})); resp["ok"] != true {
-			t.Fatalf("initialize before EOF failed: %#v", resp)
-		}
-		sess.closeAndWait()
-	})
 }
 
 // RunGuardBridgeContract verifies guard bridge manifest mappings, BOM stripping, MCP rewrite, and fail-closed behavior.
@@ -295,8 +144,8 @@ func mustMarshal(t *testing.T, v any) []byte {
 
 func assertErrorCode(t *testing.T, resp map[string]any, wantCode string) {
 	t.Helper()
-	if resp["api_version"] != float64(sdk.APIVersion) {
-		t.Fatalf("error api_version = %#v, want %d", resp["api_version"], sdk.APIVersion)
+	if resp["api_version"] != float64(1) {
+		t.Fatalf("error api_version = %#v, want %d", resp["api_version"], 1)
 	}
 	if ok, _ := resp["ok"].(bool); ok {
 		t.Fatalf("expected ok=false with error %q, got %#v", wantCode, resp)

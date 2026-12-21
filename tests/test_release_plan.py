@@ -124,7 +124,7 @@ class ReleasePlanTests(unittest.TestCase):
             self.assertFalse(single["has_python"])
             self.assertTrue(single["has_changes"])
 
-            go_shared = release_plan.plan_release(root, ["internal/sdk/protocol.go"])
+            go_shared = release_plan.plan_release(root, ["go.sum"])
             self.assertEqual(go_shared["go_apps"], ["alpha-go", "beta-go"])
             self.assertEqual(go_shared["python_apps"], [])
 

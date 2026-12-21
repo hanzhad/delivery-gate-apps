@@ -207,7 +207,7 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
         self.assertIn("apps/antigravity/app.json", workflow)
         self.assertIn("force_ask", workflow)
         self.assertIn("xef\\xbb\\xbf", workflow.lower())
-        self.assertIn("go test -race ./internal/sdk/... ./apps/...", workflow)
+        self.assertIn("go test -race ./apps/... ./tests/...", workflow)
 
 
 if __name__ == "__main__":
