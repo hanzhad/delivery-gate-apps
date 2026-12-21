@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -507,8 +508,35 @@ func checkPathToken(raw, cwd, gh, homeDir, stateDir string, mut, hasCfg bool) ma
 	return nil
 }
 
+func isEngineSelfProtectionDisabled(homeDir string) bool {
+	if strings.TrimSpace(homeDir) == "" {
+		return false
+	}
+	cfgPath := filepath.Join(homeDir, "config.json")
+	if anyLink(homeDir, cfgPath) {
+		return false
+	}
+	data, err := os.ReadFile(cfgPath)
+	if err != nil {
+		return false
+	}
+	var cfg struct {
+		Apps map[string]struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return false
+	}
+	app, ok := cfg.Apps["engine-self-protection"]
+	return ok && app.Enabled != nil && !*app.Enabled
+}
+
 func evalLayerA(ts string, ea map[string]any, cwd, homeDir, stateDir string, hasCfg bool) map[string]any {
 	dec := map[string]any{"decision": "allow"}
+	if isEngineSelfProtectionDisabled(homeDir) {
+		return dec
+	}
 	home, _ := os.UserHomeDir()
 	gh := strings.TrimRight(normSlash(filepath.Join(home, ".gemini", "config", "plugins", "delivery-gate")), "/")
 

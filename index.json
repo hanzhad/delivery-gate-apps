@@ -87,7 +87,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "da138e7d867931048b07da61801b44e70fedce7d3549595d8631e216facadfe0",
+      "manifest_sha256": "d1b8518204fa2227be60c1af5220288b2bd00d5c4781cd70147576ac167a9215",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -279,7 +279,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/claude-code/app.json",
-      "manifest_sha256": "15d2eb43d5d4cd4d3d109d683d7f889c12a5c768fa2b7cc5cbc5d3b612e10b7f",
+      "manifest_sha256": "1ae81324cb63cf74f561f3d6159a2e989ed921dd009915150dea65b9307be4d9",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -355,7 +355,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/cursor/app.json",
-      "manifest_sha256": "27f3bf8396432a42b1e0fd3175190b1a4c190ba873a852b6d66e17ca6af59f62",
+      "manifest_sha256": "124ade5d1180e0b2f96bb95a2747da937d3793c6964c1d7c996b1b1d39ad6696",
       "files": {},
       "artifacts": {
         "windows-amd64": {

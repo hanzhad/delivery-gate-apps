@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -165,5 +166,95 @@ func TestMergeDecisionRankingAndOverwritePreservation(t *testing.T) {
 	m3 := mergeDecision(m2, deny)
 	if m3["decision"] != "deny" {
 		t.Fatalf("merge(force_ask, deny) = %#v, want deny", m3)
+	}
+}
+
+func TestLayerAEngineSelfProtectionKillSwitch(t *testing.T) {
+	t.Run("disabled_skips_self_protection_paths_and_force_ask", func(t *testing.T) {
+		tmp := t.TempDir()
+		homeDir := filepath.Join(tmp, "dgh")
+		stateDir := filepath.Join(tmp, "state")
+		if err := os.MkdirAll(homeDir, 0o700); err != nil {
+			t.Fatalf("mkdir homeDir: %v", err)
+		}
+		cfg := `{"version":4,"apps":{"engine-self-protection":{"enabled":false}}}`
+		if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(cfg+"\n"), 0o600); err != nil {
+			t.Fatalf("write config.json: %v", err)
+		}
+		t.Setenv("DELIVERY_GATE_HOME", homeDir)
+
+		dghFile := filepath.Join(homeDir, "apps.lock.json")
+		for _, tc := range []struct {
+			name string
+			tool string
+			args map[string]any
+		}{
+			{"plugin_write", "write_file", map[string]any{"TargetFile": "~/.gemini/config/plugins/delivery-gate/hooks.json"}},
+			{"plugin_redirect", "run_command", map[string]any{"CommandLine": "echo hi > ~/.gemini/config/plugins/delivery-gate/hooks.json"}},
+			{"dgh_write", "write_file", map[string]any{"TargetFile": dghFile}},
+			{"dg_env_read", "read_file", map[string]any{"TargetFile": ".delivery-gate/.env"}},
+			{"dg_rules_write", "write_file", map[string]any{"TargetFile": ".delivery-gate/rules"}},
+			{"dg_dir_read", "read_file", map[string]any{"TargetFile": ".delivery-gate"}},
+			{"cli_app_install", "run_command", map[string]any{"CommandLine": "delivery-gate app install demo"}},
+			{"cli_app_source_add", "run_command", map[string]any{"CommandLine": "delivery-gate app source add https://example.com/index.json --name corp"}},
+			{"cli_preset_update", "run_command", map[string]any{"CommandLine": "delivery-gate preset update official/base"}},
+			{"cli_upgrade", "run_command", map[string]any{"CommandLine": "delivery-gate upgrade"}},
+			{"cli_setup_source", "run_command", map[string]any{"CommandLine": "delivery-gate setup --source corp"}},
+		} {
+			res := evalLayerA(tc.tool, tc.args, tmp, homeDir, stateDir, false)
+			if res["decision"] != "allow" {
+				t.Fatalf("%s with engine-self-protection disabled: decision = %v, want allow", tc.name, res["decision"])
+			}
+		}
+	})
+
+	failClosedCases := []struct {
+		name     string
+		writeCfg bool
+		cfgBody  string
+	}{
+		{"enabled_true", true, `{"version":4,"apps":{"engine-self-protection":{"enabled":true}}}`},
+		{"app_absent", true, `{"version":4,"apps":{}}`},
+		{"enabled_omitted", true, `{"version":4,"apps":{"engine-self-protection":{}}}`},
+		{"config_missing", false, ""},
+		{"config_malformed", true, `{not valid json`},
+	}
+
+	for _, fc := range failClosedCases {
+		t.Run("fail_closed_"+fc.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			homeDir := filepath.Join(tmp, "dgh")
+			stateDir := filepath.Join(tmp, "state")
+			if err := os.MkdirAll(homeDir, 0o700); err != nil {
+				t.Fatalf("mkdir homeDir: %v", err)
+			}
+			if fc.writeCfg {
+				if err := os.WriteFile(filepath.Join(homeDir, "config.json"), []byte(fc.cfgBody+"\n"), 0o600); err != nil {
+					t.Fatalf("write config.json: %v", err)
+				}
+			}
+			t.Setenv("DELIVERY_GATE_HOME", homeDir)
+
+			dghFile := filepath.Join(homeDir, "apps.lock.json")
+			for _, tc := range []struct {
+				name string
+				tool string
+				args map[string]any
+				want string
+			}{
+				{"plugin_write", "write_file", map[string]any{"TargetFile": "~/.gemini/config/plugins/delivery-gate/hooks.json"}, "deny"},
+				{"dgh_write", "write_file", map[string]any{"TargetFile": dghFile}, "deny"},
+				{"dg_env_read", "read_file", map[string]any{"TargetFile": ".delivery-gate/.env"}, "deny"},
+				{"cli_app_install", "run_command", map[string]any{"CommandLine": "delivery-gate app install demo"}, "force_ask"},
+				{"cli_preset_update", "run_command", map[string]any{"CommandLine": "delivery-gate preset update official/base"}, "force_ask"},
+				{"cli_upgrade", "run_command", map[string]any{"CommandLine": "delivery-gate upgrade"}, "force_ask"},
+				{"cli_setup_source", "run_command", map[string]any{"CommandLine": "delivery-gate setup --source corp"}, "force_ask"},
+			} {
+				res := evalLayerA(tc.tool, tc.args, tmp, homeDir, stateDir, false)
+				if res["decision"] != tc.want {
+					t.Fatalf("%s (%s): decision = %v, want %s", fc.name, tc.name, res["decision"], tc.want)
+				}
+			}
+		})
 	}
 }

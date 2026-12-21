@@ -44,6 +44,12 @@
     "exec_tools": [
       "Bash"
     ],
+    "ro_tools": [
+      "Read",
+      "Grep",
+      "Glob",
+      "LS"
+    ],
     "payload_mapping": {
       "session_id_keys": [
         "session_id"

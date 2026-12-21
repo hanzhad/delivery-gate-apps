@@ -907,6 +907,69 @@ class CatalogValidationTests(unittest.TestCase):
         )
         self.assertEqual(manifest["guard"].get("exec_tools"), ["run_command"])
 
+    def test_harness_manifests_declare_ro_tools_mcp_wrappers_protected_paths_and_no_default_hooks(self) -> None:
+        ag = json.loads(
+            (REPO_ROOT / "apps" / "antigravity" / "app.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn("default_hooks", ag, "antigravity harness must not declare default_hooks")
+        ag_guard = ag.get("guard", {})
+        self.assertIsInstance(ag_guard, dict)
+
+        ag_ro = ag_guard.get("ro_tools")
+        self.assertIsInstance(ag_ro, list, "antigravity must declare guard.ro_tools")
+        self.assertTrue(all(isinstance(t, str) and t for t in ag_ro))
+        self.assertTrue(
+            {
+                "read_file",
+                "grep_search",
+                "find_by_name",
+                "list_dir",
+                "view_file",
+                "view_file_outline",
+                "view_code_item",
+            }.issubset(set(ag_ro)),
+            f"antigravity guard.ro_tools missing expected tools: {ag_ro!r}",
+        )
+
+        ag_wrappers = ag_guard.get("mcp_wrappers")
+        self.assertIsInstance(ag_wrappers, list, "antigravity must declare guard.mcp_wrappers")
+        call_mcp = next(
+            (w for w in ag_wrappers if isinstance(w, dict) and w.get("tool") == "call_mcp_tool"),
+            None,
+        )
+        self.assertIsNotNone(call_mcp, "antigravity guard.mcp_wrappers must include call_mcp_tool")
+        assert call_mcp is not None
+        self.assertIsInstance(call_mcp.get("name_keys"), list)
+        self.assertTrue({"ToolName", "tool_name", "name"}.issubset(set(call_mcp["name_keys"])))
+        self.assertIsInstance(call_mcp.get("args_keys"), list)
+        self.assertTrue({"Arguments", "arguments"}.issubset(set(call_mcp["args_keys"])))
+
+        ag_protected = ag_guard.get("protected_paths")
+        self.assertIsInstance(ag_protected, list)
+        self.assertTrue(len(ag_protected) > 0 and all(isinstance(p, str) and p for p in ag_protected))
+        self.assertIn(".gemini/config/plugins/delivery-gate/**", ag_protected)
+
+        for harness_name in ("claude-code", "cursor"):
+            manifest = json.loads(
+                (REPO_ROOT / "apps" / harness_name / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertNotIn("default_hooks", manifest, f"{harness_name} must not declare default_hooks")
+            guard = manifest.get("guard", {})
+            self.assertIsInstance(guard, dict, harness_name)
+            ro_tools = guard.get("ro_tools")
+            self.assertIsInstance(ro_tools, list, f"{harness_name} must declare guard.ro_tools")
+            self.assertTrue(all(isinstance(t, str) and t for t in ro_tools), harness_name)
+            self.assertTrue(
+                {"Read", "Grep", "Glob"}.issubset(set(ro_tools)),
+                f"{harness_name} guard.ro_tools missing expected tools: {ro_tools!r}",
+            )
+            protected = guard.get("protected_paths")
+            self.assertIsInstance(protected, list, f"{harness_name} must declare guard.protected_paths")
+            self.assertTrue(
+                len(protected) > 0 and all(isinstance(p, str) and p for p in protected),
+                harness_name,
+            )
+
     def test_build_index_emits_preset_agents_md_and_validates_guidance_keys(self) -> None:
         def _copy_repo(tmp: str) -> Path:
             copy_root = Path(tmp) / "repo"
