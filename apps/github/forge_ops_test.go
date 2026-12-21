@@ -434,4 +434,39 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 			t.Fatalf("expected auto-approve to be skipped when approve_on_merge=false")
 		}
 	})
+
+	t.Run("fails_closed_when_actor_lookup_fails", func(t *testing.T) {
+		mergeCalled := false
+		runner := func(cmd []string, _ *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			switch {
+			case strings.Contains(j, "api user"):
+				return ExecResult{ExitCode: 1, Stderr: "HTTP 401 Unauthorized"}, nil
+			case strings.Contains(j, "pr merge 23"):
+				mergeCalled = true
+				return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		app.sleepFn = func(time.Duration) {}
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{
+			"app": "github",
+			"config": map[string]any{
+				"repo":    "acme/demo",
+				"options": map[string]any{"approve_on_merge": true},
+			},
+		})
+
+		resp := callAppRPC(t, app, 2, "forge.squash_merge", map[string]any{
+			"pr_number":         23,
+			"expected_head_sha": headSHA,
+		})
+		if resp["ok"] != false {
+			t.Fatalf("expected error when actor lookup fails with approve_on_merge=true, got %#v", resp)
+		}
+		if mergeCalled {
+			t.Fatalf("expected pr merge not to be called when actor lookup fails")
+		}
+	})
 }

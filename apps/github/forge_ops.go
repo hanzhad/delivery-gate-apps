@@ -441,19 +441,36 @@ func (g *githubApp) squashMerge(params map[string]any) (any, error) {
 		return nil, sdk.InvalidParamsError("missing expected_head_sha", nil)
 	}
 	if g.approveOnMerge {
-		actorRes, _ := g.currentActor(nil)
-		actor := strings.TrimSpace(mapStr(actorRes, "actor", ""))
-		if actor != "" {
-			prRaw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil)
+		actor := ""
+		if g.actor != nil {
+			actor = strings.TrimSpace(*g.actor)
+		}
+		if actor == "" {
+			actorRes, err := invokeRunner(g.runner, []string{"gh", "api", "user", "--jq", ".login"}, nil)
 			if err != nil {
 				return nil, err
 			}
-			prMap, _ := prRaw.(map[string]any)
-			author := strings.TrimSpace(mapStr(prMap["user"], "login", ""))
-			if author != "" && !strings.EqualFold(actor, author) {
-				if _, err := g.approvePR(map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
-					return nil, err
-				}
+			if actorRes.ExitCode != 0 {
+				return nil, raiseGHError(actorRes, "current_actor failed")
+			}
+			actor = strings.TrimSpace(actorRes.Stdout)
+			if actor == "" {
+				return nil, sdk.BlockedInfraError("failed to resolve current actor for approve_on_merge", nil)
+			}
+			g.actor = &actor
+		}
+		prRaw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/pulls/%d", repo, prNum), false, "GET", nil)
+		if err != nil {
+			return nil, err
+		}
+		prMap, _ := prRaw.(map[string]any)
+		author := strings.TrimSpace(mapStr(prMap["user"], "login", ""))
+		if author == "" {
+			return nil, sdk.NewError("FORGE_ERROR", "failed to resolve PR author for approve_on_merge", nil)
+		}
+		if !strings.EqualFold(actor, author) {
+			if _, err := g.approvePR(map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
+				return nil, err
 			}
 		}
 	}
