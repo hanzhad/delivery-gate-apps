@@ -520,3 +520,105 @@ func TestSDKAppContract(t *testing.T) {
 		return app
 	})
 }
+
+func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	slotState := "active"
+	failStatus := false
+
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, _ := decodeIPC(t, cmd, stdin)
+		if method != "status" {
+			t.Fatalf("unexpected ipc method %q", method)
+		}
+		if failStatus {
+			return 1, "", "daemon unreachable", nil
+		}
+		return 0, ipcOK(map[string]any{
+			"slots": []any{
+				map[string]any{
+					"slot_id": "slot-live-1",
+					"holder":  "root-stop-1",
+					"state":   slotState,
+					"project": "acme/demo",
+					"branch":  "feat/139",
+				},
+			},
+		}), "", nil
+	})
+	initApp(t, app, map[string]any{
+		"repo": "acme/demo", "project_root": "acme/demo",
+		"options": map[string]any{"engine_bin": "ado"},
+	}, map[string]any{"state_dir": stateDir})
+
+	stopParams := map[string]any{
+		"project_root":    "acme/demo",
+		"session_id":      "worker-1",
+		"root_session_id": "root-stop-1",
+		"head_sha":        "sha-1",
+		"max_retries":     2,
+	}
+
+	// Active slot denies on calls 1..2, then allows on call 3.
+	r1, perr := rpc(t, app, "guard.stop", stopParams)
+	if perr != nil {
+		t.Fatalf("guard.stop call 1 error: %v", perr)
+	}
+	d1, _ := r1["decision"].(map[string]any)
+	if d1 == nil || d1["action"] != sdk.GuardDeny || !strings.Contains(d1["reason"].(string), "slot-live-1") || !strings.Contains(d1["reason"].(string), "(1/2)") {
+		t.Fatalf("guard.stop call 1: expected deny slot-live-1 (1/2), got %#v", r1)
+	}
+
+	r2, perr := rpc(t, app, "guard.stop", stopParams)
+	if perr != nil {
+		t.Fatalf("guard.stop call 2 error: %v", perr)
+	}
+	d2, _ := r2["decision"].(map[string]any)
+	if d2 == nil || d2["action"] != sdk.GuardDeny || !strings.Contains(d2["reason"].(string), "(2/2)") {
+		t.Fatalf("guard.stop call 2: expected deny (2/2), got %#v", r2)
+	}
+
+	r3, perr := rpc(t, app, "guard.stop", stopParams)
+	if perr != nil {
+		t.Fatalf("guard.stop call 3 error: %v", perr)
+	}
+	d3, _ := r3["decision"].(map[string]any)
+	if d3 == nil || d3["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
+		t.Fatalf("guard.stop call 3: expected allow on retry limit, got %#v", r3)
+	}
+
+	// Parked slot allows stop even on a new head_sha.
+	slotState = "parked"
+	rParked, perr := rpc(t, app, "guard.stop", map[string]any{
+		"project_root":    "acme/demo",
+		"session_id":      "worker-1",
+		"root_session_id": "root-stop-1",
+		"head_sha":        "sha-2",
+		"max_retries":     2,
+	})
+	if perr != nil {
+		t.Fatalf("guard.stop parked error: %v", perr)
+	}
+	dParked, _ := rParked["decision"].(map[string]any)
+	if dParked == nil || dParked["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dParked["reason"].(string)), "no open leases") {
+		t.Fatalf("guard.stop parked: expected allow (no open leases), got %#v", rParked)
+	}
+
+	// Daemon failure fails open with allow + warning reason.
+	slotState = "active"
+	failStatus = true
+	rFail, perr := rpc(t, app, "guard.stop", map[string]any{
+		"project_root":    "acme/demo",
+		"session_id":      "worker-1",
+		"root_session_id": "root-stop-1",
+		"head_sha":        "sha-3",
+		"max_retries":     2,
+	})
+	if perr != nil {
+		t.Fatalf("guard.stop infra fail should fail open, got error: %v", perr)
+	}
+	dFail, _ := rFail["decision"].(map[string]any)
+	if dFail == nil || dFail["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dFail["reason"].(string)), "warning") {
+		t.Fatalf("guard.stop infra fail: expected allow with warning, got %#v", rFail)
+	}
+}

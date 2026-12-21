@@ -450,3 +450,72 @@ func TestGuardMCPSessionIDRejectsForeignAndMissingContext(t *testing.T) {
 		})
 	}
 }
+
+func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
+	stateDir := t.TempDir()
+
+	// No open leases -> allow.
+	emptyRes := EvalStop(map[string]any{
+		"session_id": "sess-a",
+		"head_sha":   "sha-a",
+		"events":     []any{},
+	}, stateDir)
+	if emptyRes.Decision == nil || emptyRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open leases") {
+		t.Fatalf("expected allow with no open leases, got %#v", emptyRes.Decision)
+	}
+
+	// Active slot denies until max_retries is reached, then allows.
+	openParams := map[string]any{
+		"session_id":  "sess-a",
+		"head_sha":    "sha-a",
+		"max_retries": 2,
+		"events": []any{
+			map[string]any{"workspace_id": "slot-1", "action": "acquire", "stop_status": ""},
+		},
+	}
+	res1 := EvalStop(openParams, stateDir)
+	if res1.Decision == nil || res1.Decision.Action != sdk.GuardDeny || !strings.Contains(res1.Decision.Reason, "slot-1") || !strings.Contains(res1.Decision.Reason, "(1/2)") {
+		t.Fatalf("call 1: expected deny for slot-1 (1/2), got %#v", res1.Decision)
+	}
+	res2 := EvalStop(openParams, stateDir)
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny || !strings.Contains(res2.Decision.Reason, "slot-1") || !strings.Contains(res2.Decision.Reason, "(2/2)") {
+		t.Fatalf("call 2: expected deny for slot-1 (2/2), got %#v", res2.Decision)
+	}
+	res3 := EvalStop(openParams, stateDir)
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
+		t.Fatalf("call 3: expected allow on retry limit, got %#v", res3.Decision)
+	}
+
+	// Verify retry counter persisted under stateDir/stop-retries.
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries", "*.json"))
+	if len(matches) == 0 {
+		t.Fatalf("expected retry state file under %s", filepath.Join(stateDir, "stop-retries"))
+	}
+
+	// New head_sha resets retry count.
+	resNewSHA := EvalStop(map[string]any{
+		"session_id":  "sess-a",
+		"head_sha":    "sha-b",
+		"max_retries": 2,
+		"events": []any{
+			map[string]any{"workspace_id": "slot-1", "action": "acquire", "stop_status": ""},
+		},
+	}, stateDir)
+	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != sdk.GuardDeny || !strings.Contains(resNewSHA.Decision.Reason, "(1/2)") {
+		t.Fatalf("new head_sha: expected deny (1/2), got %#v", resNewSHA.Decision)
+	}
+
+	// Closed / terminal leases allow stop.
+	closedRes := EvalStop(map[string]any{
+		"session_id": "sess-a",
+		"head_sha":   "sha-c",
+		"events": []any{
+			map[string]any{"workspace_id": "slot-1", "action": "acquire", "stop_status": ""},
+			map[string]any{"workspace_id": "slot-1", "action": "release", "stop_status": ""},
+			map[string]any{"workspace_id": "slot-2", "action": "acquire", "stop_status": "PARKED"},
+		},
+	}, stateDir)
+	if closedRes.Decision == nil || closedRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open leases") {
+		t.Fatalf("closed slots: expected allow, got %#v", closedRes.Decision)
+	}
+}
