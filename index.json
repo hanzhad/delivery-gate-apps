@@ -853,7 +853,7 @@
       "readme": "apps/secrets-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/secrets-guard/app.json",
-      "manifest_sha256": "887a3c4dda8fb0de818c83de70b61e8a4030ca53bb0e1f11f3c812974360d71f",
+      "manifest_sha256": "045d2d998482c475ae9d3a9813d1691442bdb3817853d4a4282ae21550ff158f",
       "files": {
         "AGENTS.md": "f95b8e42d70c5ed281429809d35b42c4328b49612542a90be1a5487a08a824f0"
       },
