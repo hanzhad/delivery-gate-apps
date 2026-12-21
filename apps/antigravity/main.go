@@ -610,23 +610,38 @@ func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[strin
 
 type antigravityApp struct {
 	env                                   map[string]string
+	modelTiers                            map[string]string
 	install, status, uninstall, syncRules func(map[string]any) (any, error)
 }
 
 var (
-	_ sdk.Harness            = (*antigravityApp)(nil)
-	_ sdk.GlobalRulesHarness = (*antigravityApp)(nil)
-	_ sdk.Initializer        = (*antigravityApp)(nil)
+	_ sdk.Harness                  = (*antigravityApp)(nil)
+	_ sdk.GlobalRulesHarness       = (*antigravityApp)(nil)
+	_ sdk.SessionTranscriptHarness = (*antigravityApp)(nil)
+	_ sdk.SessionSpawnHarness      = (*antigravityApp)(nil)
+	_ sdk.Initializer              = (*antigravityApp)(nil)
 )
 
 func appMeta() sdk.AppMeta { return sdk.AppMeta{Name: "antigravity", Version: "0.5.3"} }
 
 func (a *antigravityApp) Initialize(_ context.Context, params map[string]any) error {
 	a.env = map[string]string{}
+	a.modelTiers = map[string]string{}
 	if raw, ok := params["env"].(map[string]any); ok {
 		for k, v := range raw {
 			if s, ok := v.(string); ok {
 				a.env[k] = s
+			}
+		}
+	}
+	if cfg, ok := params["config"].(map[string]any); ok {
+		if opts, ok := cfg["options"].(map[string]any); ok {
+			if tiers, ok := opts["model_tiers"].(map[string]any); ok {
+				for k, v := range tiers {
+					if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+						a.modelTiers[k] = strings.TrimSpace(s)
+					}
+				}
 			}
 		}
 	}

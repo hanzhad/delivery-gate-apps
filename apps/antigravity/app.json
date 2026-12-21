@@ -8,7 +8,9 @@
     "harness"
   ],
   "capabilities": [
-    "global_rules_sync"
+    "global_rules_sync",
+    "session_spawn",
+    "session_transcript"
   ],
   "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
   "tags": [
@@ -19,7 +21,13 @@
     "guard"
   ],
   "license": "MIT",
-  "env_allowlist": [],
+  "env_allowlist": [
+    "ANTIGRAVITY_LS_ADDRESS",
+    "ANTIGRAVITY_CSRF_TOKEN",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_PROJECT_ID",
+    "ANTIGRAVITY_ENVIRONMENT_ID"
+  ],
   "env_prefixes": [],
   "guard": {
     "protected_paths": [
@@ -152,6 +160,13 @@
         "target_dir": {
           "type": "string",
           "description": "Optional relative plugin installation directory override."
+        },
+        "model_tiers": {
+          "type": "object",
+          "description": "Optional mapping from model_tier (strong, balanced, fast) to Antigravity model identifiers.",
+          "additionalProperties": {
+            "type": "string"
+          }
         }
       },
       "additionalProperties": false
@@ -159,5 +174,22 @@
     "config_example": {
       "version": 4
     }
+  },
+  "options_schema": {
+    "type": "object",
+    "properties": {
+      "target_dir": {
+        "type": "string",
+        "description": "Optional relative plugin installation directory override."
+      },
+      "model_tiers": {
+        "type": "object",
+        "description": "Optional mapping from model_tier (strong, balanced, fast) to Antigravity model identifiers.",
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    },
+    "additionalProperties": false
   }
 }
