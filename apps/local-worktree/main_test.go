@@ -551,3 +551,129 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 		t.Fatalf("expected 3 responses, got %d: %s", len(lines), outBuf.String())
 	}
 }
+
+func TestWritableRootsDefaultStateDirAndConfiguredWorktreesDir(t *testing.T) {
+	repo := initTestRepo(t)
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	// Default: $STATE_DIR/worktrees.
+	appDefault := newApp()
+	callApp(t, appDefault, "initialize", map[string]any{
+		"app":    "local-worktree",
+		"config": map[string]any{"repo": "acme/demo", "project_root": repo, "default_branch": "main"},
+		"env":    map[string]any{"state_dir": stateDir},
+	})
+	wrDefault := callApp(t, appDefault, "workspace.writable_roots", map[string]any{"project_root": repo})
+	rootsDefault, _ := wrDefault["writable_roots"].([]any)
+	wantDefault, _ := lwstate.RealPathBestEffort(filepath.Join(stateDir, "worktrees"))
+	if len(rootsDefault) != 1 || rootsDefault[0].(string) != wantDefault {
+		t.Fatalf("default writable_roots = %#v, want [%q]", rootsDefault, wantDefault)
+	}
+
+	// Configured absolute worktrees_dir.
+	customAbs := filepath.Join(t.TempDir(), "custom-worktrees")
+	appAbs := newApp()
+	callApp(t, appAbs, "initialize", map[string]any{
+		"app": "local-worktree",
+		"config": map[string]any{
+			"repo": "acme/demo", "project_root": repo, "default_branch": "main",
+			"options": map[string]any{"worktrees_dir": customAbs},
+		},
+		"env": map[string]any{"state_dir": stateDir},
+	})
+	wrAbs := callApp(t, appAbs, "workspace.writable_roots", map[string]any{"project_root": repo})
+	rootsAbs, _ := wrAbs["writable_roots"].([]any)
+	wantAbs, _ := lwstate.RealPathBestEffort(customAbs)
+	if len(rootsAbs) != 1 || rootsAbs[0].(string) != wantAbs {
+		t.Fatalf("configured absolute writable_roots = %#v, want [%q]", rootsAbs, wantAbs)
+	}
+
+	// Configured relative worktrees_dir resolves against project_root.
+	appRel := newApp()
+	callApp(t, appRel, "initialize", map[string]any{
+		"app": "local-worktree",
+		"config": map[string]any{
+			"repo": "acme/demo", "project_root": repo, "default_branch": "main",
+			"options": map[string]any{"worktrees_dir": ".custom-wt"},
+		},
+		"env": map[string]any{"state_dir": stateDir},
+	})
+	wrRel := callApp(t, appRel, "workspace.writable_roots", map[string]any{"project_root": repo})
+	rootsRel, _ := wrRel["writable_roots"].([]any)
+	wantRel, _ := lwstate.RealPathBestEffort(filepath.Join(repo, ".custom-wt"))
+	if len(rootsRel) != 1 || rootsRel[0].(string) != wantRel {
+		t.Fatalf("configured relative writable_roots = %#v, want [%q]", rootsRel, wantRel)
+	}
+}
+
+func TestGuardStopRPCActiveLeaseAndReleaseFlow(t *testing.T) {
+	repo := initTestRepo(t)
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	app := newApp()
+	callApp(t, app, "initialize", map[string]any{
+		"app":    "local-worktree",
+		"config": map[string]any{"repo": "acme/demo", "project_root": repo, "default_branch": "main"},
+		"env":    map[string]any{"state_dir": stateDir},
+	})
+
+	// Acquire an active worktree lease for sess-stop-1.
+	acq := callApp(t, app, "workspace.acquire", map[string]any{
+		"project_root": repo,
+		"holder":       "worker-1",
+		"session_id":   "sess-stop-1",
+	})
+	wid := acq["workspace_id"].(string)
+
+	// Other session is not blocked by sess-stop-1's lease.
+	otherRes := callApp(t, app, "guard.stop", map[string]any{
+		"project_root": repo,
+		"session_id":   "other-session",
+		"head_sha":     "sha-1",
+		"max_retries":  2,
+	})
+	otherDec, _ := otherRes["decision"].(map[string]any)
+	if otherDec == nil || otherDec["action"] != sdk.GuardAllow {
+		t.Fatalf("other session should be allowed, got %#v", otherRes)
+	}
+
+	// Same session is denied for calls 1..2, then allowed on call 3.
+	stopParams := map[string]any{
+		"project_root": repo,
+		"session_id":   "sess-stop-1",
+		"head_sha":     "sha-1",
+		"max_retries":  2,
+	}
+	r1 := callApp(t, app, "guard.stop", stopParams)
+	d1, _ := r1["decision"].(map[string]any)
+	if d1 == nil || d1["action"] != sdk.GuardDeny || !strings.Contains(d1["reason"].(string), wid) || !strings.Contains(d1["reason"].(string), "(1/2)") {
+		t.Fatalf("guard.stop call 1: expected deny for %s (1/2), got %#v", wid, r1)
+	}
+	r2 := callApp(t, app, "guard.stop", stopParams)
+	d2, _ := r2["decision"].(map[string]any)
+	if d2 == nil || d2["action"] != sdk.GuardDeny || !strings.Contains(d2["reason"].(string), "(2/2)") {
+		t.Fatalf("guard.stop call 2: expected deny (2/2), got %#v", r2)
+	}
+	r3 := callApp(t, app, "guard.stop", stopParams)
+	d3, _ := r3["decision"].(map[string]any)
+	if d3 == nil || d3["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
+		t.Fatalf("guard.stop call 3: expected allow on retry limit, got %#v", r3)
+	}
+
+	// Parking the lease allows stop even on a new head_sha.
+	callApp(t, app, "workspace.park", map[string]any{
+		"project_root": repo,
+		"workspace_id": wid,
+		"reason":       "done",
+	})
+	afterPark := callApp(t, app, "guard.stop", map[string]any{
+		"project_root": repo,
+		"session_id":   "sess-stop-1",
+		"head_sha":     "sha-2",
+		"max_retries":  2,
+	})
+	dPark, _ := afterPark["decision"].(map[string]any)
+	if dPark == nil || dPark["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dPark["reason"].(string)), "no open leases") {
+		t.Fatalf("guard.stop after park: expected allow (no open leases), got %#v", afterPark)
+	}
+}

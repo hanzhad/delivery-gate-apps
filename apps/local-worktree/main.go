@@ -53,7 +53,9 @@ func newApp() *sdk.App {
 			})
 		},
 		"workspace.fetch": func(p map[string]any) (any, error) {
-			return lw.gitOp(p, true, "fetch", func(cwd string) (map[string]any, error) { return lwops.Fetch(cwd, optStrPtr(p, "remote"), strVal(p["ref"])) })
+			return lw.gitOp(p, true, "fetch", func(cwd string) (map[string]any, error) {
+				return lwops.Fetch(cwd, optStrPtr(p, "remote"), strVal(p["ref"]))
+			})
 		},
 		"workspace.checkout": lw.checkout,
 		"workspace.is_ancestor": func(p map[string]any) (any, error) {
@@ -69,9 +71,10 @@ func newApp() *sdk.App {
 				return lwops.Push(cwd, optStrPtr(p, "remote"), strVal(p["branch"]), boolParam(p, "force_with_lease", false))
 			})
 		},
-		"workspace.park":                 lw.park,
-		"workspace.release":              lw.release,
-		"guard.eval":                     lw.guardEval,
+		"workspace.park":    lw.park,
+		"workspace.release": lw.release,
+		"guard.eval":        lw.guardEval,
+		"guard.stop":        lw.guardStop,
 	} {
 		app.Register(method, handler)
 	}
@@ -496,7 +499,11 @@ func (a *localWorktreeApp) checkout(params map[string]any) (any, error) {
 
 func (a *localWorktreeApp) park(params map[string]any) (any, error) {
 	wid, holder := strVal(params["workspace_id"]), strVal(params["holder"])
-	root, lease, wt, err := a.loadLease(strVal(params["project_root"]), wid, false, &holder)
+	var holderPtr *string
+	if holder != "" {
+		holderPtr = &holder
+	}
+	root, lease, wt, err := a.loadLease(strVal(params["project_root"]), wid, false, holderPtr)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +514,7 @@ func (a *localWorktreeApp) park(params map[string]any) (any, error) {
 	if _, err := a.state.SaveLocalLease(wid, lease); err != nil {
 		return nil, err
 	}
-	return lwstate.LeaseDict(wid, root, holder, strVal(lease["session_sha256"]), lwstate.Branch(wt), "parked", &wt), nil
+	return lwstate.LeaseDict(wid, root, firstNonEmpty(holder, strVal(lease["holder"])), strVal(lease["session_sha256"]), lwstate.Branch(wt), "parked", &wt), nil
 }
 
 func (a *localWorktreeApp) release(params map[string]any) (any, error) {
@@ -575,4 +582,28 @@ func (a *localWorktreeApp) guardEval(params map[string]any) (any, error) {
 	return lwguard.Eval(lwguard.Config{DefaultStateDir: a.state.StateDir, ConfiguredRoot: a.configRoot, WorktreesDir: a.worktreesDir}, params), nil
 }
 
+func (a *localWorktreeApp) guardStop(params map[string]any) (any, error) {
+	cfg := lwguard.Config{DefaultStateDir: a.state.StateDir, ConfiguredRoot: a.configRoot, WorktreesDir: a.worktreesDir}
+	if _, ok := params["events"]; ok {
+		return lwguard.EvalStop(cfg, params), nil
+	}
+	stRes, err := a.status(map[string]any{"project_root": firstNonEmpty(strVal(params["project_root"]), a.configRoot)})
+	if err != nil {
+		return sdk.GuardAllowResult("warning: failed to inspect local worktree leases: " + err.Error()), nil
+	}
+	sid, rootSID := strings.TrimSpace(strVal(params["session_id"])), strings.TrimSpace(strVal(params["root_session_id"]))
+	sidHash, rootHash := lwstate.SHA256Str(sid), lwstate.SHA256Str(rootSID)
+	var events []any
+	for _, l := range stRes.(map[string]any)["leases"].([]map[string]any) {
+		lsha, lholder := strVal(l["session_sha256"]), strings.TrimSpace(strVal(l["holder"]))
+		if strVal(l["state"]) == "active" && ((sid == "" && rootSID == "") || (sid != "" && (lsha == sidHash || lholder == sid)) || (rootSID != "" && (lsha == rootHash || lholder == rootSID))) {
+			events = append(events, map[string]any{"workspace_id": strVal(l["workspace_id"]), "action": "acquire", "stop_status": ""})
+		}
+	}
+	evalP := map[string]any{"events": events}
+	for k, v := range params {
+		evalP[k] = v
+	}
+	return lwguard.EvalStop(cfg, evalP), nil
+}
 func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }

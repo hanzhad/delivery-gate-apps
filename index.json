@@ -1204,6 +1204,52 @@
         "project"
       ]
     },
+    "staging-workflow": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "hooks",
+      "provides": [
+        "hooks",
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Manage staging branch registration, rollup commit verification, and direct staging push guards.",
+      "tags": [
+        "staging-workflow",
+        "hooks",
+        "guard",
+        "staging",
+        "rollup"
+      ],
+      "readme": "apps/staging-workflow/README.md",
+      "prerequisites": [
+        "delivery-gate state directory"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
+      "manifest_sha256": "4957bc5e3c1a6501a84a04a6b9c49eb26ab9d735f77c27da4e06670dac281c0e",
+      "files": {
+        "AGENTS.md": "63a9fcbd93da007e6661ab43be84bc287039f3a112517a4135d47c93de902d5f"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "staging-workflow.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "staging-workflow"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "staging-workflow"
+        }
+      }
+    },
     "starter": {
       "version": "0.8.5",
       "api_version": 1,

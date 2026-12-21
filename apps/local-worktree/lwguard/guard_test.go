@@ -284,3 +284,88 @@ func TestEvalWorkspaceReleaseDiscard(t *testing.T) {
 		t.Fatalf("expected nil decision for non-discard release, got %#v", keepRes.Decision)
 	}
 }
+
+func TestEvalStopOpenLeasesRetryCountingAndTerminalStates(t *testing.T) {
+	stateDir := t.TempDir()
+	cfg := Config{DefaultStateDir: stateDir}
+
+	// No open leases -> allow.
+	emptyRes := EvalStop(cfg, map[string]any{
+		"session_id": "sess-1",
+		"head_sha":   "sha-1",
+		"events":     []any{},
+	})
+	if emptyRes.Decision == nil || emptyRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open leases") {
+		t.Fatalf("expected allow with no open leases, got %#v", emptyRes.Decision)
+	}
+
+	// Open lease denies up to max_retries, then allows once retry limit is reached.
+	openParams := map[string]any{
+		"session_id":  "sess-1",
+		"head_sha":    "sha-1",
+		"max_retries": 2,
+		"events": []any{
+			map[string]any{"workspace_id": "wt-1", "action": "acquire", "stop_status": ""},
+		},
+	}
+	res1 := EvalStop(cfg, openParams)
+	if res1.Decision == nil || res1.Decision.Action != sdk.GuardDeny || !strings.Contains(res1.Decision.Reason, "wt-1") || !strings.Contains(res1.Decision.Reason, "(1/2)") {
+		t.Fatalf("call 1: expected deny for wt-1 (1/2), got %#v", res1.Decision)
+	}
+	res2 := EvalStop(cfg, openParams)
+	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny || !strings.Contains(res2.Decision.Reason, "wt-1") || !strings.Contains(res2.Decision.Reason, "(2/2)") {
+		t.Fatalf("call 2: expected deny for wt-1 (2/2), got %#v", res2.Decision)
+	}
+	res3 := EvalStop(cfg, openParams)
+	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
+		t.Fatalf("call 3: expected allow on retry limit, got %#v", res3.Decision)
+	}
+
+	// Verify retry state persisted under stateDir/stop-retries.
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries", "*.json"))
+	if len(matches) == 0 {
+		t.Fatalf("expected retry counter file under %s", filepath.Join(stateDir, "stop-retries"))
+	}
+
+	// New head_sha resets retry count for the same lease.
+	newSHAParams := map[string]any{
+		"session_id":  "sess-1",
+		"head_sha":    "sha-2",
+		"max_retries": 2,
+		"events": []any{
+			map[string]any{"workspace_id": "wt-1", "action": "acquire", "stop_status": ""},
+		},
+	}
+	resNewSHA := EvalStop(cfg, newSHAParams)
+	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != sdk.GuardDeny || !strings.Contains(resNewSHA.Decision.Reason, "(1/2)") {
+		t.Fatalf("new head_sha: expected deny (1/2), got %#v", resNewSHA.Decision)
+	}
+
+	// Released, parked, or terminal stop_status closes the lease -> allow.
+	closedRes := EvalStop(cfg, map[string]any{
+		"session_id": "sess-1",
+		"head_sha":   "sha-3",
+		"events": []any{
+			map[string]any{"workspace_id": "wt-1", "action": "acquire", "stop_status": ""},
+			map[string]any{"workspace_id": "wt-1", "action": "park", "stop_status": ""},
+			map[string]any{"workspace_id": "wt-2", "action": "acquire", "stop_status": "RELEASED"},
+		},
+	})
+	if closedRes.Decision == nil || closedRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open leases") {
+		t.Fatalf("closed leases: expected allow, got %#v", closedRes.Decision)
+	}
+
+	// Multiple open leases report both workspace IDs.
+	multiRes := EvalStop(cfg, map[string]any{
+		"session_id":  "sess-multi",
+		"head_sha":    "sha-m",
+		"max_retries": 2,
+		"events": []any{
+			map[string]any{"workspace_id": "wt-a", "action": "acquire", "stop_status": ""},
+			map[string]any{"workspace_id": "wt-b", "action": "resume", "stop_status": ""},
+		},
+	})
+	if multiRes.Decision == nil || multiRes.Decision.Action != sdk.GuardDeny || !strings.Contains(multiRes.Decision.Reason, "wt-a") || !strings.Contains(multiRes.Decision.Reason, "wt-b") {
+		t.Fatalf("multi open leases: expected deny naming wt-a and wt-b, got %#v", multiRes.Decision)
+	}
+}
