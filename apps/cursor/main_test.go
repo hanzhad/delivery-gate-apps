@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runRPC(t *testing.T, frames []map[string]any) []map[string]any {
@@ -28,7 +29,7 @@ func runRPC(t *testing.T, frames []map[string]any) []map[string]any {
 	}
 	var out bytes.Buffer
 	app := newCursorApp()
-	if err := app.ServeStdio(&in, &out); err != nil {
+	if err := sdk.Serve(context.Background(), app, appMeta(), &in, &out); err != nil {
 		t.Fatalf("ServeStdio failed: %v", err)
 	}
 	var resps []map[string]any
@@ -101,7 +102,7 @@ func TestHarnessInstallCheckDriftAndUninstallPreservesUserConfig(t *testing.T) {
 		{"api_version": 1, "id": 3, "method": "harness.install", "params": map[string]any{
 			"target_dir": target, "delivery_gate_bin": dgBin, "os_name": "linux",
 		}},
-		{"api_version": 1, "id": 4, "method": "harness.check", "params": map[string]any{
+		{"api_version": 1, "id": 4, "method": "harness.status", "params": map[string]any{
 			"target_dir": target, "delivery_gate_bin": dgBin, "os_name": "linux",
 		}},
 	})
@@ -158,11 +159,11 @@ func TestHarnessInstallCheckDriftAndUninstallPreservesUserConfig(t *testing.T) {
 		t.Fatalf("tamper mcp.json: %v", err)
 	}
 	driftResps := runRPC(t, []map[string]any{
-		{"api_version": 1, "id": 5, "method": "harness.check", "params": map[string]any{
+		{"api_version": 1, "id": 5, "method": "harness.status", "params": map[string]any{
 			"target_dir": target, "delivery_gate_bin": dgBin, "os_name": "linux",
 		}},
 		{"api_version": 1, "id": 6, "method": "harness.uninstall", "params": map[string]any{"target_dir": target}},
-		{"api_version": 1, "id": 7, "method": "harness.check", "params": map[string]any{
+		{"api_version": 1, "id": 7, "method": "harness.status", "params": map[string]any{
 			"target_dir": filepath.Join(tmp, "missing-dir"), "delivery_gate_bin": dgBin, "os_name": "linux",
 		}},
 		{"api_version": 1, "id": 8, "method": "shutdown", "params": map[string]any{}},
@@ -223,7 +224,7 @@ func TestHarnessInstallQuotesSpacedBinaryPath(t *testing.T) {
 		{"api_version": 1, "id": 1, "method": "harness.install", "params": map[string]any{
 			"target_dir": target, "delivery_gate_bin": winBin, "os_name": "windows",
 		}},
-		{"api_version": 1, "id": 2, "method": "harness.check", "params": map[string]any{
+		{"api_version": 1, "id": 2, "method": "harness.status", "params": map[string]any{
 			"target_dir": target, "delivery_gate_bin": winBin, "os_name": "windows",
 		}},
 	})
@@ -401,7 +402,7 @@ func runSyncRulesPipe(t *testing.T, frames []map[string]any) []syncRulesEnvelope
 	errCh := make(chan error, 1)
 	go func() {
 		app := newCursorApp()
-		errCh <- app.ServeStdio(pr, &out)
+		errCh <- sdk.Serve(context.Background(), app, appMeta(), pr, &out)
 	}()
 	for _, f := range frames {
 		b, err := json.Marshal(f)
@@ -667,7 +668,7 @@ func TestManifestDeclaresGlobalCapabilitiesAndProtectedPaths(t *testing.T) {
 	pr, pw := io.Pipe()
 	var out bytes.Buffer
 	errCh := make(chan error, 1)
-	go func() { errCh <- newCursorApp().ServeStdio(pr, &out) }()
+	go func() { errCh <- sdk.Serve(context.Background(), newCursorApp(), appMeta(), pr, &out) }()
 	_, _ = pw.Write([]byte("{\"api_version\":1,\"id\":1,\"method\":\"initialize\",\"params\":{}}\n"))
 	_ = pw.Close()
 	if err := <-errCh; err != nil {
@@ -915,7 +916,5 @@ func TestHarnessSyncRulesStaticFilesSecurityAndSizeCaps(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newCursorApp()
-	})
+	sdktest.RunContract(t, newCursorApp(), appMeta(), "app.json")
 }

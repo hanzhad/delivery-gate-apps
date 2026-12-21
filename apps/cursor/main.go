@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -14,7 +15,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const (
@@ -129,12 +130,12 @@ func readJSONMap(path string) (map[string]any, error) {
 	}
 	var raw any
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid JSON in %s: %v", path, err), nil)
+		return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid JSON in %s: %v", path, err))
 	}
 	if m, ok := raw.(map[string]any); ok {
 		return m, nil
 	}
-	return nil, sdk.InvalidParamsError(fmt.Sprintf("expected JSON object in %s", path), nil)
+	return nil, sdk.ErrInvalidParams(fmt.Sprintf("expected JSON object in %s", path))
 }
 
 func cloneOrEmpty(m map[string]any) map[string]any {
@@ -275,25 +276,25 @@ func normalizeStaticFiles(raw any) (map[string]string, error) {
 	}
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return nil, sdk.InvalidParamsError("files must be a mapping", nil)
+		return nil, sdk.ErrInvalidParams("files must be a mapping")
 	}
 	out, total := make(map[string]string, len(m)), 0
 	for rel, v := range m {
 		content, ok := v.(string)
 		if !ok {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("file content for %q must be a string", rel), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("file content for %q must be a string", rel))
 		}
 		parts := strings.Split(rel, "/")
 		if rel == "" || strings.ContainsAny(rel, "\x00\\") || len(parts) < 2 || (parts[0] != "references" && parts[0] != "templates" && parts[0] != "assets") {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid static file path: %q", rel), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid static file path: %q", rel))
 		}
 		for _, p := range parts {
 			if p == "" || p == "." || p == ".." {
-				return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid static file path: %q", rel), nil)
+				return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid static file path: %q", rel))
 			}
 		}
 		if total += len(content); len(content) > maxStaticFile || total > maxAppFiles {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("static file %q exceeds size limit", rel), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("static file %q exceeds size limit", rel))
 		}
 		out[rel] = content
 	}
@@ -307,7 +308,7 @@ func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
 	}
 	items, ok := raw.([]any)
 	if !ok {
-		return nil, sdk.InvalidParamsError("presets must be a list", nil)
+		return nil, sdk.ErrInvalidParams("presets must be a list")
 	}
 	pick := func(m map[string]any, keys ...string) string {
 		for _, k := range keys {
@@ -321,7 +322,7 @@ func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
 	for _, item := range items {
 		m, ok := item.(map[string]any)
 		if !ok {
-			return nil, sdk.InvalidParamsError("each preset rule entry must be an object", nil)
+			return nil, sdk.ErrInvalidParams("each preset rule entry must be an object")
 		}
 		provider := strings.TrimSpace(pick(m, "provider"))
 		name := strings.TrimSpace(pick(m, "name"))
@@ -329,7 +330,7 @@ func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
 		if (provider == "" || name == "") && ref != "" {
 			parts := strings.Split(ref, "/")
 			if len(parts) != 2 {
-				return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid preset identifier: %q", ref), nil)
+				return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid preset identifier: %q", ref))
 			}
 			if provider == "" {
 				provider = strings.TrimSpace(parts[0])
@@ -339,14 +340,14 @@ func normPresetEntries(params map[string]any) ([]presetSyncEntry, error) {
 			}
 		}
 		if !validIdent(provider) || !validIdent(name) {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid preset identifier: provider=%q name=%q", provider, name), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid preset identifier: provider=%q name=%q", provider, name))
 		}
 		if ref != "" && ref != provider+"/"+name {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("mismatched preset identifier: %q vs %s/%s", ref, provider, name), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("mismatched preset identifier: %q vs %s/%s", ref, provider, name))
 		}
 		agentsMD := pick(m, "agents_md", "AGENTS.md", "content")
 		if len(agentsMD) > maxAgentsMD {
-			return nil, sdk.InvalidParamsError("preset agents_md exceeds 24 KiB", nil)
+			return nil, sdk.ErrInvalidParams("preset agents_md exceeds 24 KiB")
 		}
 		out = append(out, presetSyncEntry{
 			provider: provider,
@@ -379,7 +380,7 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 			slug = strings.TrimSpace(fmt.Sprint(rawKey))
 		}
 		if slug == "" || slug == "." || slug == ".." || !appIdentRe.MatchString(slug) {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("invalid app identifier: %v", rawKey), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("invalid app identifier: %v", rawKey))
 		}
 		if val == nil {
 			return append(out, syncEntry{app: slug}), nil
@@ -387,20 +388,20 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 		if m, ok := val.(map[string]any); ok {
 			agentsMD, skillMD := pick(m, "agents_md", "AGENTS.md", "content"), pick(m, "skill_md", "SKILL.md")
 			if len(agentsMD) > maxAgentsMD {
-				return nil, sdk.InvalidParamsError("agents_md exceeds 24 KiB", nil)
+				return nil, sdk.ErrInvalidParams("agents_md exceeds 24 KiB")
 			}
 			files, err := normalizeStaticFiles(m["files"])
 			if err != nil {
 				return nil, err
 			}
 			if len(files) > 0 && strings.TrimSpace(skillMD) == "" {
-				return nil, sdk.InvalidParamsError("static files require non-empty skill_md", nil)
+				return nil, sdk.ErrInvalidParams("static files require non-empty skill_md")
 			}
 			return append(out, syncEntry{slug, agentsMD, skillMD, files}), nil
 		}
 		agentsMD := fmt.Sprint(val)
 		if len(agentsMD) > maxAgentsMD {
-			return nil, sdk.InvalidParamsError("agents_md exceeds 24 KiB", nil)
+			return nil, sdk.ErrInvalidParams("agents_md exceeds 24 KiB")
 		}
 		return append(out, syncEntry{app: slug, agentsMD: agentsMD}), nil
 	}
@@ -422,7 +423,7 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 		for _, item := range typed {
 			m, ok := item.(map[string]any)
 			if !ok {
-				return nil, sdk.InvalidParamsError("each app rule entry must be an object", nil)
+				return nil, sdk.ErrInvalidParams("each app rule entry must be an object")
 			}
 			rawApp := m["app"]
 			if rawApp == nil {
@@ -434,7 +435,7 @@ func normEntries(params map[string]any) ([]syncEntry, error) {
 			}
 		}
 	default:
-		return nil, sdk.InvalidParamsError("apps must be a list or mapping", nil)
+		return nil, sdk.ErrInvalidParams("apps must be a list or mapping")
 	}
 	return out, nil
 }
@@ -592,11 +593,48 @@ func pruneStaleManaged(dir, globPat, relPrefix, subfile string, active map[strin
 	return removed, skipped, nil
 }
 
-func newCursorApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{Name: "cursor", Version: "0.3.0", Provides: []string{"harness"}, Capabilities: []string{"global_rules_sync"}})
+type cursorApp struct {
+	env                                   map[string]string
+	install, status, uninstall, syncRules func(map[string]any) (any, error)
+}
 
-	app.Register("harness.install", func(params map[string]any) (any, error) {
-		target, dgBin, err := resolveTargetAndBin(params, app.Env)
+var (
+	_ sdk.Harness            = (*cursorApp)(nil)
+	_ sdk.GlobalRulesHarness = (*cursorApp)(nil)
+	_ sdk.Initializer        = (*cursorApp)(nil)
+)
+
+func appMeta() sdk.AppMeta { return sdk.AppMeta{Name: "cursor", Version: "0.3.0"} }
+
+func (a *cursorApp) Initialize(_ context.Context, params map[string]any) error {
+	a.env = map[string]string{}
+	if raw, ok := params["env"].(map[string]any); ok {
+		for k, v := range raw {
+			if s, ok := v.(string); ok {
+				a.env[k] = s
+			}
+		}
+	}
+	return nil
+}
+
+func (a *cursorApp) Install(_ context.Context, p map[string]any) (any, error) { return a.install(p) }
+func (a *cursorApp) Status(_ context.Context, p map[string]any) (any, error)  { return a.status(p) }
+func (a *cursorApp) Uninstall(_ context.Context, p map[string]any) (any, error) {
+	return a.uninstall(p)
+}
+func (a *cursorApp) SyncRules(_ context.Context, p map[string]any) (any, error) {
+	return a.syncRules(p)
+}
+func (a *cursorApp) SyncGlobalRules(_ context.Context, p map[string]any) (any, error) {
+	return a.syncRules(p)
+}
+
+func newCursorApp() *cursorApp {
+	app := &cursorApp{env: map[string]string{}}
+
+	app.install = func(params map[string]any) (any, error) {
+		target, dgBin, err := resolveTargetAndBin(params, app.env)
 		if err != nil {
 			return nil, err
 		}
@@ -624,10 +662,10 @@ func newCursorApp() *sdk.App {
 			return nil, err
 		}
 		return map[string]any{"ok": true, "target_dir": target, "delivery_gate_bin": dgBin, "files": []string{"mcp.json", "hooks.json"}}, nil
-	})
+	}
 
-	app.Register("harness.check", func(params map[string]any) (any, error) {
-		target, dgBin, err := resolveTargetAndBin(params, app.Env)
+	app.status = func(params map[string]any) (any, error) {
+		target, dgBin, err := resolveTargetAndBin(params, app.env)
 		if err != nil {
 			return nil, err
 		}
@@ -666,9 +704,9 @@ func newCursorApp() *sdk.App {
 			}
 		}
 		return map[string]any{"ok": len(missing) == 0 && len(drifted) == 0, "installed": true, "target_dir": target, "missing": missing, "drifted": drifted}, nil
-	})
+	}
 
-	app.Register("harness.uninstall", func(params map[string]any) (any, error) {
+	app.uninstall = func(params map[string]any) (any, error) {
 		target, err := targetDir(params)
 		if err != nil {
 			return nil, err
@@ -699,15 +737,15 @@ func newCursorApp() *sdk.App {
 			removed = append(removed, "hooks.json (delivery-gate)")
 		}
 		return map[string]any{"ok": true, "target_dir": target, "removed": removed}, nil
-	})
+	}
 
-	app.Register("harness.sync_rules", func(params map[string]any) (any, error) {
+	app.syncRules = func(params map[string]any) (any, error) {
 		scope := stringParam(params, "scope")
 		if scope == "" {
 			scope = "project"
 		}
 		if scope != "project" && scope != "global" {
-			return nil, sdk.InvalidParamsError("scope must be 'project' or 'global'", nil)
+			return nil, sdk.ErrInvalidParams("scope must be 'project' or 'global'")
 		}
 		var projectRoot, baseDir, stopAt string
 		rulesRelPrefix, skillsRelPrefix := ".cursor/rules/", ".cursor/skills/"
@@ -723,7 +761,7 @@ func newCursorApp() *sdk.App {
 		} else {
 			rawRoot := stringParam(params, "project_root")
 			if rawRoot == "" {
-				return nil, sdk.InvalidParamsError("project_root is required", nil)
+				return nil, sdk.ErrInvalidParams("project_root is required")
 			}
 			projectRoot = expandHome(rawRoot)
 			if err := noLinks(projectRoot, ""); err != nil {
@@ -799,11 +837,11 @@ func newCursorApp() *sdk.App {
 		removed = append(append(removed, remR...), remS...)
 		skipped = append(append(skipped, skpR...), skpS...)
 		return map[string]any{"ok": true, "scope": scope, "project_root": projectRoot, "target_dir": baseDir, "written": written, "pruned": removed, "removed": removed, "skipped": skipped}, nil
-	})
+	}
 
 	return app
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newCursorApp(), os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(sdk.RunCLI(newCursorApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
 }

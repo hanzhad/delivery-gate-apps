@@ -68,8 +68,7 @@
       "api_version": 1,
       "kind": "harness",
       "provides": [
-        "harness",
-        "guard"
+        "harness"
       ],
       "aliases": [],
       "default": false,
@@ -87,7 +86,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "de4888d40b223524fe423cef8eb412da940b84f81e98b69e9f8b2f52edc67c4e",
+      "manifest_sha256": "7e1c6a57bf3b5461adb278fa21074ccaaae4d3c36bcf1c4287615cba066bd9e5",
       "files": {},
       "artifacts": {
         "windows-amd64": {
