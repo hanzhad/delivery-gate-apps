@@ -1228,7 +1228,7 @@
         "delivery-gate state directory"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
-      "manifest_sha256": "770c5c77f7046ae8fa567365b2c437c972b838c9a65644fbb17d83cd414324fb",
+      "manifest_sha256": "4957bc5e3c1a6501a84a04a6b9c49eb26ab9d735f77c27da4e06670dac281c0e",
       "files": {
         "AGENTS.md": "63a9fcbd93da007e6661ab43be84bc287039f3a112517a4135d47c93de902d5f"
       },

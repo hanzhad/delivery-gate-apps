@@ -10,27 +10,11 @@
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
-  "guard": {
-    "exec_tools": ["run_command", "Bash", "Shell"],
-    "protected_paths": [],
-    "sensitive_keys": []
-  },
+  "guard": {"exec_tools": ["run_command", "Bash", "Shell"], "protected_paths": [], "sensitive_keys": []},
   "artifacts": {
-    "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-windows-amd64.zip",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "entrypoint": "staging-workflow.exe"
-    },
-    "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-linux-amd64.tar.gz",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "entrypoint": "staging-workflow"
-    },
-    "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-      "entrypoint": "staging-workflow"
-    }
+    "windows-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-windows-amd64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "staging-workflow.exe"},
+    "linux-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-linux-amd64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "staging-workflow"},
+    "darwin-arm64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/staging-workflow-0.1.0-darwin-arm64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "staging-workflow"}
   },
   "agent": {
     "when_to_use": "Use staging-workflow to register staging branches, track merged commits, verify rollups, and guard staging pushes.",

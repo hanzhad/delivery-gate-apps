@@ -69,6 +69,9 @@ func EvalStopLeases(params map[string]any, stateDir string) GuardResult {
 			stateDir = stopStr(ctxMap, "state_dir")
 		}
 	}
+	if strings.TrimSpace(stateDir) == "" {
+		return GuardAllowResult("warning: stop retry state_dir unavailable")
+	}
 	sum := sha256.Sum256([]byte(sid + "\n" + stopStr(params, "head_sha") + "\n" + strings.Join(openIDs, ",")))
 	retryPath := filepath.Join(stateDir, "stop-retries", hex.EncodeToString(sum[:16])+".json")
 	var st struct {
@@ -81,11 +84,15 @@ func EvalStopLeases(params map[string]any, stateDir string) GuardResult {
 		return GuardAllowResult(fmt.Sprintf("stop retry limit reached (%d/%d) for open leases: %s", st.Count, maxRetries, strings.Join(openIDs, ", ")))
 	}
 	st.Count++
-	if stateDir != "" {
-		_ = os.MkdirAll(filepath.Dir(retryPath), 0o755)
-		if b, err := json.Marshal(st); err == nil {
-			_ = os.WriteFile(retryPath, b, 0o600)
-		}
+	b, err := json.Marshal(st)
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(retryPath), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(retryPath, b, 0o600)
+	}
+	if err != nil {
+		return GuardAllowResult("warning: failed to persist stop retry state: " + err.Error())
 	}
 	return GuardDenyResult(fmt.Sprintf("open workspace leases (%d/%d): %s — park or release before stopping", st.Count, maxRetries, strings.Join(openIDs, ", ")))
 }

@@ -57,10 +57,9 @@ func (a *stagingApp) recordPath(repo, branch string) string {
 
 func (a *stagingApp) loadRecord(repo, branch string) (*stagingRecord, error) {
 	raw, err := os.ReadFile(a.recordPath(repo, branch))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
+	if os.IsNotExist(err) {
+		return nil, nil
+	} else if err != nil {
 		return nil, err
 	}
 	var rec stagingRecord
@@ -69,14 +68,14 @@ func (a *stagingApp) loadRecord(repo, branch string) (*stagingRecord, error) {
 
 func (a *stagingApp) saveRecord(rec *stagingRecord) error {
 	p := a.recordPath(rec.Repo, rec.StagingBranch)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
 	raw, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
+	if err == nil {
+		err = os.MkdirAll(filepath.Dir(p), 0o755)
 	}
-	return os.WriteFile(p, append(raw, '\n'), 0o600)
+	if err == nil {
+		err = os.WriteFile(p, append(raw, '\n'), 0o600)
+	}
+	return err
 }
 
 func (a *stagingApp) listBranches(repo string) map[string]bool {
@@ -218,14 +217,33 @@ func (a *stagingApp) guardEval(params map[string]any) (any, error) {
 		}
 	}
 	if len(pos) >= 2 {
+		cur, pendingAsk := strVal(ctxMap["branch"]), false
 		for _, spec := range pos[1:] {
-			dest := strings.TrimPrefix(spec, "+")
-			if idx := strings.LastIndex(dest, ":"); idx >= 0 {
-				dest = dest[idx+1:]
+			clean := strings.TrimPrefix(spec, "+")
+			src, dest := clean, clean
+			if idx := strings.LastIndex(clean, ":"); idx >= 0 {
+				src, dest = clean[:idx], clean[idx+1:]
+				if dest == "" {
+					dest = src
+				}
 			}
-			if dest = strings.TrimPrefix(dest, "refs/heads/"); branches[dest] {
+			dest = strings.TrimPrefix(dest, "refs/heads/")
+			if strings.ContainsAny(dest, "*?[") {
+				return sdk.GuardDenyResult("wildcard refspec push is blocked while staging branches are active"), nil
+			}
+			if dest == "HEAD" || dest == "@" {
+				if cur == "" {
+					pendingAsk = true
+					continue
+				}
+				dest = cur
+			}
+			if branches[dest] {
 				return sdk.GuardDenyResult("direct push to staging branch " + dest + " is blocked"), nil
 			}
+		}
+		if pendingAsk {
+			return sdk.GuardAskResult("symbolic git push with unknown current branch while staging branches are active"), nil
 		}
 		return sdk.GuardNoMatchResult(), nil
 	}
@@ -260,7 +278,6 @@ func strVal(v any) string {
 	}
 	return strings.TrimSpace(fmt.Sprint(v))
 }
-
 func firstNonEmpty(ss ...string) string {
 	for _, s := range ss {
 		if t := strings.TrimSpace(s); t != "" {
@@ -269,21 +286,18 @@ func firstNonEmpty(ss ...string) string {
 	}
 	return ""
 }
-
 func strSlice(v any) []string {
 	if s, ok := v.([]string); ok {
 		return append([]string{}, s...)
 	}
-	if raw, ok := v.([]any); ok {
-		out := make([]string, 0, len(raw))
-		for _, it := range raw {
-			if it != nil {
-				out = append(out, strVal(it))
-			}
+	raw, _ := v.([]any)
+	out := make([]string, 0, len(raw))
+	for _, it := range raw {
+		if it != nil {
+			out = append(out, strVal(it))
 		}
-		return out
 	}
-	return nil
+	return out
 }
 
 func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }

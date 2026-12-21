@@ -15,7 +15,7 @@ func EvalStop(cfg Config, params map[string]any) sdk.GuardResult {
 		sd = strings.TrimSpace(strParam(ctxMap, "state_dir"))
 	}
 	if sd == "" {
-		sd = cfg.DefaultStateDir
+		sd = strings.TrimSpace(cfg.DefaultStateDir)
 	}
 	return sdk.EvalStopLeases(params, lwstate.ExpandUser(sd))
 }

@@ -329,3 +329,47 @@ func TestStagingPushGuard(t *testing.T) {
 func TestSDKAppContract(t *testing.T) {
 	sdktest.RunSDKAppContract(t, ".", newApp)
 }
+
+func TestStagingPushGuardSymbolicAndGlobRefspecs(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	app := initStagingApp(t, stateDir)
+	callStagingOK(t, app, "action.run", map[string]any{
+		"action": "staging_init",
+		"args": map[string]any{
+			"repo": "acme/demo", "branch": "staging/sprint-1", "default_branch": "main",
+			"base_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+	})
+	for _, tc := range []struct {
+		name   string
+		tokens []string
+		branch string
+		want   string
+	}{
+		{"head_on_staging", []string{"git", "push", "origin", "HEAD"}, "staging/sprint-1", sdk.GuardDeny},
+		{"at_on_staging", []string{"git", "push", "origin", "@"}, "staging/sprint-1", sdk.GuardDeny},
+		{"head_colon_on_staging", []string{"git", "push", "origin", "HEAD:"}, "staging/sprint-1", sdk.GuardDeny},
+		{"head_unknown_branch", []string{"git", "push", "origin", "HEAD"}, "", sdk.GuardAsk},
+		{"glob_refspec", []string{"git", "push", "origin", "refs/heads/*:refs/heads/*"}, "feat/1", sdk.GuardDeny},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := callStagingOK(t, app, "guard.eval", map[string]any{
+				"tool_name": "run_command",
+				"tokens":    tc.tokens,
+				"context":   map[string]any{"repo": "acme/demo", "branch": tc.branch},
+			})
+			dec, _ := res["decision"].(map[string]any)
+			if dec == nil || dec["action"] != tc.want {
+				t.Fatalf("case %s: expected %s, got %#v", tc.name, tc.want, res)
+			}
+		})
+	}
+	okRes := callStagingOK(t, app, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"tokens":    []string{"git", "push", "origin", "HEAD"},
+		"context":   map[string]any{"repo": "acme/demo", "branch": "feat/42"},
+	})
+	if okRes["decision"] != nil {
+		t.Fatalf("HEAD push on feature branch should be allowed, got %#v", okRes)
+	}
+}
