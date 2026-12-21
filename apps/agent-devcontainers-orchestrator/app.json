@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "agent-devcontainers-orchestrator",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "api_version": 1,
   "kind": "workspace",
   "provides": [
@@ -123,18 +123,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.9.0/agent-devcontainers-orchestrator-0.9.0-windows-amd64.zip",
-      "sha256": "680f94ef706f3006e556506062260cbc33044755bda95edd839ab0239a5a63bc",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/agent-devcontainers-orchestrator-0.10.0-windows-amd64.zip",
+      "sha256": "dac317fec8342016085b1cc550ebf5798b4799c844265c4c309991cfb8036b2f",
       "entrypoint": "agent-devcontainers-orchestrator.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.9.0/agent-devcontainers-orchestrator-0.9.0-linux-amd64.tar.gz",
-      "sha256": "3443ac81624505739f8bf4ed8249d90449bc56fdb7e381a16d9a9c5d87494936",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/agent-devcontainers-orchestrator-0.10.0-linux-amd64.tar.gz",
+      "sha256": "5305445f4e30e697d3a7c195c5a8053b3a8c7be4e57c2cc565d1dd507e6bc640",
       "entrypoint": "agent-devcontainers-orchestrator"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.9.0/agent-devcontainers-orchestrator-0.9.0-darwin-arm64.tar.gz",
-      "sha256": "446cfc99b3a3afb6b740002c98f42c2739746c3167be52ee949f7bc2d7d5be3c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/agent-devcontainers-orchestrator-0.10.0-darwin-arm64.tar.gz",
+      "sha256": "cde6d8c864423c5dc57c7aab0f0f521203ff07d6f06a854ccd63e505675fa0df",
       "entrypoint": "agent-devcontainers-orchestrator"
     }
   },
