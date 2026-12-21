@@ -40,7 +40,7 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "c6256141475dc9d06f334a578f0188361377c5974fdf9d2c7b99707abca3ce36",
+      "manifest_sha256": "91733c0df875a620b74763d49312e141d50f195bb1171eeef1464744fa35e099",
       "files": {
         "AGENTS.md": "6b92f7892e1f8e1a0c50c9aa6ca808cac1722d569d67a5182fbb2a8c83be7fb4",
         "SKILL.md": "e8f6fd1a2a2ede8e25faafca91b3175e5ea89b377f72778e0e791e4883c32e7f"
@@ -87,7 +87,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "d1b8518204fa2227be60c1af5220288b2bd00d5c4781cd70147576ac167a9215",
+      "manifest_sha256": "1a50760056eafe6adef34adbe333ff792450feb6de4bf5b6ce51bd026789aace",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -133,7 +133,7 @@
         "Automated review bot or workflow posting <!-- auto-review: {...} --> markers on pull requests"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "a9d45235c4e7d829ad99bcaf2be695259bbcf9cafcd6e7e5e327c2cacb58a1e3",
+      "manifest_sha256": "75093c7ba70d378a5b371eacf6923eb711830b161f4289709abd9e3d272efa27",
       "files": {
         "AGENTS.md": "56e67308346513199dd17dc2bd045326c66acabe5996fa3fefc2b4c6c3fdb043"
       },
@@ -178,7 +178,7 @@
         "delivery-gate host supporting host.workspace_park"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/breaker-auto-park/app.json",
-      "manifest_sha256": "51a80f1647646834b455935497881b94d55d3a05ccd4fee437cf33020fa8e385",
+      "manifest_sha256": "8aa1b9c9db58e3344c968aeff2e757a72ce63bf100aac279f73d790dd86fae0c",
       "files": {
         "AGENTS.md": "a40be6e55a2f7cda1839430b85203b7912d13b5289d4a19f59171728eb484280"
       },
@@ -221,7 +221,7 @@
       "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "df2686601352dfa6b745e22d05504cbf9c8f969aacd8e910ccde611f3406a6ed",
+      "manifest_sha256": "9edd3d998c710aeb4efc513e735df0b2a752a3cf777340b716e3138b08a50902",
       "files": {
         "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
       },
@@ -279,7 +279,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/claude-code/app.json",
-      "manifest_sha256": "1ae81324cb63cf74f561f3d6159a2e989ed921dd009915150dea65b9307be4d9",
+      "manifest_sha256": "eb6d25c1238b16301dc0737b47b30834a9127093657d794674dfd8f8c43dee51",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -322,7 +322,7 @@
       "readme": "apps/coordinator-barrier/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/coordinator-barrier/app.json",
-      "manifest_sha256": "a4c8a59c91c4afed9179f46b64326e30a721b822f430beaa4eda860a7a43fad2",
+      "manifest_sha256": "365b5c627090ed30f48809b2da862c88958bd03ca082b494937516337d3c6daf",
       "files": {
         "AGENTS.md": "5dddc39934001f5c24c46235ac55f62dcccabba6bb9e3dbd4c72027210ebfe80"
       },
@@ -355,7 +355,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/cursor/app.json",
-      "manifest_sha256": "124ade5d1180e0b2f96bb95a2747da937d3793c6964c1d7c996b1b1d39ad6696",
+      "manifest_sha256": "d8f2c49ee835d29d0db8f2ab35396b36fdb1d1260f414a91421f38d3c3957667",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -400,7 +400,7 @@
       "readme": "apps/diff-budget/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/diff-budget/app.json",
-      "manifest_sha256": "b196f1d4a92058a4e8283e6ef5b8d5dbbe798bf8248043f22a5850a6a74627ee",
+      "manifest_sha256": "72dfe13618d52371c87c58d8feb295f4d1839a600922a6d57e63623480771707",
       "files": {
         "AGENTS.md": "84c0726af72185bab86f2ab532ff1944e15137679739e1d5e0ca87db0f869773"
       },
@@ -456,7 +456,7 @@
       "readme": "apps/downstream-remind/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/downstream-remind/app.json",
-      "manifest_sha256": "36eed2a41c58660280ab6dfcaa920fa82dd216bf43badb4734189f8106c50e23",
+      "manifest_sha256": "dde830942f2b90c6c5049e2e4bb791109e721fcfbbba2d8ca99f03ea1fb54ea1",
       "files": {
         "AGENTS.md": "c180428ddae21ab199aa2c34b697743667274244a8d19547381a30feab71782a"
       },
@@ -498,7 +498,7 @@
       "readme": "apps/engine-self-protection/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/engine-self-protection/app.json",
-      "manifest_sha256": "84bbeedc0ba7c9fbd5cbf0dd83970b0796215c0e32c218c3d38d35b8bd2b4156",
+      "manifest_sha256": "3d81ade289ad839800e7d274a84bbe313bf98bff8d864ad6c443b47860caa41e",
       "files": {
         "AGENTS.md": "7288b9dc48da1c3b696b37e28ce0cac2a25eb01c48d34cbecc518d53e4cbe29e"
       },
@@ -529,7 +529,7 @@
       "readme": "apps/executors/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/executors/app.json",
-      "manifest_sha256": "c1d2357536dbd16217643d79f952aee8a3923f2683d45592f01b4e32598818c2",
+      "manifest_sha256": "7514e34960f22b6a4a1780e1cd0bc729f4b84ccc655def40cb7aebd3d8a86a2e",
       "files": {
         "AGENTS.md": "35cfdfaa134dcf6bd3b8a6e0b0af907e7118530ed21cd263d3d2672185783739"
       },
@@ -576,7 +576,7 @@
       "readme": "apps/fast-tests/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/fast-tests/app.json",
-      "manifest_sha256": "0d54c888deae2b4c304b7bf952c18a0e4f5d3a2e173aa1d387fa0ce2ea4dd826",
+      "manifest_sha256": "a423aa5900a5760f80f31ce643bccd705ffb78988644c83e412acabfe3efcccd",
       "files": {
         "SKILL.md": "9e9fc1467f6c635288fa7f565e7157ffab77c09b4df4cde11a51cbfe37ba6617",
         "references/fakes-and-e2e-cap.md": "59f6579559a6694499595d434a04bbaa75a876ac464dafc9444420cf0f668f76",
@@ -613,7 +613,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "a01ac61cbc61ebf7e0b7796c0edae63327529e86548996ea332047a0b88e4cb1",
+      "manifest_sha256": "5d2e2bc55543545ac4859fe76f1e688faef393e36bc3ea0d5063823d36cdead4",
       "files": {
         "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
       },
@@ -658,7 +658,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "01302a0eee6a53fd21441a3f65f9db5cfd0b89768cf0a375ccaf7e571ac2af31",
+      "manifest_sha256": "b6b341f260fb8314d2964e5998d04e186fedce44280bf3e080742bc20071fb10",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
@@ -703,7 +703,7 @@
       "readme": "apps/host-barrier/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-barrier/app.json",
-      "manifest_sha256": "89276e9eb365cb2e35f7856e9af57e538209bfb32d953b0126ed76b6495d4bca",
+      "manifest_sha256": "835b62c01c6baa74b0407f0f8a6b99ef80f3f2d56b11c71c80b68f94cd3e43b6",
       "files": {
         "AGENTS.md": "35e290cff16db39ca04156b902f2bc57645e92c6f7b39c92cc597a42aa43080b"
       },
@@ -733,7 +733,7 @@
       "readme": "apps/host-tools-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-tools-guard/app.json",
-      "manifest_sha256": "11bd4a7c60be6066557a2c75b680d58835200ac968a8a28e3403e5d9d4496f26",
+      "manifest_sha256": "9cddb69ea2075b6eedc0e5a607b8813b3fd5360434092d636222405a6ca384e8",
       "files": {
         "AGENTS.md": "0639b4fd324fae0b4f6cdf12e287d4184f95ddefc627a9b0f808980cb3e37353"
       },
@@ -764,7 +764,7 @@
       "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "c47438bc4ff888f5f5cd1ce726fc220fcd8d63a0ded08ee45245350bffed4036",
+      "manifest_sha256": "538685968fae7247e1af8c34686a30ebf230a97244b80d9b4655510bbb5b077d",
       "files": {
         "AGENTS.md": "5b8d96eac9b94986971a63c60c0d8c2038a42dfabda03fdc9c1cbee710a677cb"
       },
@@ -810,7 +810,7 @@
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "2554de2bcc2980f9fd890a488f60a9d941095bd6afc6ca857ce8ea28cb9cfba8",
+      "manifest_sha256": "cdff0895be42f1b4d34abbf0b34420f62277d703847a21ce79d0686cb6d57dac",
       "files": {
         "AGENTS.md": "20c913c07bec9c69b1f34b4364ad71297549adf4d0e54292a2bf5f2373fc528f"
       },
@@ -858,7 +858,7 @@
         "git installed on PATH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-checkout-sync/app.json",
-      "manifest_sha256": "a5d500e8a86d90b9b1c8a2c6b4ee514c39cb99167988ceadcd744566e9e3fd21",
+      "manifest_sha256": "9d16cd85101fe66f5d4c9a74c960d2822508289025674262414b300175eb69b6",
       "files": {
         "AGENTS.md": "f9c049730bc7a3e3ce8d535d4ea166aaaf88e35940af5580eff132e09e05910f"
       },
@@ -904,7 +904,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "b72118865d9e135be9dd0eaafd635a781b8d42be1d9bfd666c50f486fe614e58",
+      "manifest_sha256": "0d355525f655a8a0cc44ed8a5aac11de447d7d9baa87847da1b763fe21221ad9",
       "files": {
         "AGENTS.md": "ad0de307d12f8f99e2f2e4e1f195466dae9933f2f759437f6ab81afafeb8f577",
         "SKILL.md": "54db3030afc64f51f9799e229a7070f96f398726e3393cc90507beb6182fd3d5"
@@ -950,7 +950,7 @@
         "delivery-gate host supporting host.forge_assign"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-auto-assign/app.json",
-      "manifest_sha256": "b5b047afb4c3f730b029d8ea98b8b73e969d193b50c531a3594fbbc76ee3c4d1",
+      "manifest_sha256": "f30d844a5b66d40c3bcfa87bfcdd826c3db88276b023f68da1bc747d195d0797",
       "files": {
         "AGENTS.md": "0a5fe5f3309795e151aca279cad706b02c09369fb5e5767efe507decb6fa32f3"
       },
@@ -994,7 +994,7 @@
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "41c43bb5412698f89b96ae486cfae500bdabd351e9873ea102161420597ec77b",
+      "manifest_sha256": "31bb0810753bd261cf3a8057e2f60200ab68d56f2e00b0028e62dc44aef0b22b",
       "files": {
         "AGENTS.md": "8653cf55bfc1039d6a7bf5d5d50a935c218169b2579837de595514a279bf73f0"
       },
@@ -1046,7 +1046,7 @@
       "readme": "apps/release-receipt-gate/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/release-receipt-gate/app.json",
-      "manifest_sha256": "efd06314537e7e805fda34b4a3aa6ee72083735e87e5e63884d07435fc39b702",
+      "manifest_sha256": "4b93ba349e2d0f633e11f731680fa5e0af5cb5b721164f5298d62005b5ea7c10",
       "files": {
         "AGENTS.md": "80af4d7a3d2b007d83092cb4a3854790079a4c8cad93513acde64d6ada4f4eb3"
       },
@@ -1088,7 +1088,7 @@
       "readme": "apps/secrets-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/secrets-guard/app.json",
-      "manifest_sha256": "acc4ce0b0334182660fd7012a82dc8d41d04ac1c97f85c6cc48ab81ea277caa0",
+      "manifest_sha256": "49887e90137b991ce823b8da1a2bbb41a25d4e768ef4b3bba48cc6524ae0e065",
       "files": {
         "AGENTS.md": "f95b8e42d70c5ed281429809d35b42c4328b49612542a90be1a5487a08a824f0"
       },
@@ -1121,7 +1121,7 @@
         "git >= 2.25 (only when diff_text is omitted)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "1bdd206da57351fc53529eac309de2a5def2f79cf463a7a1c5e49254deea41df",
+      "manifest_sha256": "1ad3ee96eba936baa2789c7ada765f8a492cd878550f665cbd6115ff503f84f2",
       "files": {
         "AGENTS.md": "a2427629e66da249325cdcc17f950188b378d634eda4fd154be28a6856950230"
       },
@@ -1163,7 +1163,7 @@
       "readme": "apps/skill-authoring/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/skill-authoring/app.json",
-      "manifest_sha256": "1ebc740095f5c468b8a71f57ac359bc51619d98a702a881724cf760465257b1c",
+      "manifest_sha256": "4cd3be27b1b613009056dba25e4fc5e73c05b46a5e1a177f4ac1ddf6679c851c",
       "files": {
         "SKILL.md": "b75e23a549236aadedc42692ef9ec521d6ca7b4373450132aa6db07960a6d762",
         "references/templates-and-checklist.md": "2621ea2392c6effe785e2c8d6deaa14d0d22cf6713ee1bd3021ee50906a6b0b8"
@@ -1194,7 +1194,7 @@
       "readme": "apps/ssh-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ssh-guard/app.json",
-      "manifest_sha256": "e6eddee324c43407036987734a841f05906f39334176afcbf14dcf10444fdc66",
+      "manifest_sha256": "6718c84572670da1edfbdf4efdcb90b4537cd4b294a423cc1146262f40d7e7cb",
       "files": {
         "AGENTS.md": "a62c9a2d11ababdd812a0c422a074622a57e278c09561941e95625c5b3b0faed"
       },
@@ -1228,7 +1228,7 @@
         "delivery-gate state directory"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
-      "manifest_sha256": "4957bc5e3c1a6501a84a04a6b9c49eb26ab9d735f77c27da4e06670dac281c0e",
+      "manifest_sha256": "494972e02f3b587390651791e89bcac1b1d1bc98439006b98eafa6d0233d216d",
       "files": {
         "AGENTS.md": "63a9fcbd93da007e6661ab43be84bc287039f3a112517a4135d47c93de902d5f"
       },
@@ -1271,7 +1271,7 @@
       "readme": "apps/starter/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "66ce55318e17396f70d7cc921aed8cfacf3ade6bfbcff50504e21588e788d0d2",
+      "manifest_sha256": "06afb601c130e9a7bba7b4b49e5bac25245cd6bb692c1f089347cb7d6eb2d175",
       "files": {
         "AGENTS.md": "0575fc63a2e4c5efb1698afa872bd2c593c9ede1f00b2d88363fd169f6512a0b"
       },
@@ -1315,7 +1315,7 @@
       "readme": "apps/task-spec/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/task-spec/app.json",
-      "manifest_sha256": "907f0ce7acecd3f0b9380335905b021813d2fd49eccd9070e3f92887f9a1de58",
+      "manifest_sha256": "98617bd3feb9ac525ff99d248688734bd3dc9f3469cbc3b391915def30cbf54c",
       "files": {
         "AGENTS.md": "6ffc447ae4fcd20b41d8d5766621d7a72c25bc261cc53703bdf55ae7dd744453"
       },
@@ -1358,7 +1358,7 @@
       "readme": "apps/test-audit/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-audit/app.json",
-      "manifest_sha256": "f91c4ea4e18a1ba23ffbd147ec6a2a54983901d1c85ca1327d1b5fd275e75102",
+      "manifest_sha256": "c4083899f7f049eb4bea6d01350fa6db6bc73833ec2286a215f8358fe1fe732d",
       "files": {
         "SKILL.md": "f3ff19c8d486432d5305fa419af8018a69d8bce53136fb6986bd50f0927f1252",
         "references/db-and-ci-contracts.md": "1cfaa7f6971408b500d26b76fe84f66a93070429aec39c89cbc9c0bbd18f2e4c",
@@ -1395,7 +1395,7 @@
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "891d2e04b514091f2ae6fcadb0e813f699cb7504a365036848fe9fb347b2cc30",
+      "manifest_sha256": "f6f7589c66552113cbc6be3f87e0e79adeee69df19800c19ad2d996fd4a2bd72",
       "files": {
         "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
       },
@@ -1449,7 +1449,7 @@
       "readme": "apps/ui-architecture/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-architecture/app.json",
-      "manifest_sha256": "8f7633fe9e014b6ab243232020ddb9a60233b594ff65fc4e9b367c216784b866",
+      "manifest_sha256": "6b0f7f78a7ec78d9281701b126b50056d34f381990ec33052a423b6e3ee9bf17",
       "files": {
         "SKILL.md": "1c5f7655e2254a0f7009a2a4d86a8d404c1f333970a76657e4a50c6904ec2eea",
         "references/stack-zone-linters.md": "6f562fdb56e85d125ee0d6ae648c721b2f0deba6130f4c76656cbb7f898d4193"
@@ -1481,7 +1481,7 @@
       "readme": "apps/ui-delivery/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-delivery/app.json",
-      "manifest_sha256": "e2bd148d71c877adb2523dbe2e898dea568014bffa19ba538e8eec03a0ddd2dc",
+      "manifest_sha256": "9e4290ad5fcaeab45782766091fd879ca6212a76a2c707449e17a4739c6637e6",
       "files": {
         "SKILL.md": "a5716eda51b53e98198147346558026e33e5441efdf66f0a8a48a0dbaa4ea6d2",
         "references/anti-slop-archetypes.md": "43dab284f6652a821d5633c7d644e1e823cf0743f5c77c43d674c94c12710cc5"
@@ -1495,7 +1495,7 @@
   },
   "presets": {
     "agent-devcontainers-github": {
-      "version": 3,
+      "version": 4,
       "summary": "Configure agent-devcontainers-orchestrator workspaces with GitHub forge and docs-only path relaxation.",
       "tags": [
         "agent-devcontainers-orchestrator",
@@ -1507,13 +1507,16 @@
       "readme": "presets/agent-devcontainers-github/README.md",
       "requires_apps": [
         "agent-devcontainers-orchestrator",
-        "github"
+        "github",
+        "host-barrier",
+        "coordinator-barrier",
+        "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
-      "sha256": "515948b18de91dccb810bf5e79b4239ae6707c66b14b0210fe951db151ebfefc"
+      "sha256": "e8b47aee346c63691d059e6e3a795210d9e194ca1b962b55c7d4aff427d45ab5"
     },
     "github-autoreview": {
-      "version": 3,
+      "version": 4,
       "summary": "Require auto-review and human approval while excluding automated review body markers.",
       "tags": [
         "github",
@@ -1528,10 +1531,10 @@
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
-      "sha256": "c49dec3b7aeb055ac383fb67874181dcc20e20642a6e9ca80a4e0080b0179ca3"
+      "sha256": "d239ba4d63c7934d798658af6cb9e57154dddb73b61cb8fa02cbafd5e483b9a9"
     },
     "github-default": {
-      "version": 3,
+      "version": 4,
       "summary": "Configure minimal GitHub forge, check-run, and merge policy gates.",
       "tags": [
         "github",
@@ -1547,10 +1550,10 @@
         "pr-policy"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-default/preset.json",
-      "sha256": "dcb901d34da29f3d9619f548bff8298620ea3ad5a9fd258c342ab725f8d682f9"
+      "sha256": "28e960e885ff13481954a3e1c93a152d0347cddb77c51ff41ffc3a38442f8782"
     },
     "github-reviewers": {
-      "version": 3,
+      "version": 4,
       "summary": "Require passing check runs and human approval on GitHub pull requests.",
       "tags": [
         "github",
@@ -1565,10 +1568,10 @@
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-reviewers/preset.json",
-      "sha256": "b2195c80ee4d25dcf410b34cf287f04f136206f4e34981015e486a3e7739a740"
+      "sha256": "70aa835e04ee62f646b59383534672becec06424752560bfc94a2dec13745e1a"
     },
     "local-worktree-github": {
-      "version": 3,
+      "version": 4,
       "summary": "Configure local-worktree workspaces with GitHub forge and docs-only path relaxation.",
       "tags": [
         "local-worktree",
@@ -1580,13 +1583,16 @@
       "readme": "presets/local-worktree-github/README.md",
       "requires_apps": [
         "local-worktree",
-        "github"
+        "github",
+        "host-barrier",
+        "coordinator-barrier",
+        "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
-      "sha256": "89b608e814406ef5a2e217c8e653f1af51ac01cc3a077e7c6e6687bab988f5e3"
+      "sha256": "4d180b539ff79ba76c76b6f50d1aa55adabd59e0bd8ff3f0646e1344662708e4"
     },
     "strict-code-gates": {
-      "version": 3,
+      "version": 4,
       "summary": "Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation.",
       "tags": [
         "strict",
@@ -1604,10 +1610,10 @@
         "test-writer"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
-      "sha256": "42eb01e21475c30c0c81368e1545d83cf842c50579a3068b871d0573d8a15b10"
+      "sha256": "a7ef83a6a516d18b1034cf07f44f39e8a256c862bef8e9e1ae74156b0ec49b51"
     },
     "tdd-executors": {
-      "version": 3,
+      "version": 4,
       "summary": "Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks.",
       "tags": [
         "tdd",
@@ -1622,7 +1628,7 @@
         "executors"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/tdd-executors/preset.json",
-      "sha256": "bed47bfa47d2e767b69ede47cc5da7ccbc22bb3096aedd99fd46f1f36c09d53d"
+      "sha256": "8c75b0e583e9f8b1cd046ca2d28b135453b6bdc40a65db30b09335d5de5698ec"
     }
   }
 }

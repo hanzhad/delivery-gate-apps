@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "tags": [
     "local-worktree",
     "github",
@@ -11,6 +11,19 @@
     "local-worktree": {},
     "github": {
       "approve_on_merge": true
+    },
+    "host-barrier": {},
+    "coordinator-barrier": {},
+    "local-checkout-sync": {
+      "hooks": [
+        {
+          "id": "local-checkout-sync",
+          "stage": "merge",
+          "when": "after",
+          "mode": "sync",
+          "action": "sync"
+        }
+      ]
     }
   },
   "path_rules": [

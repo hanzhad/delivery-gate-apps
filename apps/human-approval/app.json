@@ -73,7 +73,7 @@
       "additionalProperties": true
     },
     "config_example": {
-      "version": 3,
+      "version": 4,
       "apps": {
         "human-approval": {
           "min_approvals": 1,

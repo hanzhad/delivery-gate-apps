@@ -139,7 +139,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 3,
+      "version": 4,
       "kind": "repo",
       "repo": "acme/demo",
       "default_branch": "main",
