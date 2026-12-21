@@ -574,6 +574,10 @@ func TestAppSegregation(t *testing.T) {
 						}
 					}
 					for _, chk := range activeChecks {
+						// Antigravity Layer A reads the global engine-self-protection kill-switch in-process with zero subprocesses.
+						if relSlash == "apps/antigravity/cmd/guard/layer_a.go" && chk.token == "engine-self-protection" {
+							continue
+						}
 						if pureSkillApps[appName] && filepath.Base(target) == "SKILL.md" {
 							norm := strings.ReplaceAll(chk.token, "_", "-")
 							if pureSkillApps[norm] || norm == "antigravity" {

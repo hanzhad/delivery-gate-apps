@@ -42,6 +42,12 @@
     "exec_tools": [
       "Shell"
     ],
+    "ro_tools": [
+      "Read",
+      "Grep",
+      "Glob",
+      "LS"
+    ],
     "payload_mapping": {
       "session_id_keys": [
         "conversation_id",

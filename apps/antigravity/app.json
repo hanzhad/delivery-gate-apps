@@ -45,6 +45,29 @@
     "exec_tools": [
       "run_command"
     ],
+    "ro_tools": [
+      "read_file",
+      "grep_search",
+      "find_by_name",
+      "list_dir",
+      "view_file",
+      "view_file_outline",
+      "view_code_item"
+    ],
+    "mcp_wrappers": [
+      {
+        "tool": "call_mcp_tool",
+        "name_keys": [
+          "ToolName",
+          "tool_name",
+          "name"
+        ],
+        "args_keys": [
+          "Arguments",
+          "arguments"
+        ]
+      }
+    ],
     "payload_mapping": {
       "session_id_keys": [
         "session_id",
