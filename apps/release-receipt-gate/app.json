@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "name": "release-receipt-gate",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "hooks",
+  "provides": [
+    "hooks"
+  ],
+  "summary": "Verify a merge or gate receipt before releasing a workspace.",
+  "tags": [
+    "release-receipt-gate",
+    "hooks",
+    "release",
+    "receipt",
+    "gate"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "release-receipt-gate.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "release-receipt-gate"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/release-receipt-gate-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "release-receipt-gate"
+    }
+  },
+  "agent": {
+    "when_to_use": "Use release-receipt-gate to require a valid merge or gate receipt before workspace release.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "release-receipt-gate": {
+          "hooks": [
+            {
+              "id": "release-receipt-gate",
+              "stage": "release",
+              "when": "before",
+              "mode": "sync",
+              "action": "verify_receipt"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
