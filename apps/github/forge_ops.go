@@ -82,7 +82,7 @@ func (g *githubApp) collectChecks(repo, sha string) ([]any, error) {
 	var out []map[string]any
 	for _, item := range rawRuns {
 		c, _ := item.(map[string]any)
-		out = append(out, map[string]any{"name": mapStr(c, "name", ""), "status": mapStr(c, "status", ""), "conclusion": c["conclusion"], "steps": []any{}, "is_commit_status": false})
+		out = append(out, map[string]any{"name": mapStr(c, "name", ""), "app_slug": mapStr(c["app"], "slug", ""), "status": mapStr(c, "status", ""), "conclusion": c["conclusion"], "steps": []any{}, "is_commit_status": false})
 	}
 	wfRuns, err := listFn("actions/runs?head_sha="+sha, "workflow_runs")
 	if err != nil {
@@ -107,10 +107,13 @@ func (g *githubApp) collectChecks(repo, sha string) ([]any, error) {
 					steps = append(steps, map[string]any{"name": mapStr(sm, "name", ""), "status": mapStr(sm, "status", ""), "conclusion": sm["conclusion"]})
 				}
 			}
-			cr := map[string]any{"name": mapStr(job, "name", mapStr(run, "name", "")), "status": mapStr(job, "status", ""), "conclusion": job["conclusion"], "steps": steps, "is_commit_status": false}
+			cr := map[string]any{"name": mapStr(job, "name", mapStr(run, "name", "")), "app_slug": "", "status": mapStr(job, "status", ""), "conclusion": job["conclusion"], "steps": steps, "is_commit_status": false}
 			replaced := false
 			for i, ex := range out {
 				if ex["is_commit_status"] == false && ex["name"] == cr["name"] && len(ex["steps"].([]any)) == 0 {
+					if slug := mapStr(ex, "app_slug", ""); slug != "" {
+						cr["app_slug"] = slug
+					}
 					out[i], replaced = cr, true
 					break
 				}
@@ -139,7 +142,7 @@ func (g *githubApp) collectChecks(repo, sha string) ([]any, error) {
 		} else if rawState == "success" {
 			concl = "success"
 		}
-		out = append(out, map[string]any{"name": ctx, "status": status, "conclusion": concl, "steps": []any{}, "is_commit_status": true})
+		out = append(out, map[string]any{"name": ctx, "app_slug": "", "status": status, "conclusion": concl, "steps": []any{}, "is_commit_status": true})
 	}
 	res := make([]any, len(out))
 	for i, item := range out {
@@ -248,6 +251,49 @@ func escapeGitRef(ref string) string {
 		parts[i] = url.PathEscape(seg)
 	}
 	return strings.Join(parts, "/")
+}
+
+func (g *githubApp) getCommitTree(_ context.Context, params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	sha := strings.TrimSpace(mapStr(params, "sha", ""))
+	if sha == "" {
+		return nil, sdk.ErrInvalidParams("missing sha")
+	}
+	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/git/commits/%s", repo, escapeGitRef(sha)), false, "GET", nil)
+	if err != nil {
+		return nil, err
+	}
+	m, _ := raw.(map[string]any)
+	treeSHA := strings.TrimSpace(mapStr(m["tree"], "sha", ""))
+	if treeSHA == "" {
+		return nil, sdk.NewError("FORGE_ERROR", "missing tree sha", nil)
+	}
+	return map[string]any{"tree_sha": treeSHA}, nil
+}
+
+func (g *githubApp) getMergeBase(_ context.Context, params map[string]any) (any, error) {
+	repo, err := g.requireRepo(params)
+	if err != nil {
+		return nil, err
+	}
+	base := strings.TrimSpace(mapStr(params, "base", mapStr(params, "base_oid", "")))
+	head := strings.TrimSpace(mapStr(params, "head", mapStr(params, "head_oid", "")))
+	if base == "" || head == "" {
+		return nil, sdk.ErrInvalidParams("missing base or head")
+	}
+	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/compare/%s...%s", repo, escapeGitRef(base), escapeGitRef(head)), false, "GET", nil)
+	if err != nil {
+		return nil, err
+	}
+	m, _ := raw.(map[string]any)
+	mbSHA := strings.TrimSpace(mapStr(m["merge_base_commit"], "sha", ""))
+	if mbSHA == "" {
+		return nil, sdk.NewError("FORGE_ERROR", "missing merge_base_commit sha", nil)
+	}
+	return map[string]any{"merge_base_sha": mbSHA}, nil
 }
 
 func (g *githubApp) ensureRemoteBranch(_ context.Context, params map[string]any) (any, error) {

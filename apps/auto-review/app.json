@@ -9,9 +9,14 @@
   ],
   "counts_toward_breaker": true,
   "option_weakening": {
-    "allow_skipped_low_risk": "true"
+    "allow_neutral": "true",
+    "mode": "any_change",
+    "trusted_logins": "any_change",
+    "trusted_app_slugs": "any_change",
+    "check_run_name": "any_change",
+    "commit_equivalence": "any_change"
   },
-  "summary": "Evaluate automated pull request review verdicts from pull request review and comment markers.",
+  "summary": "Evaluate automated pull request review verdicts from native GitHub pull request reviews and check runs.",
   "tags": [
     "auto-review",
     "reviewer",
@@ -40,27 +45,58 @@
     }
   },
   "agent": {
-    "when_to_use": "Use auto-review to require clean automated pull request reviews before merging.",
+    "when_to_use": "Use auto-review to require clean automated pull request reviews or check runs before merging.",
     "prerequisites": [
-      "Automated review bot or workflow posting <!-- auto-review: {...} --> markers on pull requests"
+      "Automated review bot submitting native GitHub pull request reviews or trusted GitHub App check runs"
     ],
     "options_schema": {
       "type": "object",
       "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "any",
+            "review",
+            "check_run",
+            "both"
+          ],
+          "default": "any",
+          "description": "Evaluation mode across native pull request reviews and trusted check runs."
+        },
         "trusted_logins": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "description": "Author logins trusted to post auto-review markers. When omitted, only non-PR-author bot logins are trusted."
+          "description": "Author logins trusted for pull request reviews. When omitted, only non-PR-author bot logins are trusted."
         },
-        "allow_skipped_low_risk": {
+        "check_run_name": {
+          "type": "string",
+          "description": "Check run name evaluated for automated review verdicts."
+        },
+        "trusted_app_slugs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "GitHub App slugs trusted to publish the configured check run."
+        },
+        "allow_neutral": {
           "type": "boolean",
           "default": false,
-          "description": "Treat skipped_low_risk automated review verdicts as CLEAN instead of NEEDS_OWNER."
+          "description": "Treat neutral check run conclusions as CLEAN instead of NEEDS_OWNER."
+        },
+        "commit_equivalence": {
+          "type": "string",
+          "enum": [
+            "tree",
+            "none"
+          ],
+          "default": "tree",
+          "description": "Carry over a prior APPROVED review across rebased commits when tree and merge-base SHAs match."
         }
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
     "config_example": {
       "version": 4,

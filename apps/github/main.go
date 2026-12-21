@@ -656,6 +656,8 @@ func newGitHubApp(runner Runner) *githubApp {
 func (g *githubApp) serveOptions() []sdk.ServeOption {
 	return []sdk.ServeOption{
 		sdk.WithExtraHandler("forge.find_open_prs_by_head", g.findOpenPRsByHead),
+		sdk.WithExtraHandler("forge.get_commit_tree", g.getCommitTree),
+		sdk.WithExtraHandler("forge.get_merge_base", g.getMergeBase),
 		sdk.WithExtraHandler("forge.ensure_remote_branch", g.ensureRemoteBranch),
 		sdk.WithExtraHandler("forge.current_actor", g.currentActor),
 		sdk.WithExtraHandler("forge.approve_pr", g.approvePR),

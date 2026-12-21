@@ -2,13 +2,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -18,10 +15,7 @@ import (
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-const legacyMarker = "Automated review. Not an approval."
-
 var (
-	mkRe      = regexp.MustCompile(`(?s)<!--\s*auto-review:\s*(\{.*?\})\s*-->`)
 	hexSHARe  = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 	tsLayouts = []string{
 		time.RFC3339Nano, time.RFC3339,
@@ -82,20 +76,6 @@ func boolOpt(m map[string]any, key string, def bool) bool {
 	return def
 }
 
-func intOpt(m map[string]any, key string, def int) int {
-	switch x := m[key].(type) {
-	case float64:
-		return int(x)
-	case int:
-		return x
-	case string:
-		if n, err := strconv.Atoi(strings.TrimSpace(x)); err == nil {
-			return n
-		}
-	}
-	return def
-}
-
 func asMap(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok && m != nil {
 		return m
@@ -109,84 +89,6 @@ func shaHit(sha, head string) bool {
 
 func isHexSHA(s string) bool {
 	return hexSHARe.MatchString(s)
-}
-
-func isPassingVerdict(v string) bool {
-	return v == "clean" || v == "skipped_low_risk"
-}
-
-func gitOutput(dir string, args ...string) (string, bool) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	out, err := cmd.Output()
-	if err != nil {
-		return "", false
-	}
-	return strings.ToLower(strings.TrimSpace(string(out))), true
-}
-
-func computeGitHeadTree(dir, head string) string {
-	if !isHexSHA(head) {
-		return ""
-	}
-	out, ok := gitOutput(dir, "rev-parse", "--verify", head+"^{tree}")
-	if !ok {
-		return ""
-	}
-	return out
-}
-
-func computeGitMergeBase(dir, a, b string) string {
-	if !isHexSHA(a) || !isHexSHA(b) {
-		return ""
-	}
-	out, ok := gitOutput(dir, "merge-base", a, b)
-	if !ok {
-		return ""
-	}
-	return out
-}
-
-func computeGitPatchID(dir, base, head string) string {
-	if !isHexSHA(base) || !isHexSHA(head) {
-		return ""
-	}
-	diffCmd := exec.Command("git", "-C", dir, "diff", "--no-ext-diff", "--no-textconv", base+"..."+head)
-	diffOut, err := diffCmd.Output()
-	if err != nil || len(bytes.TrimSpace(diffOut)) == 0 {
-		return ""
-	}
-	pidCmd := exec.Command("git", "patch-id", "--stable")
-	pidCmd.Stdin = bytes.NewReader(diffOut)
-	pidOut, err := pidCmd.Output()
-	if err != nil {
-		return ""
-	}
-	fields := strings.Fields(string(pidOut))
-	if len(fields) == 0 {
-		return ""
-	}
-	return strings.ToLower(fields[0])
-}
-
-func matchesTreeOrPatchID(projectRoot, base, head, markSHA, markTree, markPatchID string) bool {
-	if projectRoot == "" || !isHexSHA(base) || !isHexSHA(head) {
-		return false
-	}
-	if markTree != "" && isHexSHA(markTree) && isHexSHA(markSHA) {
-		mbMark := computeGitMergeBase(projectRoot, base, markSHA)
-		mbHead := computeGitMergeBase(projectRoot, base, head)
-		if mbMark != "" && mbMark == mbHead {
-			if curTree := computeGitHeadTree(projectRoot, head); curTree != "" && curTree == markTree {
-				return true
-			}
-		}
-	}
-	if markPatchID != "" && isHexSHA(markPatchID) {
-		if curPatchID := computeGitPatchID(projectRoot, base, head); curPatchID != "" && curPatchID == markPatchID {
-			return true
-		}
-	}
-	return false
 }
 
 func parseTSKey(raw string) (int, int64) {
@@ -205,14 +107,7 @@ func parseTSKey(raw string) (int, int64) {
 	return 0, 0
 }
 
-func trustedSet(opts map[string]any) map[string]bool {
-	raw := opts["trusted_logins"]
-	if !truthy(raw) {
-		raw = opts["trusted_authors"]
-	}
-	if !truthy(raw) {
-		raw = opts["author"]
-	}
+func stringSet(raw any) map[string]bool {
 	var items []any
 	if s, ok := raw.(string); ok {
 		items = []any{s}
@@ -226,6 +121,17 @@ func trustedSet(opts map[string]any) map[string]bool {
 		}
 	}
 	return out
+}
+
+func trustedSet(opts map[string]any) map[string]bool {
+	raw := opts["trusted_logins"]
+	if !truthy(raw) {
+		raw = opts["trusted_authors"]
+	}
+	if !truthy(raw) {
+		raw = opts["author"]
+	}
+	return stringSet(raw)
 }
 
 func passiveHealth() map[string]any {
@@ -244,9 +150,8 @@ var (
 )
 
 type autoReviewApp struct {
-	defaultOpts        map[string]any
-	defaultRepo        string
-	defaultProjectRoot string
+	defaultOpts map[string]any
+	defaultRepo string
 }
 
 func appMeta() sdk.AppMeta {
@@ -267,7 +172,6 @@ func newAutoReviewApp() *autoReviewApp {
 func (a *autoReviewApp) Initialize(_ context.Context, params map[string]any) error {
 	cfg := asMap(params["config"])
 	a.defaultRepo = strVal(cfg["repo"])
-	a.defaultProjectRoot = strVal(cfg["project_root"])
 	a.defaultOpts = maps.Clone(asMap(cfg["options"]))
 	return nil
 }
@@ -305,21 +209,61 @@ func (a *autoReviewApp) Evaluate(ctx context.Context, params map[string]any) (sd
 	return sdk.ReviewerVerdict{Status: strVal(m["status"]), Reason: strVal(m["reason"]), Details: m}, nil
 }
 
-func (a *autoReviewApp) evaluateRPC(_ context.Context, params map[string]any) (any, error) {
-	pr, ok := params["pr"].(map[string]any)
-	if !ok || pr == nil {
-		return nil, sdk.ErrInvalidParams("missing pr")
+func (a *autoReviewApp) fetchCommitTree(ctx context.Context, repo, sha string) (string, bool) {
+	res, err := sdk.CallHost(ctx, "host.forge_commit_tree", map[string]any{
+		"repo": repo,
+		"sha":  sha,
+	})
+	if err != nil {
+		return "", false
 	}
-	ctxMap := asMap(params["context"])
-	opts := a.mergeOpts(ctxMap)
-	head := strings.ToLower(firstNonEmpty(strVal(ctxMap["head_sha"]), strVal(pr["head_sha"])))
-	base := strings.ToLower(firstNonEmpty(strVal(ctxMap["base_sha"]), strVal(pr["base_sha"])))
-	projectRoot := firstNonEmpty(
-		strVal(ctxMap["project_root"]),
-		strVal(asMap(ctxMap["config"])["project_root"]),
-		a.defaultProjectRoot,
-	)
-	allowSkippedLowRisk := boolOpt(opts, "allow_skipped_low_risk", false)
+	tree := strings.ToLower(strings.TrimSpace(strVal(asMap(res)["tree_sha"])))
+	return tree, tree != ""
+}
+
+func (a *autoReviewApp) fetchMergeBase(ctx context.Context, repo, base, head string) (string, bool) {
+	res, err := sdk.CallHost(ctx, "host.forge_merge_base", map[string]any{
+		"repo": repo,
+		"base": base,
+		"head": head,
+	})
+	if err != nil {
+		return "", false
+	}
+	mb := strings.ToLower(strings.TrimSpace(strVal(asMap(res)["merge_base_sha"])))
+	return mb, mb != ""
+}
+
+func (a *autoReviewApp) matchesTreeEquivalence(ctx context.Context, repo, base, reviewedSHA, headSHA string) bool {
+	if !isHexSHA(base) || !isHexSHA(reviewedSHA) || !isHexSHA(headSHA) {
+		return false
+	}
+	treeReviewed, ok := a.fetchCommitTree(ctx, repo, reviewedSHA)
+	if !ok {
+		return false
+	}
+	treeHead, ok := a.fetchCommitTree(ctx, repo, headSHA)
+	if !ok || treeReviewed != treeHead {
+		return false
+	}
+	mbReviewed, ok := a.fetchMergeBase(ctx, repo, base, reviewedSHA)
+	if !ok {
+		return false
+	}
+	mbHead, ok := a.fetchMergeBase(ctx, repo, base, headSHA)
+	if !ok || mbReviewed != mbHead {
+		return false
+	}
+	return true
+}
+
+func (a *autoReviewApp) evaluateReviews(
+	ctx context.Context,
+	pr map[string]any,
+	opts map[string]any,
+	repo, base, head, commitEquiv string,
+	findingSet map[string]bool,
+) string {
 	trusted, prAuthor := trustedSet(opts), strings.TrimSpace(lw(pr["author"]))
 	isTrusted := func(entry map[string]any) bool {
 		login := strings.TrimSpace(lw(entry["author"]))
@@ -332,23 +276,23 @@ func (a *autoReviewApp) evaluateRPC(_ context.Context, params map[string]any) (a
 		return (boolOpt(entry, "is_bot", false) || strings.HasSuffix(login, "[bot]")) && (prAuthor == "" || login != prAuthor)
 	}
 
-	type reviewItem struct{ ts, body, oid, rstate string }
+	type reviewItem struct{ ts, oid, state string }
 	var items []reviewItem
 	if revs, ok := pr["reviews"].([]any); ok {
 		for _, x := range revs {
-			if rv, ok := x.(map[string]any); ok && rv != nil {
-				stateUp := strings.ToUpper(strVal(rv["state"]))
-				if isTrusted(rv) && stateUp != "DISMISSED" {
-					items = append(items, reviewItem{strVal(rv["submitted_at"]), strVal(rv["body"]), strVal(rv["commit_oid"]), stateUp})
-				}
+			rv, ok := x.(map[string]any)
+			if !ok || rv == nil || !isTrusted(rv) {
+				continue
 			}
-		}
-	}
-	if cms, ok := pr["comments"].([]any); ok {
-		for _, x := range cms {
-			if cm, ok := x.(map[string]any); ok && cm != nil && isTrusted(cm) {
-				items = append(items, reviewItem{ts: strVal(cm["created_at"]), body: strVal(cm["body"])})
+			stateUp := strings.ToUpper(strings.TrimSpace(strVal(rv["state"])))
+			if stateUp == "DISMISSED" || stateUp == "PENDING" {
+				continue
 			}
+			items = append(items, reviewItem{
+				ts:    strVal(rv["submitted_at"]),
+				oid:   strings.ToLower(strings.TrimSpace(strVal(rv["commit_oid"]))),
+				state: stateUp,
+			})
 		}
 	}
 	sort.SliceStable(items, func(i, j int) bool {
@@ -360,90 +304,201 @@ func (a *autoReviewApp) evaluateRPC(_ context.Context, params map[string]any) (a
 		return ni < nj
 	})
 
-	type parsedMark struct {
-		hasMarker bool
-		sha       string
-		tree      string
-		patchID   string
-		verdict   string
-		rstate    string
-	}
-	findingSet, latest := map[string]bool{}, ""
-	var latestMark *parsedMark
+	exactVerdict := ""
+	latestVerdict := ""
+	latestOID := ""
 	for _, it := range items {
-		m, hasMarker, data := mkRe.FindStringSubmatch(it.body), false, map[string]any{}
-		if len(m) > 1 {
-			var parsed map[string]any
-			if json.Unmarshal([]byte(m[1]), &parsed) == nil && parsed != nil {
-				data, hasMarker = parsed, true
+		switch it.state {
+		case "CHANGES_REQUESTED":
+			if it.oid != "" {
+				findingSet[it.oid] = true
 			}
-		}
-		sha := strings.ToLower(firstNonEmpty(strVal(data["sha"]), it.oid))
-		verdict := ""
-		if hasMarker {
-			verdict = lw(data["verdict"])
-		} else if it.rstate == "CHANGES_REQUESTED" && strings.Contains(it.body, legacyMarker) {
-			verdict = "findings"
-		}
-		nonBlocking, _ := data["non_blocking"].(bool)
-		if !(hasMarker && nonBlocking) && (verdict == "findings" || (it.rstate == "CHANGES_REQUESTED" && hasMarker)) && sha != "" {
-			findingSet[sha] = true
-		}
-		if verdict != "" {
-			pm := parsedMark{
-				hasMarker: hasMarker,
-				sha:       sha,
-				verdict:   verdict,
-				rstate:    it.rstate,
+			latestVerdict = "FINDINGS"
+			latestOID = it.oid
+			if shaHit(it.oid, head) {
+				exactVerdict = "FINDINGS"
 			}
-			if hasMarker {
-				pm.tree = strings.ToLower(strings.TrimSpace(strVal(data["tree"])))
-				pm.patchID = strings.ToLower(strings.TrimSpace(strVal(data["patch_id"])))
-			}
-			latestMark = &pm
-			if shaHit(sha, head) {
-				latest = verdict
+		case "APPROVED":
+			latestVerdict = "CLEAN"
+			latestOID = it.oid
+			if shaHit(it.oid, head) {
+				exactVerdict = "CLEAN"
 			}
 		}
 	}
-	if latest == "" && latestMark != nil && latestMark.hasMarker && latestMark.rstate != "CHANGES_REQUESTED" && isPassingVerdict(latestMark.verdict) {
-		if matchesTreeOrPatchID(projectRoot, base, head, latestMark.sha, latestMark.tree, latestMark.patchID) {
-			latest = latestMark.verdict
+	if exactVerdict != "" {
+		return exactVerdict
+	}
+	if latestVerdict == "CLEAN" && commitEquiv == "tree" && latestOID != "" {
+		if a.matchesTreeEquivalence(ctx, repo, base, latestOID, head) {
+			return "CLEAN"
 		}
+	}
+	return "WAIT"
+}
+
+func evaluateCheckRuns(
+	pr map[string]any,
+	opts map[string]any,
+	head string,
+	findingSet map[string]bool,
+) (string, bool) {
+	checkName := strings.TrimSpace(lw(opts["check_run_name"]))
+	trustedSlugs := stringSet(opts["trusted_app_slugs"])
+	if checkName == "" || len(trustedSlugs) == 0 {
+		return "WAIT", false
+	}
+	allowNeutral := boolOpt(opts, "allow_neutral", false)
+
+	var hasCheck, hasFindings, hasInfra, hasNeedsOwner, hasWait, hasClean bool
+	if rawChecks, ok := pr["checks"].([]any); ok {
+		for _, item := range rawChecks {
+			c, ok := item.(map[string]any)
+			if !ok || c == nil || truthy(c["is_commit_status"]) {
+				continue
+			}
+			if strings.TrimSpace(lw(c["name"])) != checkName {
+				continue
+			}
+			slug := strings.TrimSpace(lw(c["app_slug"]))
+			if slug == "" || !trustedSlugs[slug] {
+				continue
+			}
+			hasCheck = true
+			st := strings.TrimSpace(lw(c["status"]))
+			conc := strings.TrimSpace(lw(c["conclusion"]))
+			if st == "queued" || st == "in_progress" || (st != "completed" && st != "complete") {
+				hasWait = true
+				continue
+			}
+			switch conc {
+			case "success":
+				hasClean = true
+			case "failure", "action_required":
+				hasFindings = true
+				if head != "" {
+					findingSet[head] = true
+				}
+			case "neutral":
+				if allowNeutral {
+					hasClean = true
+				} else {
+					hasNeedsOwner = true
+				}
+			case "timed_out", "cancelled", "stale", "startup_failure":
+				hasInfra = true
+			default:
+				hasWait = true
+			}
+		}
+	}
+	if !hasCheck {
+		return "WAIT", false
+	}
+	switch {
+	case hasFindings:
+		return "FINDINGS", true
+	case hasInfra:
+		return "BLOCKED_INFRA", true
+	case hasNeedsOwner:
+		return "NEEDS_OWNER", true
+	case hasWait:
+		return "WAIT", true
+	case hasClean:
+		return "CLEAN", true
+	default:
+		return "WAIT", true
+	}
+}
+
+func combineStatuses(mode, reviewStatus, checkStatus string, hasCheck bool) string {
+	switch mode {
+	case "review":
+		return reviewStatus
+	case "check_run":
+		return checkStatus
+	case "both":
+		switch {
+		case reviewStatus == "FINDINGS" || checkStatus == "FINDINGS":
+			return "FINDINGS"
+		case reviewStatus == "BLOCKED_INFRA" || checkStatus == "BLOCKED_INFRA":
+			return "BLOCKED_INFRA"
+		case reviewStatus == "NEEDS_OWNER" || checkStatus == "NEEDS_OWNER":
+			return "NEEDS_OWNER"
+		case reviewStatus == "CLEAN" && checkStatus == "CLEAN":
+			return "CLEAN"
+		default:
+			return "WAIT"
+		}
+	default: // "any"
+		switch {
+		case reviewStatus == "FINDINGS" || checkStatus == "FINDINGS":
+			return "FINDINGS"
+		case reviewStatus == "BLOCKED_INFRA" || checkStatus == "BLOCKED_INFRA":
+			return "BLOCKED_INFRA"
+		case reviewStatus == "NEEDS_OWNER" || checkStatus == "NEEDS_OWNER":
+			return "NEEDS_OWNER"
+		case hasCheck && checkStatus == "WAIT":
+			return "WAIT"
+		case reviewStatus == "CLEAN" || checkStatus == "CLEAN":
+			return "CLEAN"
+		default:
+			return "WAIT"
+		}
+	}
+}
+
+func (a *autoReviewApp) evaluateRPC(ctx context.Context, params map[string]any) (any, error) {
+	pr, ok := params["pr"].(map[string]any)
+	if !ok || pr == nil {
+		return nil, sdk.ErrInvalidParams("missing pr")
+	}
+	ctxMap := asMap(params["context"])
+	opts := a.mergeOpts(ctxMap)
+	repo := firstNonEmpty(strVal(ctxMap["repo"]), strVal(pr["repo"]), a.defaultRepo)
+	head := strings.ToLower(strings.TrimSpace(firstNonEmpty(strVal(ctxMap["head_sha"]), strVal(pr["head_sha"]))))
+	base := strings.ToLower(strings.TrimSpace(firstNonEmpty(strVal(ctxMap["base_sha"]), strVal(pr["base_sha"]))))
+
+	mode := strings.ToLower(strings.TrimSpace(strVal(opts["mode"])))
+	if mode == "" {
+		mode = "any"
+	}
+	commitEquiv := strings.ToLower(strings.TrimSpace(strVal(opts["commit_equivalence"])))
+	if commitEquiv == "" {
+		commitEquiv = "tree"
 	}
 
+	findingSet := map[string]bool{}
+	reviewStatus := "WAIT"
+	if mode != "check_run" {
+		reviewStatus = a.evaluateReviews(ctx, pr, opts, repo, base, head, commitEquiv, findingSet)
+	}
+	checkStatus, hasCheck := "WAIT", false
+	if mode != "review" {
+		checkStatus, hasCheck = evaluateCheckRuns(pr, opts, head, findingSet)
+	}
+
+	status := combineStatuses(mode, reviewStatus, checkStatus, hasCheck)
 	fcs := make([]string, 0, len(findingSet))
 	for sha := range findingSet {
 		fcs = append(fcs, sha)
 	}
 	sort.Strings(fcs)
 
-	status := "WAIT"
-	switch latest {
-	case "clean":
-		status = "CLEAN"
-	case "skipped_low_risk":
-		if allowSkippedLowRisk {
-			status = "CLEAN"
-		} else {
-			status = "NEEDS_OWNER"
-		}
-	case "findings":
-		status = "FINDINGS"
-	case "refused_size":
-		status = "REFUSED_SIZE"
+	reason := strings.ToLower(status)
+	if status == "WAIT" {
+		reason = "awaiting"
 	}
 	return map[string]any{
 		"status":          status,
-		"reason":          firstNonEmpty(latest, "awaiting"),
+		"reason":          reason,
 		"finding_commits": fcs,
 		"health":          passiveHealth(),
 	}, nil
 }
 
-func (a *autoReviewApp) formatRollupBypassMarker(_ context.Context, params map[string]any) (any, error) {
-	marker := fmt.Sprintf(`<!-- auto-review: {"sha":"%s","verdict":"clean","source":"pr-gate-rollup","slices":%d} -->`, strVal(params["head_sha"]), intOpt(params, "slice_count", 0))
-	return map[string]any{"marker": marker}, nil
+func (a *autoReviewApp) formatRollupBypassMarker(_ context.Context, _ map[string]any) (any, error) {
+	return map[string]any{"marker": nil}, nil
 }
 
 func main() {
