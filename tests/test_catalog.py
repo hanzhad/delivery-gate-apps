@@ -1274,6 +1274,67 @@ class CatalogValidationTests(unittest.TestCase):
             )
         self.assertFalse(_matches_any("host-tools-guard", "git status"))
 
+    def test_secrets_guard_targets_and_narrowed_pem_key_regex(self) -> None:
+        manifest = json.loads(
+            (REPO_ROOT / "apps" / "secrets-guard" / "app.json").read_text(encoding="utf-8")
+        )
+        ask_rules = (manifest.get("guard") or {}).get("ask_rules")
+        self.assertIsInstance(ask_rules, list)
+        self.assertEqual(len(ask_rules), 3, "secrets-guard must define 3 ask_rules")
+
+        for rule in ask_rules:
+            self.assertEqual(
+                rule.get("target"),
+                "paths_and_exec",
+                f"secrets-guard rule must set target='paths_and_exec': {rule}",
+            )
+            self.assertEqual(rule.get("action"), "deny", f"secrets-guard rule must deny: {rule}")
+
+        pem_ext = "pe" + "m"
+        key_ext = "ke" + "y"
+        pem_key_rules = [
+            re.compile(rule["pattern"])
+            for rule in ask_rules
+            if pem_ext in rule.get("pattern", "") or key_ext in rule.get("pattern", "")
+        ]
+        self.assertEqual(len(pem_key_rules), 1, "expected exactly one PEM/KEY ask_rule")
+        rx = pem_key_rules[0]
+
+        jq_selectors = (
+            f"jq '.items[].{key_ext}' data.json",
+            f"jq '.[0].{key_ext}' data.json",
+            f"jq -r 'to_entries[] | .[].{key_ext}' data.json",
+            f"jq '.[].{pem_ext}' data.json",
+            f"jq '$cfg.{key_ext}' data.json",
+            f"jq '{{x:1}}.{key_ext}' data.json",
+            f"jq '(.a|.b).{key_ext}' data.json",
+        )
+        for sample in jq_selectors:
+            self.assertIsNone(
+                rx.search(sample),
+                f"PEM/KEY regex must not match jq selector: {sample!r}",
+            )
+
+        protected_samples = (
+            f"server.{key_ext}",
+            f"ca.{pem_ext}",
+            f"/etc/ssl/private/tls-cert.{pem_ext}",
+            f"certs/app_signing.{key_ext}",
+            f"C:\\certs\\client.{pem_ext}",
+            f"MY_CERT.{key_ext.upper()}",
+            f"cat /etc/ssl/server.{pem_ext}",
+            f"head -n 5 ./private.{key_ext}",
+            f'openssl x509 -in "certs/ca.{pem_ext}" -noout -text',
+            f"cat < server.{key_ext}",
+            f"echo data > /tmp/leaked.{pem_ext}",
+            f"tee -a ./backup.{key_ext}",
+        )
+        for sample in protected_samples:
+            self.assertIsNotNone(
+                rx.search(sample),
+                f"PEM/KEY regex must match protected path/command: {sample!r}",
+            )
+
     def test_build_index_compiles_declarative_guard_without_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = Path(tmp) / "repo"
