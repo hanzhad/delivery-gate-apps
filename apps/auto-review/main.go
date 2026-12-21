@@ -2,10 +2,12 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,6 +21,7 @@ const legacyMarker = "Automated review. Not an approval."
 
 var (
 	mkRe      = regexp.MustCompile(`(?s)<!--\s*auto-review:\s*(\{.*?\})\s*-->`)
+	hexSHARe  = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 	tsLayouts = []string{
 		time.RFC3339Nano, time.RFC3339,
 		"2006-01-02 15:04:05.999999999Z07:00", "2006-01-02 15:04:05Z07:00",
@@ -103,6 +106,88 @@ func shaHit(sha, head string) bool {
 	return sha != "" && head != "" && len(sha) >= 7 && (strings.HasPrefix(head, sha) || strings.HasPrefix(sha, head))
 }
 
+func isHexSHA(s string) bool {
+	return hexSHARe.MatchString(s)
+}
+
+func isPassingVerdict(v string) bool {
+	return v == "clean" || v == "skipped_low_risk"
+}
+
+func gitOutput(dir string, args ...string) (string, bool) {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	return strings.ToLower(strings.TrimSpace(string(out))), true
+}
+
+func computeGitHeadTree(dir, head string) string {
+	if !isHexSHA(head) {
+		return ""
+	}
+	out, ok := gitOutput(dir, "rev-parse", "--verify", head+"^{tree}")
+	if !ok {
+		return ""
+	}
+	return out
+}
+
+func computeGitMergeBase(dir, a, b string) string {
+	if !isHexSHA(a) || !isHexSHA(b) {
+		return ""
+	}
+	out, ok := gitOutput(dir, "merge-base", a, b)
+	if !ok {
+		return ""
+	}
+	return out
+}
+
+func computeGitPatchID(dir, base, head string) string {
+	if !isHexSHA(base) || !isHexSHA(head) {
+		return ""
+	}
+	diffCmd := exec.Command("git", "-C", dir, "diff", "--no-ext-diff", "--no-textconv", base+"..."+head)
+	diffOut, err := diffCmd.Output()
+	if err != nil || len(bytes.TrimSpace(diffOut)) == 0 {
+		return ""
+	}
+	pidCmd := exec.Command("git", "patch-id", "--stable")
+	pidCmd.Stdin = bytes.NewReader(diffOut)
+	pidOut, err := pidCmd.Output()
+	if err != nil {
+		return ""
+	}
+	fields := strings.Fields(string(pidOut))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.ToLower(fields[0])
+}
+
+func matchesTreeOrPatchID(projectRoot, base, head, markSHA, markTree, markPatchID string) bool {
+	if projectRoot == "" || !isHexSHA(base) || !isHexSHA(head) {
+		return false
+	}
+	if markTree != "" && isHexSHA(markTree) && isHexSHA(markSHA) {
+		mbMark := computeGitMergeBase(projectRoot, base, markSHA)
+		mbHead := computeGitMergeBase(projectRoot, base, head)
+		if mbMark != "" && mbMark == mbHead {
+			if curTree := computeGitHeadTree(projectRoot, head); curTree != "" && curTree == markTree {
+				return true
+			}
+		}
+	}
+	if markPatchID != "" && isHexSHA(markPatchID) {
+		if curPatchID := computeGitPatchID(projectRoot, base, head); curPatchID != "" && curPatchID == markPatchID {
+			return true
+		}
+	}
+	return false
+}
+
 func parseTSKey(raw string) (int, int64) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -153,9 +238,10 @@ func passiveHealth() map[string]any {
 }
 
 type autoReviewApp struct {
-	sdkApp      *sdk.App
-	defaultOpts map[string]any
-	defaultRepo string
+	sdkApp             *sdk.App
+	defaultOpts        map[string]any
+	defaultRepo        string
+	defaultProjectRoot string
 }
 
 func newAutoReviewApp() *autoReviewApp {
@@ -167,6 +253,7 @@ func newAutoReviewApp() *autoReviewApp {
 	}
 	a.sdkApp.OnInitialize = func(_ map[string]any) error {
 		a.defaultRepo = strVal(a.sdkApp.Config["repo"])
+		a.defaultProjectRoot = strVal(a.sdkApp.Config["project_root"])
 		a.defaultOpts = maps.Clone(asMap(a.sdkApp.Config["options"]))
 		return nil
 	}
@@ -208,6 +295,12 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 	ctxMap := asMap(params["context"])
 	opts := a.mergeOpts(ctxMap)
 	head := strings.ToLower(firstNonEmpty(strVal(ctxMap["head_sha"]), strVal(pr["head_sha"])))
+	base := strings.ToLower(firstNonEmpty(strVal(ctxMap["base_sha"]), strVal(pr["base_sha"])))
+	projectRoot := firstNonEmpty(
+		strVal(ctxMap["project_root"]),
+		strVal(asMap(ctxMap["config"])["project_root"]),
+		a.defaultProjectRoot,
+	)
 	allowSkippedLowRisk := boolOpt(opts, "allow_skipped_low_risk", false)
 	trusted, prAuthor := trustedSet(opts), strings.TrimSpace(lw(pr["author"]))
 	isTrusted := func(entry map[string]any) bool {
@@ -249,7 +342,16 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 		return ni < nj
 	})
 
+	type parsedMark struct {
+		hasMarker bool
+		sha       string
+		tree      string
+		patchID   string
+		verdict   string
+		rstate    string
+	}
 	findingSet, latest := map[string]bool{}, ""
+	var latestMark *parsedMark
 	for _, it := range items {
 		m, hasMarker, data := mkRe.FindStringSubmatch(it.body), false, map[string]any{}
 		if len(m) > 1 {
@@ -269,8 +371,26 @@ func (a *autoReviewApp) evaluate(params map[string]any) (any, error) {
 		if !(hasMarker && nonBlocking) && (verdict == "findings" || (it.rstate == "CHANGES_REQUESTED" && hasMarker)) && sha != "" {
 			findingSet[sha] = true
 		}
-		if verdict != "" && shaHit(sha, head) {
-			latest = verdict
+		if verdict != "" {
+			pm := parsedMark{
+				hasMarker: hasMarker,
+				sha:       sha,
+				verdict:   verdict,
+				rstate:    it.rstate,
+			}
+			if hasMarker {
+				pm.tree = strings.ToLower(strings.TrimSpace(strVal(data["tree"])))
+				pm.patchID = strings.ToLower(strings.TrimSpace(strVal(data["patch_id"])))
+			}
+			latestMark = &pm
+			if shaHit(sha, head) {
+				latest = verdict
+			}
+		}
+	}
+	if latest == "" && latestMark != nil && latestMark.hasMarker && latestMark.rstate != "CHANGES_REQUESTED" && isPassingVerdict(latestMark.verdict) {
+		if matchesTreeOrPatchID(projectRoot, base, head, latestMark.sha, latestMark.tree, latestMark.patchID) {
+			latest = latestMark.verdict
 		}
 	}
 
