@@ -62,6 +62,7 @@ DECLARATIVE_GUARD_APPS = DECLARATIVE_ASK_RULE_GUARD_APPS | DECLARATIVE_BARRIER_G
 PURE_SKILL_APPS = frozenset(
     {
         "fast-tests",
+        "pr-slicing",
         "skill-authoring",
         "test-audit",
         "ui-architecture",
@@ -128,7 +129,7 @@ class CatalogValidationTests(unittest.TestCase):
         )
         self.assertEqual(len(APP_ENTRYPOINTS), 24)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
-        self.assertEqual(len(PURE_SKILL_APPS), 5)
+        self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
             all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
             "Every catalog app entrypoint must be a Go main.go file",

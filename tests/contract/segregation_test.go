@@ -42,6 +42,7 @@ var expectedCatalogApps = []string{
 	"local-worktree",
 	"pr-auto-assign",
 	"pr-policy",
+	"pr-slicing",
 	"release-receipt-gate",
 	"secrets-guard",
 	"self-review",
@@ -67,6 +68,7 @@ var declarativeGuardApps = map[string]bool{
 
 var pureSkillApps = map[string]bool{
 	"fast-tests":      true,
+	"pr-slicing":      true,
 	"skill-authoring": true,
 	"test-audit":      true,
 	"ui-architecture": true,
