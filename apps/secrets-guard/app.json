@@ -36,7 +36,7 @@
       {
         "action": "deny",
         "target": "paths_and_exec",
-        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\])(?:[^\\s'\"(=/:\\\\[\\]{}|$]*[A-Za-z0-9_-])[.](?:pem|key)(?:[\\s'\",;)]|$)",
+        "pattern": "(?i)(?:^|[\\s'\"(=/:\\\\])(?:[A-Za-z0-9_-]|[^\\s'\"(=/:\\\\[\\]{}|$.][^\\s'\"(=/:\\\\[\\]{}|$]*[A-Za-z0-9_-])[.](?:pem|key)(?:[\\s'\",;)]|$)",
         "reason": "Private key or certificate (*.pem, *.key) is protected by secrets-guard"
       }
     ]

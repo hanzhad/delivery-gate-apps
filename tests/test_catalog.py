@@ -1308,6 +1308,10 @@ class CatalogValidationTests(unittest.TestCase):
             f"jq '$cfg.{key_ext}' data.json",
             f"jq '{{x:1}}.{key_ext}' data.json",
             f"jq '(.a|.b).{key_ext}' data.json",
+            f"jq .data.{key_ext} f.json",
+            f"jq -r .data.{key_ext} cfg.json",
+            f"jq '.a.{pem_ext}' f.json",
+            f"jq '.a.{key_ext}' x.json",
         )
         for sample in jq_selectors:
             self.assertIsNone(
