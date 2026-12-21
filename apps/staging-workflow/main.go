@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 type stagingRecord struct {
@@ -22,32 +23,40 @@ type stagingRecord struct {
 	VerifiedCommits []string `json:"verified_commits"`
 }
 
+var stagingActions = map[string]any{
+	"staging_init":         map[string]any{"description": "Register a staging branch"},
+	"staging_check":        map[string]any{"description": "Verify a staging branch"},
+	"staging_record_merge": map[string]any{"description": "Record a verified merge commit"},
+	"staging_rollup_check": map[string]any{"description": "Verify staging rollup commits"},
+}
+
 type stagingApp struct{ stateDir, repo, defaultBranch string }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{Name: "staging-workflow", Version: "0.1.0", Provides: []string{"hooks", "guard"}})
-	st := &stagingApp{defaultBranch: "main"}
-	app.OnInitialize = func(_ map[string]any) error {
-		st.repo, st.defaultBranch = strVal(app.Config["repo"]), firstNonEmpty(strVal(app.Config["default_branch"]), "main")
-		if sd := firstNonEmpty(app.Env["state_dir"], app.Env["PR_GATE_STATE_DIR"], os.Getenv("PR_GATE_STATE_DIR")); sd != "" {
-			st.stateDir = sd
-		} else if dg := strings.TrimSpace(os.Getenv("DELIVERY_GATE_HOME")); dg != "" {
-			st.stateDir = filepath.Join(dg, "state")
-		} else {
-			home, _ := os.UserHomeDir()
-			st.stateDir = filepath.Join(firstNonEmpty(home, "."), ".delivery-gate", "state")
-		}
-		return nil
+var (
+	_ sdk.Hooks       = (*stagingApp)(nil)
+	_ sdk.Guard       = (*stagingApp)(nil)
+	_ sdk.Initializer = (*stagingApp)(nil)
+)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "staging-workflow", Version: "0.1.0", Actions: stagingActions}
+}
+
+func newApp() *stagingApp { return &stagingApp{defaultBranch: "main"} }
+
+func (a *stagingApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg, _ := params["config"].(map[string]any)
+	env, _ := params["env"].(map[string]any)
+	a.repo, a.defaultBranch = strVal(cfg["repo"]), firstNonEmpty(strVal(cfg["default_branch"]), "main")
+	if sd := firstNonEmpty(strVal(env["state_dir"]), strVal(env["PR_GATE_STATE_DIR"]), os.Getenv("PR_GATE_STATE_DIR")); sd != "" {
+		a.stateDir = sd
+	} else if dg := strings.TrimSpace(os.Getenv("DELIVERY_GATE_HOME")); dg != "" {
+		a.stateDir = filepath.Join(dg, "state")
+	} else {
+		home, _ := os.UserHomeDir()
+		a.stateDir = filepath.Join(firstNonEmpty(home, "."), ".delivery-gate", "state")
 	}
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": map[string]any{
-			"staging_init": map[string]any{"description": "Register a staging branch"}, "staging_check": map[string]any{"description": "Verify a staging branch"},
-			"staging_record_merge": map[string]any{"description": "Record a verified merge commit"}, "staging_rollup_check": map[string]any{"description": "Verify staging rollup commits"},
-		}}, nil
-	})
-	app.Register("action.run", st.actionRun)
-	app.Register("guard.eval", st.guardEval)
-	return app
+	return nil
 }
 
 func (a *stagingApp) recordPath(repo, branch string) string {
@@ -90,37 +99,37 @@ func (a *stagingApp) listBranches(repo string) map[string]bool {
 	return out
 }
 
-func (a *stagingApp) actionRun(params map[string]any) (any, error) {
+func (a *stagingApp) RunAction(_ context.Context, act string, params map[string]any) (sdk.HookOutcome, error) {
 	args, _ := params["args"].(map[string]any)
 	event, _ := params["event"].(map[string]any)
 	src := args
 	if src == nil {
 		src = event
 	}
-	switch act := strVal(params["action"]); act {
+	switch act = strings.TrimSpace(act); act {
 	case "staging_init":
 		repo, br, def := firstNonEmpty(strVal(src["repo"]), a.repo), strVal(src["branch"]), firstNonEmpty(strVal(src["default_branch"]), a.defaultBranch, "main")
 		if repo == "" || br == "" || br == def {
-			return nil, sdk.InvalidParamsError("invalid repo or staging branch", nil)
+			return sdk.HookOutcome{}, sdk.ErrInvalidParams("invalid repo or staging branch")
 		}
 		rec := &stagingRecord{Repo: repo, StagingBranch: br, DefaultBranch: def, BaseOID: strVal(src["base_oid"]), VerifiedCommits: []string{}}
 		if err := a.saveRecord(rec); err != nil {
-			return nil, sdk.BlockedInfraError(err.Error(), nil)
+			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 		}
-		return map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "base_oid": rec.BaseOID}, nil
+		return sdk.HookOutcome{Extra: map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "base_oid": rec.BaseOID}}, nil
 	case "staging_check":
 		repo, br, def := firstNonEmpty(strVal(src["repo"]), a.repo), strVal(src["branch"]), firstNonEmpty(strVal(src["default_branch"]), a.defaultBranch, "main")
 		if br == "" || br == def {
-			return map[string]any{"valid": false, "reason": "staging branch must not be empty or default_branch"}, nil
+			return sdk.HookOutcome{Reason: "staging branch must not be empty or default_branch", Extra: map[string]any{"valid": false}}, nil
 		}
 		rec, err := a.loadRecord(repo, br)
 		if err != nil {
-			return nil, sdk.BlockedInfraError(err.Error(), nil)
+			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 		}
 		if rec == nil {
-			return map[string]any{"valid": false, "reason": "staging branch is not registered"}, nil
+			return sdk.HookOutcome{Reason: "staging branch is not registered", Extra: map[string]any{"valid": false}}, nil
 		}
-		return map[string]any{"valid": true, "staging_branch": rec.StagingBranch, "base_oid": rec.BaseOID, "verified_commits": len(rec.VerifiedCommits)}, nil
+		return sdk.HookOutcome{Extra: map[string]any{"valid": true, "staging_branch": rec.StagingBranch, "base_oid": rec.BaseOID, "verified_commits": len(rec.VerifiedCommits)}}, nil
 	case "staging_record_merge":
 		if event != nil {
 			src = event
@@ -132,44 +141,44 @@ func (a *stagingApp) actionRun(params map[string]any) (any, error) {
 		}
 		return a.handleRollupCheck(src)
 	default:
-		return nil, sdk.NewError("UNKNOWN_ACTION", "unknown action: "+act, nil)
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", "unknown action: "+act, nil)
 	}
 }
 
-func (a *stagingApp) handleRecordMerge(src map[string]any) (any, error) {
+func (a *stagingApp) handleRecordMerge(src map[string]any) (sdk.HookOutcome, error) {
 	repo, baseBr, sha := firstNonEmpty(strVal(src["repo"]), a.repo), strVal(src["base_branch"]), strVal(src["merge_commit_sha"])
 	rec, err := a.loadRecord(repo, baseBr)
 	if err != nil {
-		return nil, sdk.BlockedInfraError(err.Error(), nil)
+		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 	}
 	if rec == nil {
-		return map[string]any{"decision": "continue", "recorded": false}, nil
+		return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"recorded": false}}, nil
 	}
 	if sha != "" && !slices.Contains(rec.VerifiedCommits, sha) {
 		rec.VerifiedCommits = append(rec.VerifiedCommits, sha)
 		if err := a.saveRecord(rec); err != nil {
-			return nil, sdk.BlockedInfraError(err.Error(), nil)
+			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 		}
 	}
-	return map[string]any{"decision": "continue", "recorded": sha != "", "staging_branch": baseBr, "merge_commit_sha": sha}, nil
+	return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"recorded": sha != "", "staging_branch": baseBr, "merge_commit_sha": sha}}, nil
 }
 
-func (a *stagingApp) handleRollupCheck(src map[string]any) (any, error) {
+func (a *stagingApp) handleRollupCheck(src map[string]any) (sdk.HookOutcome, error) {
 	pr, _ := src["pr"].(map[string]any)
 	if pr == nil {
-		return map[string]any{"decision": "continue", "is_rollup": false}, nil
+		return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"is_rollup": false}}, nil
 	}
 	repo := firstNonEmpty(strVal(pr["repo"]), strVal(src["repo"]), a.repo)
 	headRef, baseRef, baseSHA := strVal(pr["head_ref"]), strVal(pr["base_ref"]), strVal(pr["base_sha"])
 	rec, err := a.loadRecord(repo, headRef)
 	if err != nil {
-		return nil, sdk.BlockedInfraError(err.Error(), nil)
+		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 	}
 	if rec == nil {
-		return map[string]any{"decision": "continue", "is_rollup": false}, nil
+		return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"is_rollup": false}}, nil
 	}
 	if rec.DefaultBranch != "" && baseRef != "" && baseRef != rec.DefaultBranch {
-		return map[string]any{"decision": "tighten", "is_rollup": false, "reason": "staging rollup must target default branch"}, nil
+		return sdk.HookOutcome{Decision: "tighten", Reason: "staging rollup must target default branch", Extra: map[string]any{"is_rollup": false}}, nil
 	}
 	verified, ancestors := map[string]bool{}, map[string]bool{rec.BaseOID: rec.BaseOID != "", baseSHA: baseSHA != ""}
 	for _, c := range rec.VerifiedCommits {
@@ -188,17 +197,17 @@ func (a *stagingApp) handleRollupCheck(src map[string]any) (any, error) {
 			ancestors[sha] = true
 			continue
 		}
-		return map[string]any{"decision": "tighten", "is_rollup": false, "reason": fmt.Sprintf("unverified commit %s on staging branch %s", sha, headRef)}, nil
+		return sdk.HookOutcome{Decision: "tighten", Reason: fmt.Sprintf("unverified commit %s on staging branch %s", sha, headRef), Extra: map[string]any{"is_rollup": false}}, nil
 	}
-	return map[string]any{"decision": "continue", "is_rollup": true, "staging_branch": headRef}, nil
+	return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"is_rollup": true, "staging_branch": headRef}}, nil
 }
 
-func (a *stagingApp) guardEval(params map[string]any) (any, error) {
+func (a *stagingApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
 	ctxMap, _ := params["context"].(map[string]any)
 	branches := a.listBranches(firstNonEmpty(strVal(ctxMap["repo"]), a.repo))
 	pushArgs, ok := gitPushArgs(strSlice(params["tokens"]))
 	if len(branches) == 0 || !ok {
-		return sdk.GuardNoMatchResult(), nil
+		return sdk.GuardResult{}, nil
 	}
 	var pos []string
 	hasTags := false
@@ -245,17 +254,17 @@ func (a *stagingApp) guardEval(params map[string]any) (any, error) {
 		if pendingAsk {
 			return sdk.GuardAskResult("symbolic git push with unknown current branch while staging branches are active"), nil
 		}
-		return sdk.GuardNoMatchResult(), nil
+		return sdk.GuardResult{}, nil
 	}
 	if hasTags {
-		return sdk.GuardNoMatchResult(), nil
+		return sdk.GuardResult{}, nil
 	}
 	if cur := strVal(ctxMap["branch"]); cur == "" {
 		return sdk.GuardAskResult("implicit git push with unknown current branch while staging branches are active"), nil
 	} else if branches[cur] {
 		return sdk.GuardDenyResult("direct push to staging branch " + cur + " is blocked"), nil
 	}
-	return sdk.GuardNoMatchResult(), nil
+	return sdk.GuardResult{}, nil
 }
 
 func gitPushArgs(tokens []string) ([]string, bool) {
@@ -300,4 +309,4 @@ func strSlice(v any) []string {
 	return out
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }

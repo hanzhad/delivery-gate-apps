@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -11,11 +12,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-var verifyReceiptActions = map[string]map[string]any{
-	"verify_receipt": {
+var verifyReceiptActions = map[string]any{
+	"verify_receipt": map[string]any{
 		"read_only":   true,
 		"mutating":    false,
 		"description": "Verify a merge or gate receipt before workspace release.",
@@ -46,11 +47,11 @@ func asStr(v any) string {
 	return fmt.Sprint(v)
 }
 
-func tightenReceipt(status, reason string, details map[string]any) map[string]any {
-	return map[string]any{
-		"decision": "tighten",
-		"reason":   reason,
-		"verdict": map[string]any{
+func tightenReceipt(status, reason string, details map[string]any) sdk.HookOutcome {
+	return sdk.HookOutcome{
+		Decision: "tighten",
+		Reason:   reason,
+		Verdict: map[string]any{
 			"exit_code": 3, "status": status, "allow_admin": false, "reason": reason, "details": details,
 		},
 	}
@@ -85,43 +86,46 @@ func readReceiptCandidate(stateDir, repo, headSHA string) ([]byte, string, error
 	return nil, "", os.ErrNotExist
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{Name: "release-receipt-gate", Version: "0.1.0", Provides: []string{"hooks"}, Actions: verifyReceiptActions})
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": verifyReceiptActions}, nil
-	})
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
-		if _, ok := verifyReceiptActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
-		}
-		event := asMap(params["event"])
-		repo := strings.TrimSpace(asStr(event["repo"]))
-		headSHA := strings.TrimSpace(asStr(event["head_sha"]))
-		stateDir := resolveStateDir(event)
-		details := map[string]any{"repo": repo, "head_sha": headSHA}
-		if repo == "" || headSHA == "" || stateDir == "" {
-			return tightenReceipt("RECEIPT_MISSING", "missing receipt lookup parameters", details), nil
-		}
-		raw, path, err := readReceiptCandidate(stateDir, repo, headSHA)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				return tightenReceipt("RECEIPT_MISSING", "no release receipt found", details), nil
-			}
-			details["path"] = path
-			return tightenReceipt("RECEIPT_INVALID", fmt.Sprintf("read receipt failed: %v", err), details), nil
-		}
-		details["path"] = path
-		var rec receiptRecord
-		if err := json.Unmarshal(raw, &rec); err != nil {
-			return tightenReceipt("RECEIPT_INVALID", fmt.Sprintf("invalid receipt JSON: %v", err), details), nil
-		}
-		if rec.Schema != 1 || !rec.AllowRelease || rec.Repo != repo || rec.HeadSHA != headSHA {
-			return tightenReceipt("RECEIPT_INVALID", "receipt does not authorize release for this repository and commit", details), nil
-		}
-		return map[string]any{"decision": "continue", "reason": "receipt verified", "verdict": nil}, nil
-	})
-	return app
+type receiptApp struct{}
+
+var _ sdk.Hooks = (*receiptApp)(nil)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "release-receipt-gate", Version: "0.1.0", Actions: verifyReceiptActions}
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func newApp() *receiptApp { return &receiptApp{} }
+
+func (a *receiptApp) RunAction(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	action = strings.TrimSpace(action)
+	if _, ok := verifyReceiptActions[action]; !ok {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+	}
+	event := asMap(params["event"])
+	repo := strings.TrimSpace(asStr(event["repo"]))
+	headSHA := strings.TrimSpace(asStr(event["head_sha"]))
+	stateDir := resolveStateDir(event)
+	details := map[string]any{"repo": repo, "head_sha": headSHA}
+	if repo == "" || headSHA == "" || stateDir == "" {
+		return tightenReceipt("RECEIPT_MISSING", "missing receipt lookup parameters", details), nil
+	}
+	raw, path, err := readReceiptCandidate(stateDir, repo, headSHA)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return tightenReceipt("RECEIPT_MISSING", "no release receipt found", details), nil
+		}
+		details["path"] = path
+		return tightenReceipt("RECEIPT_INVALID", fmt.Sprintf("read receipt failed: %v", err), details), nil
+	}
+	details["path"] = path
+	var rec receiptRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return tightenReceipt("RECEIPT_INVALID", fmt.Sprintf("invalid receipt JSON: %v", err), details), nil
+	}
+	if rec.Schema != 1 || !rec.AllowRelease || rec.Repo != repo || rec.HeadSHA != headSHA {
+		return tightenReceipt("RECEIPT_INVALID", "receipt does not authorize release for this repository and commit", details), nil
+	}
+	return sdk.HookOutcome{Decision: "continue", Reason: "receipt verified"}, nil
+}
+
+func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }

@@ -2,21 +2,22 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"os"
 	"strings"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-var starterActions = map[string]map[string]any{
-	"echo": {
+var starterActions = map[string]any{
+	"echo": map[string]any{
 		"read_only":   true,
 		"mutating":    false,
 		"description": "Echo hook stage and event metadata without modifying files.",
 	},
-	"check": {
+	"check": map[string]any{
 		"read_only":   true,
 		"mutating":    false,
 		"description": "Scan added diff lines for configured forbidden substrings.",
@@ -97,96 +98,95 @@ func extractForbidden(raw any) []string {
 	return out
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:     "starter",
-		Version:  "0.3.0",
-		Provides: []string{"hooks"},
-		Actions:  starterActions,
-	})
+type starterApp struct {
+	defaultOpts map[string]any
+}
 
-	defaultOpts := map[string]any{}
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultOpts = mergeMaps(asMap(app.Config["options"]))
-		return nil
+var (
+	_ sdk.Hooks       = (*starterApp)(nil)
+	_ sdk.Initializer = (*starterApp)(nil)
+)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "starter", Version: "0.3.0", Actions: starterActions}
+}
+
+func newApp() *starterApp { return &starterApp{defaultOpts: map[string]any{}} }
+
+func (a *starterApp) Initialize(_ context.Context, params map[string]any) error {
+	a.defaultOpts = mergeMaps(asMap(asMap(params["config"])["options"]))
+	return nil
+}
+
+func (a *starterApp) RunAction(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	action = strings.TrimSpace(action)
+	if _, ok := starterActions[action]; !ok {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
 	}
 
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": starterActions}, nil
-	})
+	event := asMap(params["event"])
+	opts := mergeMaps(a.defaultOpts, asMap(event["options"]), asMap(params["options"]))
 
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
-		if _, ok := starterActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
-		}
-
-		event := asMap(params["event"])
-		opts := mergeMaps(defaultOpts, asMap(event["options"]), asMap(params["options"]))
-
-		if action == "echo" {
-			stage := asStr(event["stage"])
-			when := asStr(event["when"])
-			return map[string]any{
-				"decision": "continue",
-				"reason":   strings.TrimSpace(fmt.Sprintf("starter:echo stage=%s when=%s", stage, when)),
-				"verdict":  nil,
+	if action == "echo" {
+		stage := asStr(event["stage"])
+		when := asStr(event["when"])
+		return sdk.HookOutcome{
+			Decision: "continue",
+			Reason:   strings.TrimSpace(fmt.Sprintf("starter:echo stage=%s when=%s", stage, when)),
+			Extra: map[string]any{
 				"echo": map[string]any{
 					"stage":   stage,
 					"when":    when,
 					"repo":    asStr(event["repo"]),
 					"options": opts,
 				},
-			}, nil
-		}
+			},
+		}, nil
+	}
 
-		text := extractDiffText(params, event)
-		forbidden := extractForbidden(opts["forbidden_substrings"])
-		requireClean, _ := opts["require_clean"].(bool)
+	text := extractDiffText(params, event)
+	forbidden := extractForbidden(opts["forbidden_substrings"])
+	requireClean, _ := opts["require_clean"].(bool)
 
-		findings := []string{}
-		for idx, line := range splitLines(text) {
-			if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
-				content := line[1:]
-				for _, token := range forbidden {
-					if strings.Contains(content, token) {
-						findings = append(findings, fmt.Sprintf("line %d: matched %q", idx+1, token))
-					}
+	findings := []string{}
+	for idx, line := range splitLines(text) {
+		if strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++") {
+			content := line[1:]
+			for _, token := range forbidden {
+				if strings.Contains(content, token) {
+					findings = append(findings, fmt.Sprintf("line %d: matched %q", idx+1, token))
 				}
 			}
 		}
+	}
 
-		reason := "clean"
-		if len(findings) > 0 {
-			limit := min(len(findings), 5)
-			reason = strings.Join(findings[:limit], "; ")
-		}
+	reason := "clean"
+	if len(findings) > 0 {
+		limit := min(len(findings), 5)
+		reason = strings.Join(findings[:limit], "; ")
+	}
 
-		if len(findings) > 0 && requireClean {
-			return map[string]any{
-				"decision": "tighten",
-				"reason":   reason,
-				"verdict": map[string]any{
-					"exit_code":   3,
-					"status":      "FIX_FINDINGS",
-					"allow_admin": false,
-					"reason":      reason,
-					"details":     map[string]any{"starter_findings": findings},
-				},
-			}, nil
-		}
-
-		return map[string]any{
-			"decision": "continue",
-			"reason":   reason,
-			"verdict":  nil,
-			"findings": findings,
+	if len(findings) > 0 && requireClean {
+		return sdk.HookOutcome{
+			Decision: "tighten",
+			Reason:   reason,
+			Verdict: map[string]any{
+				"exit_code":   3,
+				"status":      "FIX_FINDINGS",
+				"allow_admin": false,
+				"reason":      reason,
+				"details":     map[string]any{"starter_findings": findings},
+			},
 		}, nil
-	})
+	}
 
-	return app
+	return sdk.HookOutcome{
+		Decision: "continue",
+		Reason:   reason,
+		Extra:    map[string]any{"findings": findings},
+	}, nil
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
 }

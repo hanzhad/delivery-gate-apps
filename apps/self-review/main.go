@@ -3,6 +3,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"maps"
 	"math"
@@ -15,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
@@ -424,12 +425,12 @@ func parseOptionalInt(v any, name string) (*int, error) {
 		return &x, nil
 	case float64:
 		if math.IsNaN(n) || math.IsInf(n, 0) || math.Trunc(n) != n {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("%s must be an integer", name), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s must be an integer", name))
 		}
 		x := int(n)
 		return &x, nil
 	default:
-		return nil, sdk.InvalidParamsError(fmt.Sprintf("%s must be an integer", name), nil)
+		return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s must be an integer", name))
 	}
 }
 func parseStrList(raw any, name string) ([]string, error) {
@@ -446,21 +447,21 @@ func parseStrList(raw any, name string) ([]string, error) {
 	case []any:
 		items = s
 	default:
-		return nil, sdk.InvalidParamsError(fmt.Sprintf("%s must be a list of strings", name), nil)
+		return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s must be a list of strings", name))
 	}
 	out := make([]string, 0, len(items))
 	for _, entry := range items {
 		str, ok := entry.(string)
 		if !ok || strings.TrimSpace(str) == "" {
-			return nil, sdk.InvalidParamsError(fmt.Sprintf("%s entries must be non-empty strings", name), nil)
+			return nil, sdk.ErrInvalidParams(fmt.Sprintf("%s entries must be non-empty strings", name))
 		}
 		out = append(out, strings.TrimSpace(str))
 	}
 	return out, nil
 }
-func actionsMetadata() map[string]map[string]any {
-	return map[string]map[string]any{
-		"run": {
+func actionsMetadata() map[string]any {
+	return map[string]any{
+		"run": map[string]any{
 			"read_only":   true,
 			"mutating":    false,
 			"description": "Scan unified diff hunks for debug leftovers, empty assertions, and changed-file limits.",
@@ -469,25 +470,32 @@ func actionsMetadata() map[string]map[string]any {
 }
 
 type selfReviewApp struct {
-	app         *sdk.App
+	config      map[string]any
 	defaultOpts map[string]any
 }
 
-func newApp() *sdk.App {
-	sr := &selfReviewApp{defaultOpts: map[string]any{}}
-	sr.app = sdk.NewApp(sdk.AppMeta{Name: "self-review", Version: "0.3.0", Provides: []string{"hooks"}, Actions: actionsMetadata()})
-	sr.app.OnInitialize = func(_ map[string]any) error {
-		sr.defaultOpts = maps.Clone(asMap(sr.app.Config["options"]))
-		return nil
-	}
-	sr.app.Register("action.describe", func(_ map[string]any) (any, error) { return map[string]any{"actions": actionsMetadata()}, nil })
-	sr.app.Register("action.run", sr.actionRun)
-	return sr.app
+var (
+	_ sdk.Hooks       = (*selfReviewApp)(nil)
+	_ sdk.Initializer = (*selfReviewApp)(nil)
+)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "self-review", Version: "0.3.0", Actions: actionsMetadata()}
 }
 
-func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
-	if action := strings.TrimSpace(firstNonEmpty(asStr(params["action"]), "run")); action != "run" {
-		return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
+func newApp() *selfReviewApp {
+	return &selfReviewApp{config: map[string]any{}, defaultOpts: map[string]any{}}
+}
+
+func (s *selfReviewApp) Initialize(_ context.Context, params map[string]any) error {
+	s.config = maps.Clone(asMap(params["config"]))
+	s.defaultOpts = maps.Clone(asMap(s.config["options"]))
+	return nil
+}
+
+func (s *selfReviewApp) RunAction(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	if action = strings.TrimSpace(firstNonEmpty(action, "run")); action != "run" {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
 	}
 	event := asMap(params["event"])
 	opts := map[string]any{}
@@ -495,7 +503,7 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 	maps.Copy(opts, asMap(event["options"]))
 	maps.Copy(opts, asMap(params["options"]))
 
-	baseBranch := firstNonEmpty(asStr(event["base_branch"]), asStr(s.app.Config["default_branch"]), "main")
+	baseBranch := firstNonEmpty(asStr(event["base_branch"]), asStr(s.config["default_branch"]), "main")
 	explicitRef := asStr(opts["diff_ref"])
 	reqClean := true
 	if v, ok := opts["require_clean"]; ok {
@@ -503,15 +511,15 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 	}
 	maxFiles, err := parseOptionalInt(opts["max_files"], "max_files")
 	if err != nil {
-		return nil, err
+		return sdk.HookOutcome{}, err
 	}
 	ignorePaths, err := parseStrList(opts["ignore_paths"], "ignore_paths")
 	if err != nil {
-		return nil, err
+		return sdk.HookOutcome{}, err
 	}
 	rawDisabled, err := parseStrList(opts["disabled_rules"], "disabled_rules")
 	if err != nil {
-		return nil, err
+		return sdk.HookOutcome{}, err
 	}
 	disabled := map[string]bool{}
 	var unknown []string
@@ -524,7 +532,7 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return nil, sdk.InvalidParamsError("unknown disabled_rules: "+strings.Join(unknown, ", "), nil)
+		return sdk.HookOutcome{}, sdk.ErrInvalidParams("unknown disabled_rules: " + strings.Join(unknown, ", "))
 	}
 
 	var files []patchEntry
@@ -538,16 +546,16 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 				}
 			}
 		} else {
-			diffText, err := gitDiff(firstNonEmpty(asStr(event["project_root"]), asStr(s.app.Config["project_root"]), "."), explicitRef, baseBranch)
+			diffText, err := gitDiff(firstNonEmpty(asStr(event["project_root"]), asStr(s.config["project_root"]), "."), explicitRef, baseBranch)
 			if err != nil {
-				return nil, err
+				return sdk.HookOutcome{}, err
 			}
 			files = parseUnifiedDiff(diffText)
 		}
 	} else {
-		diffText, err := gitDiff(firstNonEmpty(asStr(event["project_root"]), asStr(s.app.Config["project_root"]), "."), explicitRef, baseBranch)
+		diffText, err := gitDiff(firstNonEmpty(asStr(event["project_root"]), asStr(s.config["project_root"]), "."), explicitRef, baseBranch)
 		if err != nil {
-			return nil, err
+			return sdk.HookOutcome{}, err
 		}
 		files = parseUnifiedDiff(diffText)
 	}
@@ -573,9 +581,9 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 	limit := min(5, len(findings))
 	reason := strings.Join(findings[:limit], "; ")
 	if len(findings) > 0 && reqClean {
-		return map[string]any{
-			"decision": "tighten", "reason": reason,
-			"verdict": map[string]any{
+		return sdk.HookOutcome{
+			Decision: "tighten", Reason: reason,
+			Verdict: map[string]any{
 				"exit_code": 3, "status": "FIX_FINDINGS", "allow_admin": false,
 				"reason": reason, "details": map[string]any{"self_review_findings": findings},
 			},
@@ -584,7 +592,7 @@ func (s *selfReviewApp) actionRun(params map[string]any) (any, error) {
 	if reason == "" {
 		reason = "clean"
 	}
-	return map[string]any{"decision": "continue", "reason": reason, "verdict": nil, "findings": findings}, nil
+	return sdk.HookOutcome{Decision: "continue", Reason: reason, Extra: map[string]any{"findings": findings}}, nil
 }
 
-func main() { os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout)) }
+func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }

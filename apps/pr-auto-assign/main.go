@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,11 +11,11 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-var assignActions = map[string]map[string]any{
-	"assign": {
+var assignActions = map[string]any{
+	"assign": map[string]any{
 		"read_only":   false,
 		"mutating":    true,
 		"description": "Assign configured pull request assignees.",
@@ -121,79 +122,95 @@ func parsePRNumber(v any) (any, bool) {
 }
 
 func errorMessage(err error) string {
-	var pe *sdk.ProtoError
+	var pe *sdk.Error
 	if errors.As(err, &pe) {
 		return strings.TrimSpace(pe.Message)
 	}
 	return strings.TrimSpace(err.Error())
 }
 
-func newApp() *sdk.App {
-	app := sdk.NewApp(sdk.AppMeta{
-		Name:     "pr-auto-assign",
-		Version:  "0.3.0",
-		Provides: []string{"hooks"},
-		Actions:  assignActions,
-	})
+type assignApp struct {
+	defaultOpts map[string]any
+	repo        string
+}
 
-	defaultOpts := map[string]any{}
-	app.OnInitialize = func(_ map[string]any) error {
-		defaultOpts = mergeMaps(asMap(app.Config["options"]))
-		return nil
+var (
+	_ sdk.Hooks       = (*assignApp)(nil)
+	_ sdk.Initializer = (*assignApp)(nil)
+)
+
+func appMeta() sdk.AppMeta {
+	return sdk.AppMeta{
+		Name:    "pr-auto-assign",
+		Version: "0.3.0",
+		Actions: assignActions,
+	}
+}
+
+func newApp() *assignApp { return &assignApp{defaultOpts: map[string]any{}} }
+
+func (a *assignApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg := asMap(params["config"])
+	a.defaultOpts = mergeMaps(asMap(cfg["options"]))
+	a.repo = strings.TrimSpace(asStr(cfg["repo"]))
+	return nil
+}
+
+func (a *assignApp) RunAction(ctx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	action = strings.TrimSpace(action)
+	if _, ok := assignActions[action]; !ok {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
 	}
 
-	app.Register("action.describe", func(_ map[string]any) (any, error) {
-		return map[string]any{"actions": assignActions}, nil
-	})
+	event := asMap(params["event"])
+	opts := mergeMaps(a.defaultOpts, asMap(event["options"]), asMap(params["options"]))
 
-	app.Register("action.run", func(params map[string]any) (any, error) {
-		action := strings.TrimSpace(asStr(params["action"]))
-		if _, ok := assignActions[action]; !ok {
-			return nil, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", action), nil)
-		}
+	repo := strings.TrimSpace(asStr(event["repo"]))
+	if repo == "" {
+		repo = a.repo
+	}
+	readOnly, _ := event["read_only"].(bool)
+	assignees := extractAssignees(opts["assignees"])
+	prArg, prOK := parsePRNumber(event["pr_number"])
 
-		event := asMap(params["event"])
-		opts := mergeMaps(defaultOpts, asMap(event["options"]), asMap(params["options"]))
+	if readOnly || len(assignees) == 0 || repo == "" || !prOK {
+		return sdk.HookOutcome{Decision: "continue", Reason: "skipped"}, nil
+	}
 
-		repo := strings.TrimSpace(asStr(event["repo"]))
-		if repo == "" {
-			repo = strings.TrimSpace(asStr(app.Config["repo"]))
-		}
-		readOnly, _ := event["read_only"].(bool)
-		assignees := extractAssignees(opts["assignees"])
-		prArg, prOK := parsePRNumber(event["pr_number"])
-
-		if readOnly || len(assignees) == 0 || repo == "" || !prOK {
-			return map[string]any{
-				"decision": "continue",
-				"reason":   "skipped",
-				"verdict":  nil,
-			}, nil
-		}
-
-		_, err := app.CallHost("host.forge_assign", map[string]any{
+	var err error
+	switch n := prArg.(type) {
+	case int:
+		err = sdk.CallForgeAssign(ctx, repo, n, assignees)
+	case int64:
+		err = sdk.CallForgeAssign(ctx, repo, int(n), assignees)
+	default:
+		_, err = sdk.CallHost(ctx, "host.forge_assign", map[string]any{
 			"repo":      repo,
 			"pr_number": prArg,
 			"assignees": assignees,
 		})
-		if err != nil {
-			msg := errorMessage(err)
-			if msg == "" {
-				msg = "host.forge_assign failed"
-			}
-			return sdk.BlockedInfraVerdict(msg, nil), nil
+	}
+	if err != nil {
+		msg := errorMessage(err)
+		if msg == "" {
+			msg = "host.forge_assign failed"
 		}
-
-		return map[string]any{
-			"decision": "continue",
-			"reason":   "assigned",
-			"verdict":  nil,
+		return sdk.HookOutcome{
+			Decision: "tighten",
+			Reason:   msg,
+			Verdict: map[string]any{
+				"exit_code":   7,
+				"status":      "BLOCKED_INFRA",
+				"allow_admin": false,
+				"reason":      msg,
+				"details":     map[string]any{},
+			},
 		}, nil
-	})
+	}
 
-	return app
+	return sdk.HookOutcome{Decision: "continue", Reason: "assigned"}, nil
 }
 
 func main() {
-	os.Exit(sdk.RunCLI(newApp(), os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
 }

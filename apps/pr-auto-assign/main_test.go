@@ -2,14 +2,15 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"reflect"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 type hostCallback struct {
@@ -26,7 +27,7 @@ func runInteractive(t *testing.T, initParams map[string]any, requests []map[stri
 
 	errCh := make(chan error, 1)
 	go func() {
-		err := newApp().ServeStdio(inR, outW)
+		err := sdk.Serve(context.Background(), newApp(), appMeta(), inR, outW)
 		_ = outW.Close()
 		errCh <- err
 	}()
@@ -279,7 +280,5 @@ func TestManifestCleanEnv(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		return newApp()
-	})
+	sdktest.RunContract(t, newApp(), appMeta(), "app.json")
 }

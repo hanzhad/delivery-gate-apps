@@ -557,6 +557,9 @@ func TestAppSegregation(t *testing.T) {
 					if strings.Contains(cleaned, "https://github.com/hanzhad/") {
 						cleaned = urlRepoRe.ReplaceAllString(cleaned, "")
 					}
+					if strings.Contains(cleaned, "github.com/hanzhad/delivery-gate/sdk") {
+						cleaned = strings.ReplaceAll(cleaned, "github.com/hanzhad/delivery-gate/sdk", "")
+					}
 					cleaned = selfReplacer.Replace(cleaned)
 					switch appName {
 					case "linear":
