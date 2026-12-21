@@ -131,7 +131,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 3,
+      "version": 4,
       "apps": {
         "diff-budget": {
           "max_prod_lines": 600,

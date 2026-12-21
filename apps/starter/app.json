@@ -57,7 +57,7 @@
       "additionalProperties": false
     },
     "config_example": {
-      "version": 3,
+      "version": 4,
       "apps": {
         "starter": {
           "hooks": [

@@ -70,12 +70,11 @@ MAX_SKILL_STATIC_FILE_BYTES = 512 * 1024
 MAX_SKILL_STATIC_TOTAL_BYTES = 2 * 1024 * 1024
 FORBIDDEN_APP_INHERITANCE_KEYS = ("extends", "dependencies", "requires_apps")
 LEGACY_V2_PRESET_KEYS = frozenset({"workspace", "forge", "trackers", "gates", "hooks"})
-ALLOWED_V3_PRESET_KEYS = frozenset(
+ALLOWED_V4_PRESET_KEYS = frozenset(
     {
         "version",
         "tags",
         "presets",
-        "pr_gate_required",
         "roles",
         "apps",
         "path_rules",
@@ -106,7 +105,7 @@ def _validate_doc_file(path: Path) -> str:
 
 
 def _validate_preset_guidance(preset_data: Mapping[str, Any], source: Path) -> None:
-    """Validate optional replaces_guidance and suppress_guidance fields in a v3 preset."""
+    """Validate optional replaces_guidance and suppress_guidance fields in a v4 preset."""
     if "replaces_guidance" in preset_data and not isinstance(preset_data["replaces_guidance"], bool):
         raise ValueError(f"Invalid replaces_guidance in {source}: must be boolean")
     if "suppress_guidance" not in preset_data:
@@ -473,7 +472,7 @@ def derive_requires_apps(
             if isinstance(hook, Mapping) and bool(hook.get("enabled", True)):
                 _add_extra(hook.get("app"))
 
-        if node.get("version") != 3:
+        if node.get("version") != 4:
             workspace = node.get("workspace")
             if isinstance(workspace, Mapping):
                 _add_extra(workspace.get("kind"))
@@ -632,18 +631,25 @@ def compile_index(
         if not readme_path.is_file():
             raise ValueError(f"Missing README.md in {preset_dir}")
         preset_data = json.loads(preset_json_path.read_text(encoding="utf-8"))
-        if preset_data.get("version") == 3:
-            bad_legacy = sorted(LEGACY_V2_PRESET_KEYS & set(preset_data))
-            if bad_legacy:
-                raise ValueError(
-                    f"Legacy v1/v2 keys are forbidden in v3 preset {preset_json_path}: {', '.join(bad_legacy)}"
-                )
-            unknown_keys = sorted(set(preset_data) - ALLOWED_V3_PRESET_KEYS)
-            if unknown_keys:
-                raise ValueError(
-                    f"Unsupported keys in v3 preset {preset_json_path}: {', '.join(unknown_keys)}"
-                )
-            _validate_preset_guidance(preset_data, preset_json_path)
+        if preset_data.get("version") != 4:
+            raise ValueError(
+                f"Preset {preset_json_path} must declare version 4 (got {preset_data.get('version')!r})"
+            )
+        bad_legacy = sorted(LEGACY_V2_PRESET_KEYS & set(preset_data))
+        if bad_legacy:
+            raise ValueError(
+                f"Legacy v1/v2 keys are forbidden in v4 preset {preset_json_path}: {', '.join(bad_legacy)}"
+            )
+        if "pr_gate_required" in preset_data:
+            raise ValueError(
+                f"pr_gate_required was removed in v4 preset {preset_json_path}; enable/override specific apps instead"
+            )
+        unknown_keys = sorted(set(preset_data) - ALLOWED_V4_PRESET_KEYS)
+        if unknown_keys:
+            raise ValueError(
+                f"Unsupported keys in v4 preset {preset_json_path}: {', '.join(unknown_keys)}"
+            )
+        _validate_preset_guidance(preset_data, preset_json_path)
         raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
 
     presets_by_name = {name: item[2] for name, item in raw_presets.items()}
