@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "host-barrier",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Block mutating agent actions on the host checkout outside an active isolated workspace slot.",
+  "tags": [
+    "guard",
+    "workspace",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "guard": {
+    "barriers": [
+      "host_checkout_write"
+    ]
+  },
+  "agent": {
+    "when_to_use": "Enable host-barrier globally or per project to restrict file edits and mutating commands to leased workspace slots.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "host-barrier": {}
+      }
+    }
+  }
+}

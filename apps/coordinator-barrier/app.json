@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "name": "coordinator-barrier",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Block mutating tool calls from coordinator sessions so only dedicated worker sessions modify code.",
+  "tags": [
+    "guard",
+    "swarm",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "guard": {
+    "barriers": [
+      "coordinator_mutating_tools"
+    ]
+  },
+  "agent": {
+    "when_to_use": "Enable coordinator-barrier globally or per project to prevent coordinator sessions from running mutating tools directly.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 3,
+      "apps": {
+        "coordinator-barrier": {}
+      }
+    }
+  }
+}

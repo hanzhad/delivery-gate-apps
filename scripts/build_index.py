@@ -24,6 +24,9 @@ DEFAULT_HARNESS = "antigravity"
 MAX_PRESET_DEPTH = 3
 DOC_FILES = ("AGENTS.md", "SKILL.md")
 VALID_SCOPES = frozenset({"global", "project"})
+VALID_GUARD_BARRIERS = frozenset(
+    {"host_checkout_write", "coordinator_mutating_tools", "engine_perimeter"}
+)
 SKILL_TOP_FILES = frozenset({"app.json", "README.md", "SKILL.md", "AGENTS.md"})
 SKILL_STATIC_DIRS = frozenset({"references", "templates", "assets"})
 FORBIDDEN_SKILL_EXTENSIONS = frozenset(
@@ -190,6 +193,33 @@ def _is_pure_skill(manifest: Mapping[str, Any]) -> bool:
     return kind == "skill" or (isinstance(provides, list) and provides == ["skill"])
 
 
+def _validate_optional_bool(manifest: Mapping[str, Any], key: str, source: Path) -> bool:
+    """Validate an optional boolean manifest flag and default to False."""
+    if key not in manifest:
+        return False
+    value = manifest[key]
+    if not isinstance(value, bool):
+        raise ValueError(f"Invalid {key} in {source}: must be boolean")
+    return value
+
+
+def _validate_guard_barriers(manifest: Mapping[str, Any], source: Path) -> None:
+    """Validate optional guard.barriers entries against the supported barrier allowlist."""
+    guard = manifest.get("guard")
+    if not isinstance(guard, Mapping) or "barriers" not in guard:
+        return
+    barriers = guard["barriers"]
+    if not isinstance(barriers, list) or not barriers:
+        raise ValueError(f"Invalid guard.barriers in {source}: must be a non-empty list")
+    seen: set[str] = set()
+    for barrier in barriers:
+        if not isinstance(barrier, str) or barrier not in VALID_GUARD_BARRIERS:
+            raise ValueError(f"Invalid guard barrier {barrier!r} in {source}")
+        if barrier in seen:
+            raise ValueError(f"Duplicate guard barrier {barrier!r} in {source}")
+        seen.add(barrier)
+
+
 def _is_declarative_guard(manifest: Mapping[str, Any]) -> bool:
     """Return True when the manifest declares a declarative-only guard app."""
     if manifest.get("kind") != "guard" or manifest.get("provides") != ["guard"]:
@@ -200,7 +230,10 @@ def _is_declarative_guard(manifest: Mapping[str, Any]) -> bool:
     if not isinstance(guard, Mapping):
         return False
     ask_rules = guard.get("ask_rules")
-    return isinstance(ask_rules, list) and len(ask_rules) > 0
+    barriers = guard.get("barriers")
+    has_ask_rules = isinstance(ask_rules, list) and len(ask_rules) > 0
+    has_barriers = isinstance(barriers, list) and len(barriers) > 0
+    return has_ask_rules or has_barriers
 
 
 def _validate_pure_skill_manifest(manifest: Mapping[str, Any], source: Path) -> None:
@@ -521,6 +554,9 @@ def compile_index(
             raise ValueError(f"Missing or empty summary in {app_json_path}")
         tags = _validate_tags(manifest.get("tags"), app_json_path)
         scopes = _validate_scopes(manifest, app_json_path)
+        is_default = _validate_optional_bool(manifest, "default", app_json_path)
+        is_required = _validate_optional_bool(manifest, "required", app_json_path)
+        _validate_guard_barriers(manifest, app_json_path)
         pure_skill = _is_pure_skill(manifest)
         if pure_skill:
             _validate_pure_skill_manifest(manifest, app_json_path)
@@ -554,6 +590,8 @@ def compile_index(
             "kind": kind,
             "provides": provides,
             "aliases": list(manifest.get("aliases", [])),
+            "default": is_default,
+            "required": is_required,
             "summary": summary,
             "tags": tags,
             "readme": f"apps/{app_name}/README.md",
@@ -635,10 +673,16 @@ def compile_index(
             preset_entry["agents_md_sha256"] = _validate_doc_file(agents_md_path)
         presets[preset_name] = preset_entry
 
+    required_apps = [name for name, entry in apps.items() if entry["required"]]
+    effective_default_apps = [name for name, entry in apps.items() if entry["default"]]
+    for name in default_apps:
+        if name not in effective_default_apps:
+            effective_default_apps.append(name)
+
     missing_defaults = [name for name in default_presets if name not in presets]
     if missing_defaults:
         raise ValueError(f"Missing default preset(s): {', '.join(missing_defaults)}")
-    missing_apps = [name for name in default_apps if name not in apps]
+    missing_apps = [name for name in effective_default_apps if name not in apps]
     if missing_apps:
         raise ValueError(f"Missing default app(s): {', '.join(missing_apps)}")
     if default_harness and default_harness not in apps:
@@ -649,7 +693,8 @@ def compile_index(
         "name": CATALOG_NAME,
         "generated_at": generated_at,
         "default_presets": list(default_presets),
-        "default_apps": list(default_apps),
+        "default_apps": effective_default_apps,
+        "required_apps": required_apps,
         "default_harness": default_harness,
         "apps": apps,
         "presets": presets,
