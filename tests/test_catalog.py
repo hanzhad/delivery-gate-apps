@@ -186,7 +186,9 @@ class CatalogValidationTests(unittest.TestCase):
             preset_data = json.loads(p_path.read_text(encoding="utf-8"))
             meta = index["presets"][name]
             self.assertEqual(meta["sha256"], _sha256(p_path))
-            self.assertEqual(meta["version"], 3)
+            self.assertEqual(preset_data.get("version"), 4, f"presets/{name}/preset.json must use version 4")
+            self.assertNotIn("pr_gate_required", preset_data, f"presets/{name}/preset.json must omit pr_gate_required")
+            self.assertEqual(meta["version"], 4)
             self.assertEqual(meta["tags"], preset_data["tags"])
             self.assertTrue(meta["tags"])
             self.assertEqual(meta["readme"], f"presets/{name}/README.md")
@@ -225,7 +227,8 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIsInstance(agent["options_schema"], dict)
             cfg = agent["config_example"]
             self.assertIsInstance(cfg, dict)
-            self.assertEqual(cfg.get("version"), 3, f"{name}: config_example.version must be 3")
+            self.assertEqual(cfg.get("version"), 4, f"{name}: config_example.version must be 4")
+            self.assertNotIn("pr_gate_required", cfg, f"{name}: config_example must omit pr_gate_required")
 
             if name == "local-worktree":
                 protected = (manifest.get("guard") or {}).get("protected_paths") or []
@@ -270,7 +273,7 @@ class CatalogValidationTests(unittest.TestCase):
         preset = json.loads(
             (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(preset["version"], 3)
+        self.assertEqual(preset["version"], 4)
         apps_cfg = preset["apps"]
         self.assertIn("auto-review", apps_cfg)
         self.assertIn("human-approval", apps_cfg)
@@ -561,8 +564,14 @@ class CatalogValidationTests(unittest.TestCase):
             ["check-run", "diff-budget", "pr-policy", "test-writer"],
         )
         self.assertEqual(
-            index["presets"]["agent-devcontainers-github"]["requires_apps"],
-            ["agent-devcontainers-orchestrator", "github"],
+            set(index["presets"]["agent-devcontainers-github"]["requires_apps"]),
+            {
+                "agent-devcontainers-orchestrator",
+                "github",
+                "host-barrier",
+                "coordinator-barrier",
+                "local-checkout-sync",
+            },
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -576,7 +585,7 @@ class CatalogValidationTests(unittest.TestCase):
                 b"# composed-strict\n\nCompose base presets transitively.\n"
             )
             composed_preset = {
-                "version": 3,
+                "version": 4,
                 "tags": ["composed", "strict"],
                 "presets": [
                     {"app": "official", "name": "agent-devcontainers-github"},
@@ -617,16 +626,19 @@ class CatalogValidationTests(unittest.TestCase):
             )
             compiled = build_index.compile_index(copy_root)
             self.assertEqual(
-                compiled["presets"]["composed-strict"]["requires_apps"],
-                [
+                set(compiled["presets"]["composed-strict"]["requires_apps"]),
+                {
                     "agent-devcontainers-orchestrator",
                     "github",
+                    "host-barrier",
+                    "coordinator-barrier",
+                    "local-checkout-sync",
                     "check-run",
                     "human-approval",
                     "pr-auto-assign",
                     "github-issues",
                     "self-review",
-                ],
+                },
             )
 
             # roles.<role>.enabled: false disables prior-layer apps providing that role.
@@ -637,7 +649,7 @@ class CatalogValidationTests(unittest.TestCase):
                 (
                     json.dumps(
                         {
-                            "version": 3,
+                            "version": 4,
                             "tags": ["composed"],
                             "presets": [{"app": "official", "name": "composed-strict"}],
                             "roles": {"tracker": {"enabled": False}},
@@ -657,10 +669,10 @@ class CatalogValidationTests(unittest.TestCase):
             (cycle_a / "README.md").write_bytes(b"# cycle-a\n\nCycle test.\n")
             (cycle_b / "README.md").write_bytes(b"# cycle-b\n\nCycle test.\n")
             (cycle_a / "preset.json").write_bytes(
-                (json.dumps({"version": 3, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-b"}]}) + "\n").encode("utf-8")
+                (json.dumps({"version": 4, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-b"}]}) + "\n").encode("utf-8")
             )
             (cycle_b / "preset.json").write_bytes(
-                (json.dumps({"version": 3, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-a"}]}) + "\n").encode("utf-8")
+                (json.dumps({"version": 4, "tags": ["cycle"], "presets": [{"app": "official", "name": "cycle-a"}]}) + "\n").encode("utf-8")
             )
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
@@ -673,7 +685,7 @@ class CatalogValidationTests(unittest.TestCase):
 
             bad_preset = copy_root / "presets" / "github-reviewers" / "preset.json"
             bad_preset.write_bytes(
-                (json.dumps({"version": 3, "tags": ["bad"], "gates": {"reviewers": []}}) + "\n").encode("utf-8")
+                (json.dumps({"version": 4, "tags": ["bad"], "gates": {"reviewers": []}}) + "\n").encode("utf-8")
             )
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
@@ -777,7 +789,7 @@ class CatalogValidationTests(unittest.TestCase):
         preset_path = REPO_ROOT / "presets" / "github-default" / "preset.json"
         self.assertTrue(preset_path.is_file(), "missing presets/github-default/preset.json")
         preset = json.loads(preset_path.read_text(encoding="utf-8"))
-        self.assertEqual(preset["version"], 3)
+        self.assertEqual(preset["version"], 4)
 
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertIn("github-default", index["presets"])
@@ -808,7 +820,7 @@ class CatalogValidationTests(unittest.TestCase):
         preset = json.loads(
             (REPO_ROOT / "presets" / "github-reviewers" / "preset.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(preset["version"], 3)
+        self.assertEqual(preset["version"], 4)
         apps_cfg = preset["apps"]
         self.assertIn("ci", apps_cfg)
         self.assertIn("lint", apps_cfg)
@@ -1133,7 +1145,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "when_to_use": "Use for pure skill verification.",
                     "prerequisites": [],
                     "options_schema": {},
-                    "config_example": {"version": 3, "apps": {"demo-skill": {}}},
+                    "config_example": {"version": 4, "apps": {"demo-skill": {}}},
                 },
             }
             if manifest_override:
@@ -1211,7 +1223,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "when_to_use": "Use for pure skill verification.",
                     "prerequisites": [],
                     "options_schema": {},
-                    "config_example": {"version": 3, "apps": {"demo-skill": {}}},
+                    "config_example": {"version": 4, "apps": {"demo-skill": {}}},
                 },
             }
             if manifest_override:
@@ -1552,7 +1564,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "when_to_use": "Test required barrier compilation.",
                     "prerequisites": [],
                     "options_schema": {},
-                    "config_example": {"version": 3, "apps": {"demo-required-barrier": {}}},
+                    "config_example": {"version": 4, "apps": {"demo-required-barrier": {}}},
                 },
             }
             (sys_guard_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
@@ -1597,7 +1609,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "when_to_use": "Test declarative guard compilation.",
                     "prerequisites": [],
                     "options_schema": {},
-                    "config_example": {"version": 3, "apps": {"demo-guard": {}}},
+                    "config_example": {"version": 4, "apps": {"demo-guard": {}}},
                 },
             }
             (guard_dir / "app.json").write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
@@ -1683,6 +1695,85 @@ class CatalogValidationTests(unittest.TestCase):
 
             self.assertIn("SKILL.md", expected_files, f"{name} must include SKILL.md")
             self.assertEqual(entry.get("files"), dict(sorted(expected_files.items())), name)
+
+    def test_presets_v4_schema_and_isolated_slot_barriers(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        preset_files = sorted((REPO_ROOT / "presets").glob("*/preset.json"))
+        self.assertTrue(preset_files)
+
+        for preset_path in preset_files:
+            name = preset_path.parent.name
+            preset = json.loads(preset_path.read_text(encoding="utf-8"))
+            self.assertEqual(preset.get("version"), 4, f"presets/{name}/preset.json must use version 4")
+            self.assertNotIn(
+                "pr_gate_required",
+                preset,
+                f"presets/{name}/preset.json must omit pr_gate_required",
+            )
+            self.assertEqual(
+                index["presets"][name]["version"],
+                4,
+                f"index.json preset {name} must record version 4",
+            )
+
+        for preset_name in ("agent-devcontainers-github", "local-worktree-github"):
+            preset_path = REPO_ROOT / "presets" / preset_name / "preset.json"
+            preset = json.loads(preset_path.read_text(encoding="utf-8"))
+            apps_cfg = preset.get("apps") or {}
+            self.assertIn("host-barrier", apps_cfg, f"{preset_name} must include host-barrier")
+            self.assertIn(
+                "coordinator-barrier",
+                apps_cfg,
+                f"{preset_name} must include coordinator-barrier",
+            )
+            self.assertIn(
+                "local-checkout-sync",
+                apps_cfg,
+                f"{preset_name} must include local-checkout-sync",
+            )
+            sync_cfg = apps_cfg["local-checkout-sync"]
+            self.assertIsInstance(sync_cfg, dict, f"{preset_name}: local-checkout-sync must be a mapping")
+            sync_hooks = sync_cfg.get("hooks") or []
+            self.assertTrue(
+                any(
+                    isinstance(hk, dict)
+                    and hk.get("stage") == "merge"
+                    and hk.get("when") == "after"
+                    and hk.get("action") == "sync"
+                    for hk in sync_hooks
+                ),
+                f"{preset_name}: local-checkout-sync must configure an after-merge sync hook",
+            )
+            requires_apps = set(index["presets"][preset_name]["requires_apps"])
+            self.assertTrue(
+                {"host-barrier", "coordinator-barrier", "local-checkout-sync"}.issubset(requires_apps),
+                f"{preset_name}: index requires_apps missing barriers/sync: {sorted(requires_apps)}",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            v3_preset = copy_root / "presets" / "github-default" / "preset.json"
+            v3_data = json.loads(v3_preset.read_text(encoding="utf-8"))
+            v3_data["version"] = 3
+            v3_preset.write_bytes((json.dumps(v3_data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            bad_key_preset = copy_root / "presets" / "github-default" / "preset.json"
+            bad_key_data = json.loads(bad_key_preset.read_text(encoding="utf-8"))
+            bad_key_data["version"] = 4
+            bad_key_data["pr_gate_required"] = True
+            bad_key_preset.write_bytes((json.dumps(bad_key_data, indent=2) + "\n").encode("utf-8"))
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
 
 
 if __name__ == "__main__":
