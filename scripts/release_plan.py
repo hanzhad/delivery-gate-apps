@@ -80,7 +80,7 @@ def plan_release(
             rel = raw_path.strip().replace("\\", "/").lstrip("./")
             if not rel:
                 continue
-            if rel in ("go.mod", "go.sum") or rel.startswith("internal/sdk/"):
+            if rel in ("go.mod", "go.sum"):
                 selected.update(name for name, rt in discovered.items() if rt == "go")
             elif rel.startswith("apps/"):
                 parts = rel.split("/")

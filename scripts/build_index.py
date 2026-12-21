@@ -604,11 +604,27 @@ def compile_index(
             app_entry["scopes"] = scopes
         capabilities = manifest.get("capabilities")
         if capabilities is not None:
+            if kind == "skill":
+                raise ValueError(f"Pure skill app must not declare capabilities in {app_json_path}")
             if not isinstance(capabilities, list) or not all(
                 isinstance(cap, str) and cap for cap in capabilities
             ):
                 raise ValueError(f"Invalid capabilities in {app_json_path}")
             app_entry["capabilities"] = list(capabilities)
+        requires_capabilities = manifest.get("requires_capabilities")
+        if requires_capabilities is not None:
+            if kind != "skill":
+                raise ValueError(f"requires_capabilities is only allowed on kind='skill' in {app_json_path}")
+            if not isinstance(requires_capabilities, list):
+                raise ValueError(f"Invalid requires_capabilities in {app_json_path}")
+            seen_caps: set[str] = set()
+            for cap in requires_capabilities:
+                if not isinstance(cap, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", cap):
+                    raise ValueError(f"Invalid requires_capabilities entry {cap!r} in {app_json_path}")
+                if cap in seen_caps:
+                    raise ValueError(f"Duplicate requires_capabilities entry {cap!r} in {app_json_path}")
+                seen_caps.add(cap)
+            app_entry["requires_capabilities"] = list(requires_capabilities)
         migration = manifest.get("migration")
         if migration is not None:
             if not isinstance(migration, Mapping):
