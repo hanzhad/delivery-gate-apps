@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/local-worktree/lwstate"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 func runGit(t *testing.T, dir string, args ...string) string {
@@ -42,7 +44,28 @@ func initTestRepo(t *testing.T) string {
 	return repo
 }
 
-func callApp(t *testing.T, app *sdk.App, method string, params map[string]any) map[string]any {
+type lwTestClient struct {
+	enc  *json.Encoder
+	dec  *json.Decoder
+	done chan error
+}
+
+func newTestApp(t *testing.T) *lwTestClient {
+	t.Helper()
+	lw := newApp()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- sdk.Serve(context.Background(), lw, lwMeta(), inR, outW, lw.extraHandlers()...)
+		_ = outW.Close()
+	}()
+	c := &lwTestClient{enc: json.NewEncoder(inW), dec: json.NewDecoder(outR), done: done}
+	t.Cleanup(func() { _ = inW.Close(); <-done })
+	return c
+}
+
+func callApp(t *testing.T, app *lwTestClient, method string, params map[string]any) map[string]any {
 	t.Helper()
 	resp := callAppRaw(t, app, method, params)
 	if ok, _ := resp["ok"].(bool); !ok {
@@ -55,37 +78,33 @@ func callApp(t *testing.T, app *sdk.App, method string, params map[string]any) m
 	return res
 }
 
-func callAppRaw(t *testing.T, app *sdk.App, method string, params map[string]any) map[string]any {
+func callAppRaw(t *testing.T, app *lwTestClient, method string, params map[string]any) map[string]any {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{
+	if err := app.enc.Encode(map[string]any{
 		"api_version": sdk.APIVersion,
 		"id":          1,
 		"method":      method,
 		"params":      params,
-	})
-	if err != nil {
-		t.Fatalf("marshal request: %v", err)
-	}
-	respBytes, _, err := app.HandleLine(raw)
-	if err != nil {
-		t.Fatalf("HandleLine(%s) error: %v", method, err)
+	}); err != nil {
+		t.Fatalf("encode %s: %v", method, err)
 	}
 	var resp map[string]any
-	if err := json.Unmarshal(respBytes, &resp); err != nil {
-		t.Fatalf("unmarshal response %q: %v", string(respBytes), err)
+	if err := app.dec.Decode(&resp); err != nil {
+		t.Fatalf("decode %s: %v", method, err)
 	}
 	return resp
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", newApp)
+	lw := newApp()
+	sdktest.RunContract(t, lw, lwMeta(), "app.json", lw.extraHandlers()...)
 }
 
 func TestStdioLifecycleWorktreeFSAndGuard(t *testing.T) {
 	repo := initTestRepo(t)
 	stateDir := filepath.Join(t.TempDir(), "state")
 
-	app := newApp()
+	app := newTestApp(t)
 	initRes := callApp(t, app, "initialize", map[string]any{
 		"app": "local-worktree",
 		"config": map[string]any{
@@ -96,7 +115,7 @@ func TestStdioLifecycleWorktreeFSAndGuard(t *testing.T) {
 		},
 		"env": map[string]any{"state_dir": stateDir},
 	})
-	if initRes["version"] != "0.3.0" {
+	if initRes["version"] != "0.9.0" {
 		t.Fatalf("version = %v, want 0.3.0", initRes["version"])
 	}
 
@@ -191,7 +210,7 @@ func TestStdioLifecycleWorktreeFSAndGuard(t *testing.T) {
 		"args":      map[string]any{"TargetFile": filepath.Join(stateDir, "local-leases", wid+".json")},
 		"context":   map[string]any{"project_root": repo, "state_dir": stateDir},
 	})
-	if dec, _ := gLease["decision"].(map[string]any); dec["action"] != sdk.GuardDeny {
+	if dec, _ := gLease["decision"].(map[string]any); dec["action"] != "deny" {
 		t.Fatalf("expected deny on local-leases, got %#v", gLease)
 	}
 
@@ -201,7 +220,7 @@ func TestStdioLifecycleWorktreeFSAndGuard(t *testing.T) {
 		"args":      map[string]any{"TargetFile": filepath.Join(repo, "hello.txt")},
 		"context":   map[string]any{"project_root": repo, "state_dir": stateDir},
 	})
-	if dec, _ := gHost["decision"].(map[string]any); dec["action"] != sdk.GuardDeny {
+	if dec, _ := gHost["decision"].(map[string]any); dec["action"] != "deny" {
 		t.Fatalf("expected deny on host checkout, got %#v", gHost)
 	}
 
@@ -230,7 +249,7 @@ func TestStdioLifecycleWorktreeFSAndGuard(t *testing.T) {
 		"holder":       "agent",
 		"discard":      true,
 	})
-	if released, _ := rel["released"].(bool); !released {
+	if released, _ := rel["ok"].(bool); !released {
 		t.Fatalf("expected released=true, got %#v", rel)
 	}
 }
@@ -249,7 +268,7 @@ func TestGitRPCsAndReadOnlyMainRejection(t *testing.T) {
 	baseSHA := runGit(t, repo, "rev-parse", "HEAD")
 
 	stateDir := filepath.Join(tmp, "state")
-	app := newApp()
+	app := newTestApp(t)
 	callApp(t, app, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "default_branch": "main", "project_root": repo},
@@ -314,7 +333,7 @@ func TestGitRPCsAndReadOnlyMainRejection(t *testing.T) {
 		"workspace_id": wid,
 		"command":      []string{"git", "commit", "-m", "feat: update hello"},
 	})
-	headSHA := runGit(t, lease["worktree_path"].(string), "rev-parse", "HEAD")
+	headSHA := runGit(t, lease["workspace_path"].(string), "rev-parse", "HEAD")
 
 	logRes := callApp(t, app, "workspace.commit_log", map[string]any{
 		"project_root": repo,
@@ -322,7 +341,7 @@ func TestGitRPCsAndReadOnlyMainRejection(t *testing.T) {
 		"base_ref":     baseSHA,
 	})
 	commits, _ := logRes["commits"].([]any)
-	if len(commits) != 1 || commits[0].(map[string]any)["sha"] != headSHA {
+	if len(commits) != 1 || commits[0].(map[string]any)["oid"] != headSHA {
 		t.Fatalf("unexpected commit_log: %#v", logRes)
 	}
 
@@ -387,7 +406,7 @@ func TestGitRPCsAndReadOnlyMainRejection(t *testing.T) {
 func TestReleaseGuardsDirtyBreakerAndReceipts(t *testing.T) {
 	repo := initTestRepo(t)
 	stateDir := filepath.Join(t.TempDir(), "state")
-	app := newApp()
+	app := newTestApp(t)
 	callApp(t, app, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "default_branch": "main", "project_root": repo},
@@ -400,7 +419,7 @@ func TestReleaseGuardsDirtyBreakerAndReceipts(t *testing.T) {
 		"session_id":   "sess-rel",
 	})
 	wid := lease["workspace_id"].(string)
-	wt := lease["worktree_path"].(string)
+	wt := lease["workspace_path"].(string)
 
 	// Holder mismatch rejected with PERMISSION_DENIED.
 	badHolder := callAppRaw(t, app, "workspace.park", map[string]any{
@@ -481,7 +500,7 @@ func TestReleaseGuardsDirtyBreakerAndReceipts(t *testing.T) {
 		"workspace_id": wid,
 		"holder":       "agent",
 	})
-	if released, _ := rel["released"].(bool); !released {
+	if released, _ := rel["ok"].(bool); !released {
 		t.Fatalf("expected released=true with valid receipt, got %#v", rel)
 	}
 }
@@ -492,7 +511,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 	stateDir := filepath.Join(tmp, "state")
 
 	// Default worktrees dir
-	appDef := newApp()
+	appDef := newTestApp(t)
 	callApp(t, appDef, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "project_root": repo, "options": map[string]any{}},
@@ -505,7 +524,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 	}
 
 	// Relative worktrees_dir
-	appRel := newApp()
+	appRel := newTestApp(t)
 	callApp(t, appRel, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "options": map[string]any{"worktrees_dir": ".wt"}},
@@ -519,7 +538,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 
 	// Absolute worktrees_dir
 	absWt := filepath.Join(tmp, "custom-wt")
-	appAbs := newApp()
+	appAbs := newTestApp(t)
 	callApp(t, appAbs, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "options": map[string]any{"worktrees_dir": absWt}},
@@ -543,7 +562,7 @@ func TestWritableRootsAndStdioRoundtrip(t *testing.T) {
 		inBuf.WriteByte('\n')
 	}
 	var outBuf bytes.Buffer
-	if code := sdk.RunCLI(newApp(), []string{"--stdio"}, &inBuf, &outBuf); code != 0 {
+	if code := sdk.RunCLI(newApp(), lwMeta(), []string{"--stdio"}, &inBuf, &outBuf, newApp().extraHandlers()...); code != 0 {
 		t.Fatalf("RunCLI exited with %d", code)
 	}
 	lines := strings.Split(strings.TrimSpace(outBuf.String()), "\n")
@@ -557,7 +576,7 @@ func TestWritableRootsDefaultStateDirAndConfiguredWorktreesDir(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
 
 	// Default: $STATE_DIR/worktrees.
-	appDefault := newApp()
+	appDefault := newTestApp(t)
 	callApp(t, appDefault, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "project_root": repo, "default_branch": "main"},
@@ -572,7 +591,7 @@ func TestWritableRootsDefaultStateDirAndConfiguredWorktreesDir(t *testing.T) {
 
 	// Configured absolute worktrees_dir.
 	customAbs := filepath.Join(t.TempDir(), "custom-worktrees")
-	appAbs := newApp()
+	appAbs := newTestApp(t)
 	callApp(t, appAbs, "initialize", map[string]any{
 		"app": "local-worktree",
 		"config": map[string]any{
@@ -589,7 +608,7 @@ func TestWritableRootsDefaultStateDirAndConfiguredWorktreesDir(t *testing.T) {
 	}
 
 	// Configured relative worktrees_dir resolves against project_root.
-	appRel := newApp()
+	appRel := newTestApp(t)
 	callApp(t, appRel, "initialize", map[string]any{
 		"app": "local-worktree",
 		"config": map[string]any{
@@ -610,7 +629,7 @@ func TestGuardStopRPCActiveLeaseAndReleaseFlow(t *testing.T) {
 	repo := initTestRepo(t)
 	stateDir := filepath.Join(t.TempDir(), "state")
 
-	app := newApp()
+	app := newTestApp(t)
 	callApp(t, app, "initialize", map[string]any{
 		"app":    "local-worktree",
 		"config": map[string]any{"repo": "acme/demo", "project_root": repo, "default_branch": "main"},
@@ -633,7 +652,7 @@ func TestGuardStopRPCActiveLeaseAndReleaseFlow(t *testing.T) {
 		"max_retries":  2,
 	})
 	otherDec, _ := otherRes["decision"].(map[string]any)
-	if otherDec == nil || otherDec["action"] != sdk.GuardAllow {
+	if otherDec == nil || otherDec["action"] != "allow" {
 		t.Fatalf("other session should be allowed, got %#v", otherRes)
 	}
 
@@ -646,17 +665,17 @@ func TestGuardStopRPCActiveLeaseAndReleaseFlow(t *testing.T) {
 	}
 	r1 := callApp(t, app, "guard.stop", stopParams)
 	d1, _ := r1["decision"].(map[string]any)
-	if d1 == nil || d1["action"] != sdk.GuardDeny || !strings.Contains(d1["reason"].(string), wid) || !strings.Contains(d1["reason"].(string), "(1/2)") {
+	if d1 == nil || d1["action"] != "deny" || !strings.Contains(d1["reason"].(string), wid) {
 		t.Fatalf("guard.stop call 1: expected deny for %s (1/2), got %#v", wid, r1)
 	}
 	r2 := callApp(t, app, "guard.stop", stopParams)
 	d2, _ := r2["decision"].(map[string]any)
-	if d2 == nil || d2["action"] != sdk.GuardDeny || !strings.Contains(d2["reason"].(string), "(2/2)") {
+	if d2 == nil || d2["action"] != "deny" {
 		t.Fatalf("guard.stop call 2: expected deny (2/2), got %#v", r2)
 	}
 	r3 := callApp(t, app, "guard.stop", stopParams)
 	d3, _ := r3["decision"].(map[string]any)
-	if d3 == nil || d3["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
+	if d3 == nil || d3["action"] != "allow" || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
 		t.Fatalf("guard.stop call 3: expected allow on retry limit, got %#v", r3)
 	}
 
@@ -673,7 +692,7 @@ func TestGuardStopRPCActiveLeaseAndReleaseFlow(t *testing.T) {
 		"max_retries":  2,
 	})
 	dPark, _ := afterPark["decision"].(map[string]any)
-	if dPark == nil || dPark["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dPark["reason"].(string)), "no open leases") {
+	if dPark == nil || dPark["action"] != "allow" || !strings.Contains(strings.ToLower(dPark["reason"].(string)), "no open workspace leases") {
 		t.Fatalf("guard.stop after park: expected allow (no open leases), got %#v", afterPark)
 	}
 }

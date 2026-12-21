@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 func TestMain(m *testing.M) {
@@ -171,7 +171,7 @@ func RunADOTransportContract(t *testing.T, makeClient func(t *testing.T) *Client
 
 	t.Run("Error_ERR_RAM_LOCKED", func(t *testing.T) {
 		_, err := makeClient(t).IPC("ram_locked", map[string]any{}, 0)
-		var pe *sdk.ProtoError
+		var pe *sdk.Error
 		if !errors.As(err, &pe) || pe.Code != sdk.ErrCodeBlockedInfra {
 			t.Fatalf("expected BLOCKED_INFRA for ERR_RAM_LOCKED, got %#v", err)
 		}
@@ -182,7 +182,7 @@ func RunADOTransportContract(t *testing.T, makeClient func(t *testing.T) *Client
 
 	t.Run("Error_ERR_READONLY_REPO", func(t *testing.T) {
 		_, err := makeClient(t).IPC("readonly_repo", map[string]any{}, 0)
-		var pe *sdk.ProtoError
+		var pe *sdk.Error
 		if !errors.As(err, &pe) || pe.Code != sdk.ErrCodePermissionDenied {
 			t.Fatalf("expected PERMISSION_DENIED for ERR_READONLY_REPO, got %#v", err)
 		}
@@ -193,7 +193,7 @@ func RunADOTransportContract(t *testing.T, makeClient func(t *testing.T) *Client
 
 	t.Run("Error_ERR_CALLER_CANCELLED", func(t *testing.T) {
 		_, err := makeClient(t).IPC("caller_cancelled", map[string]any{}, 0)
-		var pe *sdk.ProtoError
+		var pe *sdk.Error
 		if !errors.As(err, &pe) || pe.Code != sdk.ErrCodeBlockedInfra {
 			t.Fatalf("expected BLOCKED_INFRA for ERR_CALLER_CANCELLED, got %#v", err)
 		}
@@ -358,7 +358,7 @@ func TestSSHPOSIXQuotingLocalHomeExpansionAndCancellation(t *testing.T) {
 		t.Fatalf("expected context.DeadlineExceeded from Exec, got %v", err)
 	}
 	_, err = cancelClient.IPC("acquire", map[string]any{}, 1)
-	var pe *sdk.ProtoError
+	var pe *sdk.Error
 	if !errors.As(err, &pe) || pe.Code != sdk.ErrCodeBlockedInfra {
 		t.Fatalf("expected BLOCKED_INFRA on cancelled IPC call, got %#v", err)
 	}

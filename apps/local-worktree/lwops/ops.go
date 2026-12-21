@@ -13,7 +13,7 @@ import (
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/local-worktree/lwstate"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 func firstNonEmpty(ss ...string) string {
@@ -139,7 +139,7 @@ func FSGrepMain(root, defaultBranch, pattern, rel string) (map[string]any, error
 func FSGrepWorktree(wt, pattern, rel string) (map[string]any, error) {
 	rx, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, sdk.InvalidError(err.Error(), nil)
+		return nil, sdk.ErrInvalid(err.Error())
 	}
 	var cands []string
 	if rel != "" {
@@ -242,7 +242,7 @@ func FSWriteWorktree(wt, rel, content, expectedSHA256 string) (map[string]any, e
 // FSEditWorktree applies exact string replacements to a safe path inside wt with optional CAS check.
 func FSEditWorktree(wt, rel string, edits []map[string]any, expectedSHA256 string) (map[string]any, error) {
 	if len(edits) == 0 {
-		return nil, sdk.InvalidError("empty edits", nil)
+		return nil, sdk.ErrInvalid("empty edits")
 	}
 	target, err := lwstate.SafePath(wt, rel, false)
 	if err != nil {

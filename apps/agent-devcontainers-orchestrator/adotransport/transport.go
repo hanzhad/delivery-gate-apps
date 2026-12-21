@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 const DefaultEngine = "devcontainer-orchestrator"
@@ -83,15 +83,15 @@ func (c *Client) Configure(opts map[string]any, env map[string]string) error {
 		}
 	}
 	if !slices.Contains([]string{"local", "docker", "wsl", "ssh"}, tr) {
-		return sdk.ConfigError("unsupported transport: "+tr, nil)
+		return sdk.NewError(sdk.ErrCodeConfigError, "unsupported transport: "+tr, nil)
 	}
 	if tr == "ssh" && (ssh == "" || strings.HasPrefix(ssh, "-") || strings.ContainsAny(ssh, " \t\n\x00")) {
-		return sdk.ConfigError("invalid ssh_target", nil)
+		return sdk.NewError(sdk.ErrCodeConfigError, "invalid ssh_target", nil)
 	}
 	ec := strings.TrimSpace(firstNonEmpty(strVal(opts["engine_container"]), os.Getenv("DEVCONTAINER_ORCHESTRATOR_CONTAINER"), DefaultEngine))
 	eb := strings.TrimSpace(firstNonEmpty(strVal(opts["engine_bin"]), DefaultEngine))
 	if !containerRe.MatchString(ec) || eb == "" || strings.ContainsAny(eb, " \t\n\x00") {
-		return sdk.ConfigError("invalid engine_container or engine_bin", nil)
+		return sdk.NewError(sdk.ErrCodeConfigError, "invalid engine_container or engine_bin", nil)
 	}
 	c.Transport, c.SSHTarget, c.EngineContainer, c.EngineBin, c.useWSLFallback = tr, ssh, ec, eb, false
 	c.ProjectsRoot = strings.TrimSpace(strVal(opts["projects_root"]))
@@ -122,7 +122,7 @@ func (c *Client) Configure(opts map[string]any, env map[string]string) error {
 func (c *Client) ResolveRoot(raw string) (string, error) {
 	norm := strings.ReplaceAll(strings.TrimSpace(raw), "\\", "/")
 	if strings.ContainsRune(raw, 0) || norm == "" || badPrefixRe.MatchString(norm) || slices.Contains(strings.Split(norm, "/"), "..") {
-		return "", sdk.InvalidError("disallowed path: "+raw, nil)
+		return "", sdk.ErrInvalid("disallowed path: "+raw)
 	}
 	if ownerRepoRe.MatchString(norm) {
 		return norm, nil
@@ -165,7 +165,7 @@ func (c *Client) ResolveRoot(raw string) (string, error) {
 		if tail := strings.Trim(strings.SplitN(norm, ":", 2)[1], "/"); tail != "" {
 			return pick(path.Base(tail)), nil
 		}
-		return "", sdk.InvalidError("disallowed path: "+raw, nil)
+		return "", sdk.ErrInvalid("disallowed path: "+raw)
 	}
 	if strings.HasPrefix(norm, "/") || strings.HasPrefix(norm, "~") {
 		if slug != "" && strings.ToLower(path.Base(norm)) == rname {
@@ -307,7 +307,7 @@ func (c *Client) ExecIPC(devArgs []string, stdin string, timeoutSec int) (int, s
 
 func decodeJSONResult(rc int, out, errOut string, err error, label string) (map[string]any, error) {
 	if err != nil {
-		return nil, sdk.BlockedInfraError(adostate.Redact(err.Error()), nil)
+		return nil, sdk.ErrBlockedInfra(adostate.Redact(err.Error()))
 	}
 	raw, data := strings.TrimSpace(out), map[string]any{}
 	if strings.HasPrefix(raw, "{") {
@@ -323,7 +323,7 @@ func decodeJSONResult(rc int, out, errOut string, err error, label string) (map[
 	return data, nil
 }
 
-// RunJSON executes a JSON-returning engine command and maps failures to sdk.ProtoError.
+// RunJSON executes a JSON-returning engine command and maps failures to sdk.Error.
 func (c *Client) RunJSON(args []string, stdin string, timeoutSec int, label string) (map[string]any, error) {
 	rc, out, errOut, err := c.Exec(args, stdin, timeoutSec)
 	return decodeJSONResult(rc, out, errOut, err, label)

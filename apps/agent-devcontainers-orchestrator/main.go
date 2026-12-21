@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,51 +11,72 @@ import (
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adoguard"
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adotransport"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 type adoApp struct {
 	client *adotransport.Client
 }
 
-func newADOApp(runner adotransport.Runner) (*adoApp, *sdk.App) {
-	a := &adoApp{client: adotransport.New(runner)}
-	app := sdk.NewApp(sdk.AppMeta{Name: "agent-devcontainers-orchestrator", Version: "0.6.0", Provides: []string{"workspace", "guard"}})
-	app.OnInitialize = func(_ map[string]any) error {
-		a.client.Repo, a.client.ConfiguredRoot = strVal(app.Config["repo"]), strVal(app.Config["project_root"])
-		opts, _ := app.Config["options"].(map[string]any)
-		return a.client.Configure(opts, app.Env)
+var (
+	_ sdk.Workspace             = (*adoApp)(nil)
+	_ sdk.ProjectCloneWorkspace = (*adoApp)(nil)
+	_ sdk.Guard                 = (*adoApp)(nil)
+	_ sdk.StopGuard             = (*adoApp)(nil)
+	_ sdk.Initializer           = (*adoApp)(nil)
+)
+
+func adoMeta() sdk.AppMeta {
+	return sdk.AppMeta{Name: "agent-devcontainers-orchestrator", Version: "0.9.0"}
+}
+
+func newADOApp(runner adotransport.Runner) *adoApp {
+	return &adoApp{client: adotransport.New(runner)}
+}
+
+func (a *adoApp) Initialize(_ context.Context, params map[string]any) error {
+	cfg, _ := params["config"].(map[string]any)
+	env := map[string]string{}
+	if rawEnv, ok := params["env"].(map[string]any); ok {
+		for k, v := range rawEnv {
+			env[k] = strVal(v)
+		}
 	}
-	for name, h := range map[string]sdk.Handler{
-		"workspace.resolve_project_root": a.resolveProjectRoot,
-		"workspace.writable_roots":       func(map[string]any) (any, error) { return map[string]any{"writable_roots": []string{}}, nil },
-		"workspace.project_clone":        a.projectClone,
-		"workspace.acquire":              a.acquire,
-		"workspace.resume":               a.resume,
-		"workspace.status":               a.status,
-		"workspace.verify_session_lease": a.verifySessionLease,
-		"workspace.exec":                 a.execCmd,
-		"workspace.fs_read":              a.fsRead,
-		"workspace.fs_grep":              a.fsGrep,
-		"workspace.fs_glob":              a.fsGlob,
-		"workspace.fs_diff":              a.fsDiff,
-		"workspace.fs_write":             a.fsWrite,
-		"workspace.fs_edit":              a.fsEdit,
-		"workspace.commit_log":           a.commitLog,
-		"workspace.compare_commits":      a.compareCommits,
-		"workspace.fetch":                a.fetch,
-		"workspace.checkout":             a.checkout,
-		"workspace.is_ancestor":          a.isAncestor,
-		"workspace.rebase":               a.rebase,
-		"workspace.push":                 a.push,
-		"workspace.park":                 a.park,
-		"workspace.release":              a.release,
-		"guard.eval":                     func(p map[string]any) (any, error) { return adoguard.Eval(p, a.client.TokensDir), nil },
-		"guard.stop":                     a.guardStop,
-	} {
-		app.Register(name, h)
+	a.client.Repo, a.client.ConfiguredRoot = strVal(cfg["repo"]), strVal(cfg["project_root"])
+	opts, _ := cfg["options"].(map[string]any)
+	return a.client.Configure(opts, env)
+}
+
+func (a *adoApp) extraHandlers() []sdk.ServeOption {
+	wrap := func(fn func(map[string]any) (any, error)) sdk.HandlerFunc {
+		return func(_ context.Context, p map[string]any) (any, error) { return fn(p) }
 	}
-	return a, app
+	return []sdk.ServeOption{
+		sdk.WithExtraHandler("workspace.acquire", wrap(a.acquireRPC)),
+		sdk.WithExtraHandler("workspace.resolve_project_root", wrap(a.resolveProjectRoot)),
+		sdk.WithExtraHandler("workspace.fs_read", wrap(a.fsRead)),
+		sdk.WithExtraHandler("workspace.fs_grep", wrap(a.fsGrep)),
+		sdk.WithExtraHandler("workspace.fs_glob", wrap(a.fsGlob)),
+		sdk.WithExtraHandler("workspace.fs_write", wrap(a.fsWrite)),
+		sdk.WithExtraHandler("workspace.fs_edit", wrap(a.fsEdit)),
+		sdk.WithExtraHandler("workspace.fetch", wrap(a.fetch)),
+		sdk.WithExtraHandler("workspace.checkout", wrap(a.checkout)),
+		sdk.WithExtraHandler("workspace.is_ancestor", wrap(a.isAncestor)),
+		sdk.WithExtraHandler("workspace.rebase", wrap(a.rebase)),
+		sdk.WithExtraHandler("workspace.push", wrap(a.push)),
+	}
+}
+
+func (a *adoApp) WritableRoots(_ context.Context, _ map[string]any) ([]string, error) {
+	return []string{}, nil
+}
+
+func (a *adoApp) Eval(_ context.Context, p map[string]any) (sdk.GuardResult, error) {
+	return adoguard.Eval(p, a.client.TokensDir), nil
+}
+
+func (a *adoApp) Stop(_ context.Context, p map[string]any) (sdk.GuardResult, error) {
+	return a.guardStop(p), nil
 }
 
 func (a *adoApp) resolveProjectRoot(p map[string]any) (any, error) {
@@ -65,15 +87,30 @@ func (a *adoApp) resolveProjectRoot(p map[string]any) (any, error) {
 	return map[string]any{"project_root": r}, nil
 }
 
-func (a *adoApp) projectClone(p map[string]any) (any, error) {
+func (a *adoApp) ProjectClone(_ context.Context, p map[string]any) (any, error) {
 	repo := strings.TrimSpace(firstNonEmpty(strVal(p["repo"]), strVal(p["project"]), strVal(p["project_root"]), a.client.Repo))
 	if repo == "" || strings.HasPrefix(repo, "-") || strings.ContainsAny(repo, " \t\n\x00") {
-		return nil, sdk.InvalidError("invalid repo for project_clone", nil)
+		return nil, sdk.ErrInvalid("invalid repo for project_clone")
 	}
 	return a.client.IPC("project_clone", map[string]any{"repo": repo}, intVal(p["timeout"]))
 }
 
-func (a *adoApp) acquire(p map[string]any) (any, error) {
+func (a *adoApp) Acquire(_ context.Context, p map[string]any) (sdk.WorkspaceLease, error) {
+	lease, _, _, err := a.acquireWithMeta(p)
+	return lease, err
+}
+
+func (a *adoApp) acquireRPC(p map[string]any) (any, error) {
+	lease, dcSource, dcSHA, err := a.acquireWithMeta(p)
+	if err != nil {
+		return nil, err
+	}
+	res := adostate.LeaseDict(lease.WorkspaceID, lease.ProjectRoot, lease.Holder, lease.SessionSHA256, lease.Branch, lease.State, lease.Repo)
+	res["devcontainer_source"], res["devcontainer_sha256"] = dcSource, dcSHA
+	return res, nil
+}
+
+func (a *adoApp) acquireWithMeta(p map[string]any) (sdk.WorkspaceLease, string, string, error) {
 	holder, sidIn := strVal(p["holder"]), strVal(p["session_id"])
 	opts, _ := p["options"].(map[string]any)
 	opt := func(k string) any {
@@ -84,7 +121,7 @@ func (a *adoApp) acquire(p map[string]any) (any, error) {
 	}
 	cs := strings.ToLower(strings.TrimSpace(strVal(opt("config_source"))))
 	if cs != "" && !slices.Contains([]string{"auto", "local", "remote"}, cs) {
-		return nil, sdk.InvalidError("invalid config_source: "+cs, nil)
+		return sdk.WorkspaceLease{}, "", "", sdk.ErrInvalid("invalid config_source: "+cs)
 	}
 	ij := strVal(opt("inline_json"))
 	if m, ok := opt("inline_json").(map[string]any); ok {
@@ -95,14 +132,14 @@ func (a *adoApp) acquire(p map[string]any) (any, error) {
 	if rawPR != "" || strings.TrimSpace(ij) == "" {
 		var err error
 		if root, err = a.client.ResolveRoot(rawPR); err != nil {
-			return nil, err
+			return sdk.WorkspaceLease{}, "", "", err
 		}
 	}
 	var dcFiles map[string]string
 	if rawDC := opt("devcontainer_files"); rawDC != nil {
 		var err error
 		if dcFiles, err = adostate.ValidateDCFiles(rawDC); err != nil {
-			return nil, err
+			return sdk.WorkspaceLease{}, "", "", err
 		}
 	}
 	slot, rh := firstNonEmpty(strVal(opt("slot_id")), strVal(opt("slot"))), firstNonEmpty(strVal(opt("project_remote_hint")), strVal(opt("remote_hint")))
@@ -132,22 +169,23 @@ func (a *adoApp) acquire(p map[string]any) (any, error) {
 	}
 	d, err := a.client.IPC("acquire", pl, intVal(opt("cmd_timeout")))
 	if err != nil {
-		return nil, err
+		return sdk.WorkspaceLease{}, "", "", err
 	}
 	delete(d, "lease_token")
 	sid := strings.TrimSpace(firstNonEmpty(strVal(d["slot_id"]), strVal(d["slot"]), strVal(d["id"])))
 	if sid == "" {
-		return nil, sdk.BlockedInfraError("ipc acquire returned no slot_id", nil)
+		return sdk.WorkspaceLease{}, "", "", sdk.ErrBlockedInfra("ipc acquire returned no slot_id")
 	}
-	res := adostate.LeaseDict(sid, firstNonEmpty(root, "."), firstNonEmpty(strVal(d["holder"]), holder), adostate.SHA256Hex(sidIn), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), adostate.SlotRepo(d))
-	res["devcontainer_source"], res["devcontainer_sha256"] = strVal(d["devcontainer_source"]), strVal(d["devcontainer_sha256"])
-	return res, nil
+	return sdk.WorkspaceLease{
+		WorkspaceID: sid, ProjectRoot: firstNonEmpty(root, "."), Holder: firstNonEmpty(strVal(d["holder"]), holder),
+		SessionSHA256: adostate.SHA256Hex(sidIn), Branch: adostate.SlotBranch(d), State: adostate.MapState(strVal(d["state"])), Repo: adostate.SlotRepo(d),
+	}, strVal(d["devcontainer_source"]), strVal(d["devcontainer_sha256"]), nil
 }
 
-func (a *adoApp) resume(p map[string]any) (any, error) {
+func (a *adoApp) Resume(_ context.Context, p map[string]any) (sdk.WorkspaceLease, error) {
 	root, err := a.client.ResolveRoot(strVal(p["project_root"]))
 	if err != nil {
-		return nil, err
+		return sdk.WorkspaceLease{}, err
 	}
 	wid, holder, sidIn := strVal(p["workspace_id"]), strVal(p["holder"]), strVal(p["session_id"])
 	pl := map[string]any{}
@@ -167,13 +205,16 @@ func (a *adoApp) resume(p map[string]any) (any, error) {
 	}
 	d, err := a.client.IPC("resume", pl, 0)
 	if err != nil {
-		return nil, err
+		return sdk.WorkspaceLease{}, err
 	}
 	delete(d, "lease_token")
-	return adostate.LeaseDict(firstNonEmpty(strVal(d["slot_id"]), wid), root, firstNonEmpty(strVal(d["holder"]), holder), firstNonEmpty(adostate.SHA256Hex(sidIn), strVal(d["session_sha256"])), adostate.SlotBranch(d), adostate.MapState(strVal(d["state"])), adostate.SlotRepo(d)), nil
+	return sdk.WorkspaceLease{
+		WorkspaceID: firstNonEmpty(strVal(d["slot_id"]), wid), ProjectRoot: root, Holder: firstNonEmpty(strVal(d["holder"]), holder),
+		SessionSHA256: firstNonEmpty(adostate.SHA256Hex(sidIn), strVal(d["session_sha256"])), Branch: adostate.SlotBranch(d), State: adostate.MapState(strVal(d["state"])), Repo: adostate.SlotRepo(d),
+	}, nil
 }
 
-func (a *adoApp) status(p map[string]any) (any, error) {
+func (a *adoApp) Status(_ context.Context, p map[string]any) ([]sdk.WorkspaceLease, error) {
 	root, err := a.client.ResolveRoot(strVal(p["project_root"]))
 	if err != nil {
 		return nil, err
@@ -183,27 +224,34 @@ func (a *adoApp) status(p map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	leases := adostate.CollectLeases(d, root, wid)
-	if len(leases) == 0 && wid != "" {
+	raw := adostate.CollectLeases(d, root, wid)
+	if len(raw) == 0 && wid != "" {
 		if d2, err2 := a.client.IPC("status", map[string]any{}, 0); err2 == nil {
-			leases = adostate.CollectLeases(d2, root, wid)
+			raw = adostate.CollectLeases(d2, root, wid)
 		}
 	}
-	return map[string]any{"leases": leases}, nil
+	out := make([]sdk.WorkspaceLease, 0, len(raw))
+	for _, m := range raw {
+		out = append(out, sdk.WorkspaceLease{
+			WorkspaceID: strVal(m["workspace_id"]), ProjectRoot: strVal(m["project_root"]), Holder: strVal(m["holder"]),
+			SessionSHA256: strVal(m["session_sha256"]), Branch: strVal(m["branch"]), State: strVal(m["state"]), Repo: strVal(m["repo"]),
+		})
+	}
+	return out, nil
 }
 
-func (a *adoApp) verifySessionLease(p map[string]any) (any, error) {
+func (a *adoApp) VerifySessionLease(_ context.Context, p map[string]any) (bool, error) {
 	sid := strings.TrimSpace(strVal(p["session_id"]))
 	if sid == "" {
-		return map[string]any{"valid": false}, nil
+		return false, nil
 	}
 	root, err := a.client.ResolveRoot(strVal(p["project_root"]))
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
 	if err != nil {
-		return map[string]any{"valid": false}, nil
+		return false, nil
 	}
 	want, headRef, wid := adostate.SHA256Hex(sid), strVal(p["head_ref"]), strVal(p["workspace_id"])
 	if slots, ok := d["slots"].([]any); ok {
@@ -214,20 +262,20 @@ func (a *adoApp) verifySessionLease(p map[string]any) (any, error) {
 				strings.ToLower(firstNonEmpty(strVal(s["state"]), "active")) == "active" &&
 				(headRef == "" || adostate.SlotBranch(s) == "" || adostate.SlotBranch(s) == headRef) &&
 				strings.EqualFold(strings.TrimSpace(strVal(s["session_sha256"])), want) {
-				return map[string]any{"valid": true}, nil
+				return true, nil
 			}
 		}
 	}
-	return map[string]any{"valid": false}, nil
+	return false, nil
 }
 
-func (a *adoApp) execCmd(p map[string]any) (any, error) {
+func (a *adoApp) Exec(_ context.Context, p map[string]any) (sdk.ExecResult, error) {
 	if _, err := a.client.ResolveRoot(strVal(p["project_root"])); err != nil {
-		return nil, err
+		return sdk.ExecResult{}, err
 	}
 	rawCmd, ok := p["command"].([]any)
 	if !ok || len(rawCmd) == 0 {
-		return nil, sdk.InvalidParamsError("command must be a non-empty list", nil)
+		return sdk.ExecResult{}, sdk.ErrInvalidParams("command must be a non-empty list")
 	}
 	cmd := make([]string, 0, len(rawCmd))
 	for _, c := range rawCmd {
@@ -255,12 +303,12 @@ func (a *adoApp) execCmd(p map[string]any) (any, error) {
 	}
 	d, err := a.client.IPC("exec", pl, intVal(p["timeout"]))
 	if err != nil {
-		return nil, err
+		return sdk.ExecResult{}, err
 	}
-	return map[string]any{
-		"exit_code": intVal(d["exit_code"]),
-		"stdout":    adostate.Redact(strVal(d["stdout"])),
-		"stderr":    adostate.Redact(strVal(d["stderr"])),
+	return sdk.ExecResult{
+		ExitCode: intVal(d["exit_code"]),
+		Stdout:   adostate.Redact(strVal(d["stdout"])),
+		Stderr:   adostate.Redact(strVal(d["stderr"])),
 	}, nil
 }
 
@@ -338,7 +386,7 @@ func (a *adoApp) fsGlob(p map[string]any) (any, error) {
 	return map[string]any{"ok": true, "paths": raw, "truncated": boolVal(d["truncated"])}, nil
 }
 
-func (a *adoApp) fsDiff(p map[string]any) (any, error) {
+func (a *adoApp) FSDiff(_ context.Context, p map[string]any) (map[string]any, error) {
 	pl := map[string]any{}
 	setNonEmpty(pl, [][2]string{{"base_ref", strVal(p["base_ref"])}})
 	d, err := a.fs(p, "diff", pl, false)
@@ -368,7 +416,7 @@ func (a *adoApp) fsWrite(p map[string]any) (any, error) {
 func (a *adoApp) fsEdit(p map[string]any) (any, error) {
 	edits, ok := p["edits"].([]any)
 	if !ok || len(edits) == 0 {
-		return nil, sdk.InvalidParamsError("empty edits", nil)
+		return nil, sdk.ErrInvalidParams("empty edits")
 	}
 	rel, sha := strVal(p["path"]), strVal(p["expected_sha256"])
 	slotEdits := make([]map[string]any, 0, len(edits))
@@ -392,7 +440,7 @@ func (a *adoApp) fsEdit(p map[string]any) (any, error) {
 	return map[string]any{"ok": true, "path": rel, "sha256": strVal(d["sha256"]), "replacements": total}, nil
 }
 
-func (a *adoApp) commitLog(p map[string]any) (any, error) {
+func (a *adoApp) CommitLog(_ context.Context, p map[string]any) ([]sdk.CommitInfo, error) {
 	pl := map[string]any{}
 	if br := strVal(p["base_ref"]); br != "" {
 		if err := adostate.ValidateGitArg(br, "base_ref"); err != nil {
@@ -404,10 +452,15 @@ func (a *adoApp) commitLog(p map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"commits": adostate.NormalizeCommits(d["commits"])}, nil
+	raw := adostate.NormalizeCommits(d["commits"])
+	out := make([]sdk.CommitInfo, 0, len(raw))
+	for _, c := range raw {
+		out = append(out, sdk.CommitInfo{OID: firstNonEmpty(strVal(c["oid"]), strVal(c["sha"])), Message: strVal(c["message"])})
+	}
+	return out, nil
 }
 
-func (a *adoApp) compareCommits(p map[string]any) (any, error) {
+func (a *adoApp) CompareCommits(_ context.Context, p map[string]any) ([]sdk.ChangedFile, error) {
 	baseOID, headOID := strVal(p["base_oid"]), strVal(p["head_oid"])
 	if err := firstErr(adostate.ValidateGitArg(baseOID, "base_oid"), adostate.ValidateGitArg(headOID, "head_oid")); err != nil {
 		return nil, err
@@ -421,9 +474,18 @@ func (a *adoApp) compareCommits(p map[string]any) (any, error) {
 		return nil, err
 	}
 	if boolVal(d["truncated"]) {
-		return nil, sdk.BlockedInfraError("compare_commits diff truncated (exceeded max_bytes)", nil)
+		return nil, sdk.ErrBlockedInfra("compare_commits diff truncated (exceeded max_bytes)")
 	}
-	return map[string]any{"files": adostate.ParseUnifiedDiff(strVal(d["diff"]))}, nil
+	raw := adostate.ParseUnifiedDiff(strVal(d["diff"]))
+	out := make([]sdk.ChangedFile, 0, len(raw))
+	for _, f := range raw {
+		cf := sdk.ChangedFile{Path: strVal(f["path"]), Status: strVal(f["status"]), Additions: intVal(f["additions"]), Deletions: intVal(f["deletions"]), Patch: strVal(f["patch"])}
+		if prev := strVal(f["previous_path"]); prev != "" {
+			cf.PreviousPath = &prev
+		}
+		out = append(out, cf)
+	}
+	return out, nil
 }
 
 func (a *adoApp) gitExec(p map[string]any, gitArgs []string, mut bool) (map[string]any, error) {
@@ -435,17 +497,17 @@ func (a *adoApp) gitExec(p map[string]any, gitArgs []string, mut bool) (map[stri
 	for _, g := range gitArgs {
 		cmd = append(cmd, g)
 	}
-	res, err := a.execCmd(map[string]any{"project_root": p["project_root"], "workspace_id": p["workspace_id"], "session_id": p["session_id"], "command": cmd})
+	res, err := a.Exec(context.Background(), map[string]any{"project_root": p["project_root"], "workspace_id": p["workspace_id"], "session_id": p["session_id"], "command": cmd})
 	if err != nil {
 		return nil, err
 	}
-	return res.(map[string]any), nil
+	return map[string]any{"exit_code": res.ExitCode, "stdout": res.Stdout, "stderr": res.Stderr}, nil
 }
 
 func (a *adoApp) gitOK(p map[string]any, gitArgs []string, label string) error {
 	res, err := a.gitExec(p, gitArgs, true)
 	if err != nil || intVal(res["exit_code"]) != 0 {
-		return firstErr(err, sdk.BlockedInfraError(firstNonEmpty(strVal(res["stderr"]), label+" failed"), nil))
+		return firstErr(err, sdk.ErrBlockedInfra(firstNonEmpty(strVal(res["stderr"]), label+" failed")))
 	}
 	return nil
 }
@@ -489,7 +551,7 @@ func (a *adoApp) isAncestor(p map[string]any) (any, error) {
 	if ec := intVal(res["exit_code"]); ec == 0 || ec == 1 {
 		return map[string]any{"is_ancestor": ec == 0}, nil
 	}
-	return nil, sdk.BlockedInfraError(firstNonEmpty(strVal(res["stderr"]), "git merge-base failed"), nil)
+	return nil, sdk.ErrBlockedInfra(firstNonEmpty(strVal(res["stderr"]), "git merge-base failed"))
 }
 
 func (a *adoApp) rebase(p map[string]any) (any, error) {
@@ -512,10 +574,10 @@ func (a *adoApp) push(p map[string]any) (any, error) {
 	return map[string]any{"ok": true}, a.gitOK(p, append(args, "--", remote, br), "git push")
 }
 
-func (a *adoApp) park(p map[string]any) (any, error) {
+func (a *adoApp) Park(_ context.Context, p map[string]any) (sdk.WorkspaceLease, error) {
 	root, err := a.client.ResolveRoot(strVal(p["project_root"]))
 	if err != nil {
-		return nil, err
+		return sdk.WorkspaceLease{}, err
 	}
 	wid, holder := strVal(p["workspace_id"]), strVal(p["holder"])
 	pl := map[string]any{"slot_id": wid}
@@ -530,15 +592,15 @@ func (a *adoApp) park(p map[string]any) (any, error) {
 	}
 	d, err := a.client.IPC("park", pl, 0)
 	if err != nil {
-		return nil, err
+		return sdk.WorkspaceLease{}, err
 	}
-	return adostate.LeaseDict(firstNonEmpty(strVal(d["slot_id"]), wid), root, holder, "", "", "parked", ""), nil
+	return sdk.WorkspaceLease{WorkspaceID: firstNonEmpty(strVal(d["slot_id"]), wid), ProjectRoot: root, Holder: holder, State: "parked"}, nil
 }
 
-func (a *adoApp) release(p map[string]any) (any, error) {
+func (a *adoApp) Release(_ context.Context, p map[string]any) error {
 	root, err := a.client.ResolveRoot(strVal(p["project_root"]))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	wid, holder, sidIn, discard := strVal(p["workspace_id"]), strVal(p["holder"]), strVal(p["session_id"]), boolVal(p["discard"])
 	if !discard {
@@ -546,7 +608,7 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 		ctxMap, _ := p["context"].(map[string]any)
 		sd, branch := firstNonEmpty(strVal(p["state_dir"]), strVal(ctxMap["state_dir"]), a.client.StateDir), strVal(p["branch"])
 		if cb := adostate.FindCircuitBreaker(sd, repo, wid, branch); cb != nil {
-			return nil, sdk.FindingsError(fmt.Sprintf("CIRCUIT_BREAKER: pr=%v", cb["pr"]), nil)
+			return sdk.NewError(sdk.ErrCodeFindings, fmt.Sprintf("CIRCUIT_BREAKER: pr=%v", cb["pr"]), nil)
 		}
 		reqReceipt := true
 		if v, ok := p["pr_gate_required"].(bool); ok {
@@ -554,7 +616,7 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 		}
 		if reqReceipt && !boolVal(p["receipt_verified"]) {
 			if sd == "" || repo == "" {
-				return nil, sdk.FindingsError("RECEIPT_MISSING", nil)
+				return sdk.NewError(sdk.ErrCodeFindings, "RECEIPT_MISSING", nil)
 			}
 			headSHA, holderSHA := strings.TrimSpace(strVal(p["head_sha"])), adostate.SHA256Hex(sidIn)
 			if !adostate.SHA40Re.MatchString(headSHA) || branch == "" {
@@ -574,7 +636,7 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 				}
 			}
 			if !adostate.HasValidReceipt(sd, repo, branch, headSHA, holderSHA) {
-				return nil, sdk.FindingsError("RECEIPT_MISSING", nil)
+				return sdk.NewError(sdk.ErrCodeFindings, "RECEIPT_MISSING", nil)
 			}
 		}
 	}
@@ -590,10 +652,8 @@ func (a *adoApp) release(p map[string]any) (any, error) {
 	if boolVal(p["takeover"]) {
 		pl["takeover"] = true
 	}
-	if _, err := a.client.IPC("release", pl, 0); err != nil {
-		return nil, err
-	}
-	return map[string]any{"ok": true, "workspace_id": wid, "released": true}, nil
+	_, err = a.client.IPC("release", pl, 0)
+	return err
 }
 
 func setNonEmpty(m map[string]any, kvs [][2]string) {
@@ -652,19 +712,19 @@ func intVal(v any) int {
 	return 0
 }
 
-func (a *adoApp) guardStop(p map[string]any) (any, error) {
+func (a *adoApp) guardStop(p map[string]any) sdk.GuardResult {
 	ctxMap, _ := p["context"].(map[string]any)
 	sd := firstNonEmpty(strVal(p["state_dir"]), strVal(ctxMap["state_dir"]), a.client.StateDir)
 	if _, ok := p["events"]; ok {
-		return adoguard.EvalStop(p, sd), nil
+		return adoguard.EvalStop(p, sd)
 	}
 	root, err := a.client.ResolveRoot(firstNonEmpty(strVal(p["project_root"]), a.client.ConfiguredRoot))
 	if err != nil {
-		return sdk.GuardAllowResult("warning: failed to resolve project root: " + err.Error()), nil
+		return sdk.GuardAllowResult("warning: failed to resolve project root: " + err.Error())
 	}
 	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
 	if err != nil {
-		return sdk.GuardAllowResult("warning: daemon status unavailable: " + err.Error()), nil
+		return sdk.GuardAllowResult("warning: daemon status unavailable: " + err.Error())
 	}
 	sid, rootSID := strings.TrimSpace(strVal(p["session_id"])), strings.TrimSpace(strVal(p["root_session_id"]))
 	sidHash, rootHash := adostate.SHA256Hex(sid), adostate.SHA256Hex(rootSID)
@@ -683,9 +743,9 @@ func (a *adoApp) guardStop(p map[string]any) (any, error) {
 	for k, v := range p {
 		evalP[k] = v
 	}
-	return adoguard.EvalStop(evalP, sd), nil
+	return adoguard.EvalStop(evalP, sd)
 }
 func main() {
-	_, app := newADOApp(nil)
-	os.Exit(sdk.RunCLI(app, os.Args[1:], os.Stdin, os.Stdout))
+	a := newADOApp(nil)
+	os.Exit(sdk.RunCLI(a, adoMeta(), os.Args[1:], os.Stdin, os.Stdout, a.extraHandlers()...))
 }

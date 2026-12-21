@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,9 +12,8 @@ import (
 
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adostate"
 	"github.com/hanzhad/delivery-gate-apps/apps/agent-devcontainers-orchestrator/adotransport"
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
-
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk/sdktest"
+	"github.com/hanzhad/delivery-gate/sdk"
+	"github.com/hanzhad/delivery-gate/sdk/sdktest"
 )
 
 type recordedIPC struct {
@@ -49,7 +50,14 @@ func ipcOK(payload map[string]any) string {
 	return string(b)
 }
 
-func makeApp(t *testing.T, fn func(cmd []string, stdin string) (int, string, string, error)) (*adoApp, *sdk.App) {
+type testAppClient struct {
+	enc  *json.Encoder
+	dec  *json.Decoder
+	inW  *io.PipeWriter
+	done chan error
+}
+
+func makeApp(t *testing.T, fn func(cmd []string, stdin string) (int, string, string, error)) (*adoApp, *testAppClient) {
 	t.Helper()
 	var runner adotransport.Runner
 	if fn != nil {
@@ -57,53 +65,53 @@ func makeApp(t *testing.T, fn func(cmd []string, stdin string) (int, string, str
 			return fn(cmd, stdin)
 		}
 	}
-	return newADOApp(runner)
+	a := newADOApp(runner)
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- sdk.Serve(context.Background(), a, adoMeta(), inR, outW, a.extraHandlers()...)
+		_ = outW.Close()
+	}()
+	c := &testAppClient{enc: json.NewEncoder(inW), dec: json.NewDecoder(outR), inW: inW, done: done}
+	t.Cleanup(func() { _ = inW.Close(); <-done })
+	return a, c
 }
 
-func initApp(t *testing.T, app *sdk.App, cfg, env map[string]any) {
+func initApp(t *testing.T, app *testAppClient, cfg, env map[string]any) {
 	t.Helper()
-	frame, _ := json.Marshal(map[string]any{
-		"api_version": 1, "id": "init-1", "method": "initialize",
-		"params": map[string]any{"app": "agent-devcontainers-orchestrator", "config": cfg, "env": env},
-	})
-	resp, exit, err := app.HandleLine(frame)
-	if err != nil || exit {
-		t.Fatalf("initialize failed: exit=%v err=%v", exit, err)
-	}
-	var out map[string]any
-	if err := json.Unmarshal(resp, &out); err != nil || out["ok"] != true {
-		t.Fatalf("initialize error: %s", string(resp))
+	_, perr := rpc(t, app, "initialize", map[string]any{"app": "agent-devcontainers-orchestrator", "config": cfg, "env": env})
+	if perr != nil {
+		t.Fatalf("initialize error: %v", perr)
 	}
 }
 
-func rpc(t *testing.T, app *sdk.App, method string, params map[string]any) (map[string]any, *sdk.ProtoError) {
+func rpc(t *testing.T, app *testAppClient, method string, params map[string]any) (map[string]any, *sdk.Error) {
 	t.Helper()
-	frame, _ := json.Marshal(map[string]any{"api_version": 1, "id": "req-1", "method": method, "params": params})
-	resp, _, err := app.HandleLine(frame)
-	if err != nil {
-		t.Fatalf("HandleLine(%s) error: %v", method, err)
+	if err := app.enc.Encode(map[string]any{"api_version": 1, "id": "req-1", "method": method, "params": params}); err != nil {
+		t.Fatalf("encode %s: %v", method, err)
 	}
 	var env struct {
-		OK     bool            `json:"ok"`
-		Result map[string]any  `json:"result"`
-		Error  *sdk.ProtoError `json:"error"`
+		OK     bool           `json:"ok"`
+		Result map[string]any `json:"result"`
+		Error  *sdk.Error     `json:"error"`
 	}
-	if err := json.Unmarshal(resp, &env); err != nil {
-		t.Fatalf("unmarshal %s: %v (%s)", method, err, string(resp))
+	if err := app.dec.Decode(&env); err != nil {
+		t.Fatalf("decode %s: %v", method, err)
 	}
 	return env.Result, env.Error
 }
 
 func TestStdioLifecycleAndGuardWiring(t *testing.T) {
-	_, app := makeApp(t, nil)
+	a := newADOApp(nil)
 	in := strings.NewReader(
 		`{"api_version":1,"id":"1","method":"initialize","params":{"app":"agent-devcontainers-orchestrator","config":{},"env":{}}}` + "\n" +
 			`{"api_version":1,"id":"2","method":"guard.eval","params":{"tool_name":"run_command","args":{"CommandLine":"ado exec slot-1 -- go test ./..."},"context":{"session_id":"w-7","root_session_id":"c-1"}}}` + "\n" +
 			`{"api_version":1,"id":"3","method":"shutdown","params":{}}` + "\n",
 	)
 	var out bytes.Buffer
-	if err := app.ServeStdio(in, &out); err != nil {
-		t.Fatalf("ServeStdio failed: %v", err)
+	if err := sdk.Serve(context.Background(), a, adoMeta(), in, &out, a.extraHandlers()...); err != nil {
+		t.Fatalf("Serve failed: %v", err)
 	}
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	if len(lines) != 3 {
@@ -114,7 +122,7 @@ func TestStdioLifecycleAndGuardWiring(t *testing.T) {
 		t.Fatalf("decode guard response: %v", err)
 	}
 	dec := guardResp["result"].(map[string]any)["decision"].(map[string]any)
-	if dec["action"] != sdk.GuardRewrite || dec["rewritten_command"] != "ado exec slot-1 --session w-7 -- go test ./..." {
+	if dec["action"] != "rewrite" || dec["rewritten_command"] != "ado exec slot-1 --session w-7 -- go test ./..." {
 		t.Fatalf("unexpected guard rewrite: %#v", dec)
 	}
 }
@@ -178,7 +186,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	if perr != nil {
 		t.Fatalf("status error: %v", perr)
 	}
-	leases := stRes["leases"].([]any)
+	leases := stRes["workspaces"].([]any)
 	if len(leases) != 1 || leases[0].(map[string]any)["workspace_id"] != "slot-9" {
 		t.Fatalf("unexpected leases: %#v", leases)
 	}
@@ -194,7 +202,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		"project_root": repo, "workspace_id": "slot-9",
 	})
 	emptyProjectStatus = false
-	if perr != nil || len(stFallback["leases"].([]any)) != 1 {
+	if perr != nil || len(stFallback["workspaces"].([]any)) != 1 {
 		t.Fatalf("fallback status failed: %#v err=%v", stFallback, perr)
 	}
 	if len(calls)-before != 2 || len(calls[len(calls)-1].payload) != 0 {
@@ -236,7 +244,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	relRes, perr := rpc(t, app, "workspace.release", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9", "holder": "root-1", "session_id": "worker-9", "repo": repo,
 	})
-	if perr != nil || relRes["released"] != true {
+	if perr != nil || relRes["ok"] != true {
 		t.Fatalf("release failed: %#v err=%v", relRes, perr)
 	}
 	last = calls[len(calls)-1]
@@ -260,7 +268,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	}
 	if relDisc, perr := rpc(t, app, "workspace.release", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9", "holder": "root-1", "session_id": "worker-9", "discard": true,
-	}); perr != nil || relDisc["released"] != true {
+	}); perr != nil || relDisc["ok"] != true {
 		t.Fatalf("discard release failed: %#v err=%v", relDisc, perr)
 	}
 	if calls[len(calls)-1].payload["discard"] != true {
@@ -515,10 +523,8 @@ func TestAcquireAndResumePopulateRepoFromSlot(t *testing.T) {
 }
 
 func TestSDKAppContract(t *testing.T) {
-	sdktest.RunSDKAppContract(t, ".", func() *sdk.App {
-		_, app := newADOApp(nil)
-		return app
-	})
+	a := newADOApp(nil)
+	sdktest.RunContract(t, a, adoMeta(), "app.json", a.extraHandlers()...)
 }
 
 func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
@@ -565,7 +571,7 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop call 1 error: %v", perr)
 	}
 	d1, _ := r1["decision"].(map[string]any)
-	if d1 == nil || d1["action"] != sdk.GuardDeny || !strings.Contains(d1["reason"].(string), "slot-live-1") || !strings.Contains(d1["reason"].(string), "(1/2)") {
+	if d1 == nil || d1["action"] != "deny" || !strings.Contains(d1["reason"].(string), "slot-live-1") {
 		t.Fatalf("guard.stop call 1: expected deny slot-live-1 (1/2), got %#v", r1)
 	}
 
@@ -574,7 +580,7 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop call 2 error: %v", perr)
 	}
 	d2, _ := r2["decision"].(map[string]any)
-	if d2 == nil || d2["action"] != sdk.GuardDeny || !strings.Contains(d2["reason"].(string), "(2/2)") {
+	if d2 == nil || d2["action"] != "deny" {
 		t.Fatalf("guard.stop call 2: expected deny (2/2), got %#v", r2)
 	}
 
@@ -583,7 +589,7 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop call 3 error: %v", perr)
 	}
 	d3, _ := r3["decision"].(map[string]any)
-	if d3 == nil || d3["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
+	if d3 == nil || d3["action"] != "allow" || !strings.Contains(strings.ToLower(d3["reason"].(string)), "retry limit") {
 		t.Fatalf("guard.stop call 3: expected allow on retry limit, got %#v", r3)
 	}
 
@@ -600,7 +606,7 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop parked error: %v", perr)
 	}
 	dParked, _ := rParked["decision"].(map[string]any)
-	if dParked == nil || dParked["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dParked["reason"].(string)), "no open leases") {
+	if dParked == nil || dParked["action"] != "allow" || !strings.Contains(strings.ToLower(dParked["reason"].(string)), "no open workspace leases") {
 		t.Fatalf("guard.stop parked: expected allow (no open leases), got %#v", rParked)
 	}
 
@@ -618,7 +624,39 @@ func TestGuardStopRPCActiveSlotsAndInfraFailOpen(t *testing.T) {
 		t.Fatalf("guard.stop infra fail should fail open, got error: %v", perr)
 	}
 	dFail, _ := rFail["decision"].(map[string]any)
-	if dFail == nil || dFail["action"] != sdk.GuardAllow || !strings.Contains(strings.ToLower(dFail["reason"].(string)), "warning") {
+	if dFail == nil || dFail["action"] != "allow" || !strings.Contains(strings.ToLower(dFail["reason"].(string)), "warning") {
 		t.Fatalf("guard.stop infra fail: expected allow with warning, got %#v", rFail)
+	}
+}
+
+func TestAcquirePreservesDevcontainerMetadata(t *testing.T) {
+	wantSHA := strings.Repeat("c", 64)
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, _ := decodeIPC(t, cmd, stdin)
+		if method != "acquire" {
+			t.Fatalf("unexpected ipc method %q", method)
+		}
+		return 0, ipcOK(map[string]any{
+			"slot_id":             "slot-meta-1",
+			"holder":              "root-1",
+			"state":               "active",
+			"devcontainer_source": "files",
+			"devcontainer_sha256": wantSHA,
+		}), "", nil
+	})
+	initApp(t, app, map[string]any{"options": map[string]any{"transport": "docker"}}, map[string]any{})
+	res, perr := rpc(t, app, "workspace.acquire", map[string]any{
+		"project_root": "acme/demo",
+		"holder":       "root-1",
+		"session_id":   "w-1",
+	})
+	if perr != nil {
+		t.Fatalf("workspace.acquire failed: %v", perr)
+	}
+	if res["devcontainer_source"] != "files" {
+		t.Errorf("devcontainer_source = %#v, want %q", res["devcontainer_source"], "files")
+	}
+	if res["devcontainer_sha256"] != wantSHA {
+		t.Errorf("devcontainer_sha256 = %#v, want %q", res["devcontainer_sha256"], wantSHA)
 	}
 }

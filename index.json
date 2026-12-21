@@ -40,7 +40,7 @@
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "355d1f3a06185dc5a709ef0a13d00d75c96618dd8285a14d46f5da30eb35aeb8",
+      "manifest_sha256": "6696b407f1b5febf5149f56e1bf8b5d3417e16840a1a18f0fa66abb8cce8dad3",
       "files": {
         "AGENTS.md": "6b92f7892e1f8e1a0c50c9aa6ca808cac1722d569d67a5182fbb2a8c83be7fb4",
         "SKILL.md": "e8f6fd1a2a2ede8e25faafca91b3175e5ea89b377f72778e0e791e4883c32e7f"
@@ -903,7 +903,7 @@
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "8d595fd00638bb2187029461a65931b4db23d1bffb852b31f872ae6c66c5e621",
+      "manifest_sha256": "f3ccec5f5cbc51112c21ba9ff1e448184f6b5a41d6a055bc0a705798198d5525",
       "files": {
         "AGENTS.md": "ad0de307d12f8f99e2f2e4e1f195466dae9933f2f759437f6ab81afafeb8f577",
         "SKILL.md": "54db3030afc64f51f9799e229a7070f96f398726e3393cc90507beb6182fd3d5"

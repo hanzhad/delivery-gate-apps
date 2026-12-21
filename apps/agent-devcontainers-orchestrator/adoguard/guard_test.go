@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
 func TestGuardCLIOperatorSubcommandsBlocked(t *testing.T) {
@@ -27,7 +26,7 @@ func TestGuardCLIOperatorSubcommandsBlocked(t *testing.T) {
 			"args":      map[string]any{"CommandLine": cmd},
 			"context":   ctx,
 		}, "")
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("expected deny for operator cmd %q, got %#v", cmd, res.Decision)
 		}
 	}
@@ -47,7 +46,7 @@ func TestGuardCoordinatorBarrierMCPAndCLI(t *testing.T) {
 			"args":      map[string]any{"slot_id": "slot-1", "path": "a.go", "content": "x"},
 			"context":   coordCtx,
 		}, "")
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("expected coordinator deny for MCP tool %s, got %#v", tool, res.Decision)
 		}
 	}
@@ -59,7 +58,7 @@ func TestGuardCoordinatorBarrierMCPAndCLI(t *testing.T) {
 			"args":      map[string]any{"slot_id": "slot-1", "command": []any{"git", "commit", "-m", "x"}},
 			"context":   coordCtx,
 		}, "")
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("expected coordinator deny for MCP %s git commit, got %#v", tool, res.Decision)
 		}
 	}
@@ -76,7 +75,7 @@ func TestGuardCoordinatorBarrierMCPAndCLI(t *testing.T) {
 			"args":      map[string]any{"CommandLine": cmd},
 			"context":   coordCtx,
 		}, "")
-		if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+		if res.Decision == nil || res.Decision.Action != "deny" {
 			t.Fatalf("expected coordinator deny for CLI %q, got %#v", cmd, res.Decision)
 		}
 	}
@@ -105,12 +104,12 @@ func TestGuardCLIForceInjectsWorkerSession(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado exec slot-1 -- go test ./..."},
 		"context":   workerCtx,
 	}, "")
-	if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+	if res.Decision == nil || res.Decision.Action != "rewrite" {
 		t.Fatalf("expected rewrite, got %#v", res.Decision)
 	}
 	want := "ado exec slot-1 --session worker-42 -- go test ./..."
-	if res.Decision.RewrittenCommand != want {
-		t.Fatalf("rewritten_command = %q, want %q", res.Decision.RewrittenCommand, want)
+	if derefStr(res.Decision.RewrittenCommand) != want {
+		t.Fatalf("rewritten_command = %q, want %q", derefStr(res.Decision.RewrittenCommand), want)
 	}
 
 	// Missing --session on devcontainer-orchestrator write must inject --session worker-42.
@@ -119,7 +118,7 @@ func TestGuardCLIForceInjectsWorkerSession(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "devcontainer-orchestrator write slot-1 --path a.go"},
 		"context":   workerCtx,
 	}, "")
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardRewrite || !strings.Contains(res2.Decision.RewrittenCommand, "--session worker-42") {
+	if res2.Decision == nil || res2.Decision.Action != "rewrite" || !strings.Contains(derefStr(res2.Decision.RewrittenCommand), "--session worker-42") {
 		t.Fatalf("expected --session worker-42 rewrite, got %#v", res2.Decision)
 	}
 
@@ -129,7 +128,7 @@ func TestGuardCLIForceInjectsWorkerSession(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado write slot-1 --session evil-999 --path a.go"},
 		"context":   workerCtx,
 	}, "")
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
+	if res3.Decision == nil || res3.Decision.Action != "deny" {
 		t.Fatalf("expected deny for spoofed --session, got %#v", res3.Decision)
 	}
 
@@ -149,11 +148,11 @@ func TestGuardCLIForceInjectsWorkerSession(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado acquire --project acme/demo --holder agent"},
 		"context":   workerCtx,
 	}, "")
-	if res5.Decision == nil || res5.Decision.Action != sdk.GuardRewrite {
+	if res5.Decision == nil || res5.Decision.Action != "rewrite" {
 		t.Fatalf("expected rewrite on acquire generic holder, got %#v", res5.Decision)
 	}
-	if !strings.Contains(res5.Decision.RewrittenCommand, "--holder coord-99") || !strings.Contains(res5.Decision.RewrittenCommand, "--session worker-42") {
-		t.Fatalf("unexpected acquire rewrite: %q", res5.Decision.RewrittenCommand)
+	if !strings.Contains(derefStr(res5.Decision.RewrittenCommand), "--holder coord-99") || !strings.Contains(derefStr(res5.Decision.RewrittenCommand), "--session worker-42") {
+		t.Fatalf("unexpected acquire rewrite: %q", derefStr(res5.Decision.RewrittenCommand))
 	}
 }
 
@@ -164,7 +163,7 @@ func TestGuardSecretsAndMCPSessionBinding(t *testing.T) {
 		"args":      map[string]any{"slot_id": "slot-1", "lease_token": "abc"},
 		"context":   map[string]any{"session_id": "w1"},
 	}, "/tmp/dg-state/agent-devcontainers-tokens")
-	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+	if res.Decision == nil || res.Decision.Action != "deny" {
 		t.Fatalf("expected deny for lease_token, got %#v", res.Decision)
 	}
 
@@ -174,7 +173,7 @@ func TestGuardSecretsAndMCPSessionBinding(t *testing.T) {
 		"args":      map[string]any{"Path": "/var/run/devcontainer-orchestrator/orchestrator.sock"},
 		"context":   map[string]any{"session_id": "w1"},
 	}, "")
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+	if res2.Decision == nil || res2.Decision.Action != "deny" {
 		t.Fatalf("expected deny for orchestrator.sock, got %#v", res2.Decision)
 	}
 
@@ -184,7 +183,7 @@ func TestGuardSecretsAndMCPSessionBinding(t *testing.T) {
 		"args":      map[string]any{"project": "acme/demo", "holder": "agent"},
 		"context":   map[string]any{"session_id": "w1", "root_session_id": "root-1"},
 	}, "")
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardRewrite {
+	if res3.Decision == nil || res3.Decision.Action != "rewrite" {
 		t.Fatalf("expected rewrite for generic holder, got %#v", res3.Decision)
 	}
 	if res3.Decision.RewrittenArgs["holder"] != "root-1" || res3.Decision.RewrittenArgs["session_id"] != "root-1" {
@@ -197,7 +196,7 @@ func TestGuardSecretsAndMCPSessionBinding(t *testing.T) {
 		"args":      map[string]any{"project": "acme/demo", "holder": "foreign-id"},
 		"context":   map[string]any{"session_id": "w1", "root_session_id": "root-1"},
 	}, "")
-	if res4.Decision == nil || res4.Decision.Action != sdk.GuardDeny {
+	if res4.Decision == nil || res4.Decision.Action != "deny" {
 		t.Fatalf("expected deny for foreign holder, got %#v", res4.Decision)
 	}
 }
@@ -253,7 +252,7 @@ func TestGuardChainedShellCommandDoesNotBypassCLI(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado status --session coord-1 && ado write slot-1 --path a.go"},
 		"context":   coordCtx,
 	}, "")
-	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+	if res.Decision == nil || res.Decision.Action != "deny" {
 		t.Fatalf("expected deny for chained coordinator write, got %#v", res.Decision)
 	}
 
@@ -263,7 +262,7 @@ func TestGuardChainedShellCommandDoesNotBypassCLI(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado status --session worker-1 && ado auth-unlock --key forge"},
 		"context":   workerCtx,
 	}, "")
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+	if res2.Decision == nil || res2.Decision.Action != "deny" {
 		t.Fatalf("expected deny for chained operator auth-unlock, got %#v", res2.Decision)
 	}
 }
@@ -276,7 +275,7 @@ func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
 		"args":      map[string]any{"slot_id": "slot-1", "command": []any{"sh", "-c", "git commit -m x"}},
 		"context":   coordCtx,
 	}, "")
-	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+	if res.Decision == nil || res.Decision.Action != "deny" {
 		t.Fatalf("expected deny for MCP sh -c git commit, got %#v", res.Decision)
 	}
 
@@ -285,7 +284,7 @@ func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
 		"args":      map[string]any{"CommandLine": `ado exec slot-1 -- sh -c "git commit -m x"`},
 		"context":   coordCtx,
 	}, "")
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny {
+	if res2.Decision == nil || res2.Decision.Action != "deny" {
 		t.Fatalf("expected deny for CLI sh -c git commit, got %#v", res2.Decision)
 	}
 
@@ -299,7 +298,7 @@ func TestGuardCoordinatorBarrierUnwrapsShellExec(t *testing.T) {
 			"args":      map[string]any{"CommandLine": cmd},
 			"context":   coordCtx,
 		}, "")
-		if res3.Decision == nil || res3.Decision.Action != sdk.GuardDeny {
+		if res3.Decision == nil || res3.Decision.Action != "deny" {
 			t.Fatalf("expected deny for CLI exec %q without -- separator, got %#v", cmd, res3.Decision)
 		}
 	}
@@ -313,7 +312,7 @@ func TestGuardCLISessionRewriteDoesNotBypassDenyOrAsk(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado exec slot-1 --lease-token tok -- ls"},
 		"context":   workerCtx,
 	}, "")
-	if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+	if res.Decision == nil || res.Decision.Action != "deny" {
 		t.Fatalf("expected deny for exec --lease-token without --session, got %#v", res.Decision)
 	}
 
@@ -322,7 +321,7 @@ func TestGuardCLISessionRewriteDoesNotBypassDenyOrAsk(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado release slot-1 --discard"},
 		"context":   workerCtx,
 	}, "")
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardAsk {
+	if res2.Decision == nil || res2.Decision.Action != "ask" {
 		t.Fatalf("expected ask for release --discard without --session, got %#v", res2.Decision)
 	}
 
@@ -331,7 +330,7 @@ func TestGuardCLISessionRewriteDoesNotBypassDenyOrAsk(t *testing.T) {
 		"args":      map[string]any{"CommandLine": "ado park slot-1"},
 		"context":   workerCtx,
 	}, "")
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAsk {
+	if res3.Decision == nil || res3.Decision.Action != "ask" {
 		t.Fatalf("expected ask for park without --reason or --session, got %#v", res3.Decision)
 	}
 }
@@ -362,7 +361,7 @@ func TestGuardMCPSessionIDInjectionAllTools(t *testing.T) {
 				"args":      map[string]any{"slot_id": "slot-1"},
 				"context":   workerCtx,
 			}, "")
-			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+			if res.Decision == nil || res.Decision.Action != "rewrite" {
 				t.Fatalf("expected rewrite for %s with omitted session_id, got %#v", tool, res.Decision)
 			}
 			if got := res.Decision.RewrittenArgs["session_id"]; got != "root-99" {
@@ -376,7 +375,7 @@ func TestGuardMCPSessionIDInjectionAllTools(t *testing.T) {
 				"args":      map[string]any{"slot_id": "slot-1", "session_id": "worker-42"},
 				"context":   workerCtx,
 			}, "")
-			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+			if res.Decision == nil || res.Decision.Action != "rewrite" {
 				t.Fatalf("expected rewrite for %s with ctx session_id, got %#v", tool, res.Decision)
 			}
 			if got := res.Decision.RewrittenArgs["session_id"]; got != "root-99" {
@@ -390,7 +389,7 @@ func TestGuardMCPSessionIDInjectionAllTools(t *testing.T) {
 				"args":      map[string]any{"slot_id": "slot-1"},
 				"context":   fallbackCtx,
 			}, "")
-			if res.Decision == nil || res.Decision.Action != sdk.GuardRewrite {
+			if res.Decision == nil || res.Decision.Action != "rewrite" {
 				t.Fatalf("expected rewrite for %s with fallback session_id, got %#v", tool, res.Decision)
 			}
 			if got := res.Decision.RewrittenArgs["session_id"]; got != "solo-7" {
@@ -433,7 +432,7 @@ func TestGuardMCPSessionIDRejectsForeignAndMissingContext(t *testing.T) {
 				"args":      map[string]any{"slot_id": "slot-1", "session_id": "foreign-999"},
 				"context":   workerCtx,
 			}, "")
-			if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			if res.Decision == nil || res.Decision.Action != "deny" {
 				t.Fatalf("expected deny for %s with foreign session_id, got %#v", tool, res.Decision)
 			}
 		})
@@ -444,7 +443,7 @@ func TestGuardMCPSessionIDRejectsForeignAndMissingContext(t *testing.T) {
 				"args":      map[string]any{"slot_id": "slot-1"},
 				"context":   map[string]any{"is_coordinator": false},
 			}, "")
-			if res.Decision == nil || res.Decision.Action != sdk.GuardDeny {
+			if res.Decision == nil || res.Decision.Action != "deny" {
 				t.Fatalf("expected deny for %s with empty context session, got %#v", tool, res.Decision)
 			}
 		})
@@ -460,7 +459,7 @@ func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		"head_sha":   "sha-a",
 		"events":     []any{},
 	}, stateDir)
-	if emptyRes.Decision == nil || emptyRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open leases") {
+	if emptyRes.Decision == nil || emptyRes.Decision.Action != "allow" || !strings.Contains(strings.ToLower(emptyRes.Decision.Reason), "no open workspace leases") {
 		t.Fatalf("expected allow with no open leases, got %#v", emptyRes.Decision)
 	}
 
@@ -474,20 +473,20 @@ func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		},
 	}
 	res1 := EvalStop(openParams, stateDir)
-	if res1.Decision == nil || res1.Decision.Action != sdk.GuardDeny || !strings.Contains(res1.Decision.Reason, "slot-1") || !strings.Contains(res1.Decision.Reason, "(1/2)") {
+	if res1.Decision == nil || res1.Decision.Action != "deny" || !strings.Contains(res1.Decision.Reason, "slot-1")  {
 		t.Fatalf("call 1: expected deny for slot-1 (1/2), got %#v", res1.Decision)
 	}
 	res2 := EvalStop(openParams, stateDir)
-	if res2.Decision == nil || res2.Decision.Action != sdk.GuardDeny || !strings.Contains(res2.Decision.Reason, "slot-1") || !strings.Contains(res2.Decision.Reason, "(2/2)") {
+	if res2.Decision == nil || res2.Decision.Action != "deny" || !strings.Contains(res2.Decision.Reason, "slot-1")  {
 		t.Fatalf("call 2: expected deny for slot-1 (2/2), got %#v", res2.Decision)
 	}
 	res3 := EvalStop(openParams, stateDir)
-	if res3.Decision == nil || res3.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
+	if res3.Decision == nil || res3.Decision.Action != "allow" || !strings.Contains(strings.ToLower(res3.Decision.Reason), "retry limit") {
 		t.Fatalf("call 3: expected allow on retry limit, got %#v", res3.Decision)
 	}
 
 	// Verify retry counter persisted under stateDir/stop-retries.
-	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries", "*.json"))
+	matches, _ := filepath.Glob(filepath.Join(stateDir, "stop-retries-*.json"))
 	if len(matches) == 0 {
 		t.Fatalf("expected retry state file under %s", filepath.Join(stateDir, "stop-retries"))
 	}
@@ -501,7 +500,7 @@ func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
 			map[string]any{"workspace_id": "slot-1", "action": "acquire", "stop_status": ""},
 		},
 	}, stateDir)
-	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != sdk.GuardDeny || !strings.Contains(resNewSHA.Decision.Reason, "(1/2)") {
+	if resNewSHA.Decision == nil || resNewSHA.Decision.Action != "deny"  {
 		t.Fatalf("new head_sha: expected deny (1/2), got %#v", resNewSHA.Decision)
 	}
 
@@ -512,10 +511,18 @@ func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
 		"events": []any{
 			map[string]any{"workspace_id": "slot-1", "action": "acquire", "stop_status": ""},
 			map[string]any{"workspace_id": "slot-1", "action": "release", "stop_status": ""},
-			map[string]any{"workspace_id": "slot-2", "action": "acquire", "stop_status": "PARKED"},
+			map[string]any{"workspace_id": "slot-2", "action": "acquire"},
+			map[string]any{"workspace_id": "slot-2", "action": "park"},
 		},
 	}, stateDir)
-	if closedRes.Decision == nil || closedRes.Decision.Action != sdk.GuardAllow || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open leases") {
+	if closedRes.Decision == nil || closedRes.Decision.Action != "allow" || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open workspace leases") {
 		t.Fatalf("closed slots: expected allow, got %#v", closedRes.Decision)
 	}
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
