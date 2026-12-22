@@ -50,9 +50,8 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 		return sdk.GuardResult{}, nil
 	}
 	opts, _ := params["options"].(map[string]any)
-	o, tn := guardOptions(opts), strings.ToLower(strings.TrimSpace(strVal(params["tool_name"])))
 	ctxMap, _ := params["context"].(map[string]any)
-	stateDir := strVal(ctxMap["state_dir"])
+	o, tn, stateDir := guardOptions(opts), strings.ToLower(strings.TrimSpace(strVal(params["tool_name"]))), strVal(ctxMap["state_dir"])
 	if len(parsed.Packages) == 0 && parsed.WholeProject {
 		inC := tn == "exec" || tn == "slot_exec" || strings.HasPrefix(tn, "mcp_")
 		for _, d := range parsed.TargetDirs {
@@ -89,28 +88,31 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 	return decide(action, reason), nil
 }
 func (a *osvPkgGuardApp) verifyPackages(ctx context.Context, pkgs []pkgSpec, o guardOptions) (string, string, error) {
-	findings, err := a.queryOSV(ctx, pkgs, o.b("block_critical_cves", true))
+	resolved, regWarn := append([]pkgSpec(nil), pkgs...), ""
+	for i, p := range resolved {
+		allowed := false
+		for _, al := range toSlice(o["allowlisted_packages"]) {
+			allowed = allowed || strings.EqualFold(strings.TrimSpace(strVal(al)), p.Ecosystem+":"+p.Name)
+		}
+		if ver, warn, err := a.checkRegistry(ctx, p, o, !allowed); err != nil {
+			return "", "", err
+		} else {
+			resolved[i].Version, regWarn = ver, firstStr(regWarn, warn)
+		}
+	}
+	findings, err := a.queryOSV(ctx, resolved, o.b("block_critical_cves", true))
 	if err != nil {
 		return "", "", err
 	}
 	for _, f := range findings {
 		if f.Malware {
 			return "deny", fmt.Sprintf("malicious package advisory %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), nil
-		}
-		if f.Critical {
+		} else if f.Critical {
 			return o.s("critical_cve_action", "deny"), fmt.Sprintf("critical vulnerability %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), nil
 		}
 	}
-	for _, p := range pkgs {
-		allowed := false
-		for _, al := range toSlice(o["allowlisted_packages"]) {
-			allowed = allowed || strings.EqualFold(strings.TrimSpace(strVal(al)), p.Ecosystem+":"+p.Name)
-		}
-		if !allowed {
-			if warn, err := a.checkRegistry(ctx, p, o); err != nil || warn != "" {
-				return "ask", warn, err
-			}
-		}
+	if regWarn != "" {
+		return "ask", regWarn, nil
 	}
 	return "allow", "clean OSV and registry check", nil
 }

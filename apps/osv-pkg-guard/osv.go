@@ -45,7 +45,10 @@ func (a *osvPkgGuardApp) doJSON(ctx context.Context, method, rawURL string, reqB
 func (a *osvPkgGuardApp) queryOSV(ctx context.Context, pkgs []pkgSpec, blockCritical bool) ([]osvFinding, error) {
 	queries := make([]map[string]any, len(pkgs))
 	for i, p := range pkgs {
-		queries[i] = map[string]any{"package": map[string]string{"name": p.Name, "ecosystem": p.Ecosystem}, "version": p.Version}
+		queries[i] = map[string]any{"package": map[string]string{"name": p.Name, "ecosystem": p.Ecosystem}}
+		if p.Version != "" {
+			queries[i]["version"] = p.Version
+		}
 	}
 	var batch struct {
 		Results []struct{ Vulns []struct{ ID string } }
@@ -58,7 +61,7 @@ func (a *osvPkgGuardApp) queryOSV(ctx context.Context, pkgs []pkgSpec, blockCrit
 		for _, v := range r.Vulns {
 			if i < len(pkgs) && strings.HasPrefix(v.ID, "MAL-") {
 				return []osvFinding{{pkgs[i], v.ID, true, false}}, nil
-			} else if i < len(pkgs) && blockCritical && v.ID != "" {
+			} else if i < len(pkgs) && blockCritical && pkgs[i].Version != "" && v.ID != "" {
 				hydrate = append(hydrate, osvFinding{Pkg: pkgs[i], VulnID: v.ID})
 			}
 		}

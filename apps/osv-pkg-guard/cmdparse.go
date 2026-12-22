@@ -71,9 +71,8 @@ func parseCommand(params map[string]any) parsedCommand {
 		}
 		if cmd := normCmd(seg[0]); cmd == "cd" && len(seg) >= 2 {
 			curDir, res.TargetDirs = seg[1], append(res.TargetDirs, seg[1])
-		} else {
-			pkgs, whole, dir := parseSegment(cmd, seg[1:])
-			if d := firstStr(dir, curDir); d != "" && (dir != "" || whole || len(pkgs) > 0) {
+		} else if pkgs, whole, dir := parseSegment(cmd, seg[1:]); whole || len(pkgs) > 0 || dir != "" {
+			if d := firstStr(dir, curDir); d != "" {
 				res.TargetDirs = append(res.TargetDirs, d)
 			}
 			res.WholeProject = res.WholeProject || whole
@@ -130,8 +129,7 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
 	if cmd == "uv" && len(pos) > 0 && pos[0] == "pip" {
 		pkgs, whole, _ := parseSegment("pip", args[1:])
 		return pkgs, whole, dir
-	}
-	if r[6] == "single" && len(pos) > 0 {
+	} else if r[6] == "single" && len(pos) > 0 {
 		if p, ok := parsePkgSpec(r[1], pos[0]); ok {
 			return []pkgSpec{p}, false, dir
 		}
@@ -166,15 +164,12 @@ func parsePkgSpec(eco, raw string) (pkgSpec, bool) {
 		}
 		name, _, _ = strings.Cut(name, "[")
 	} else if eco == "Packagist" {
-		name, ver, _ = strings.Cut(s, ":")
-		if ver = strings.TrimLeft(ver, "^~=>v"); strings.ContainsAny(ver, "*| ") {
+		if name, ver, _ = strings.Cut(s, ":"); strings.ContainsAny(ver, "*| ") {
 			ver = ""
 		}
-	} else {
-		if idx := strings.LastIndex(s, "@"); idx > 0 {
-			name, ver = s[:idx], strings.TrimLeft(s[idx+1:], "^~")
-		}
-		if inFields("latest next canary beta alpha none upgrade patch", ver) {
+		ver = strings.TrimLeft(ver, "^~=>v")
+	} else if idx := strings.LastIndex(s, "@"); idx > 0 {
+		if name, ver = s[:idx], strings.TrimLeft(s[idx+1:], "^~"); inFields("latest next canary beta alpha none upgrade patch", ver) {
 			ver = ""
 		}
 	}
