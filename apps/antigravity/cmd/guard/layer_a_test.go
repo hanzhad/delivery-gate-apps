@@ -258,3 +258,114 @@ func TestLayerAEngineSelfProtectionKillSwitch(t *testing.T) {
 		})
 	}
 }
+
+func TestLayerACustomDGHomeEnvReadParity(t *testing.T) {
+	tmp := t.TempDir()
+	homeDir := filepath.Join(tmp, "custom-dg-home")
+	stateDir := filepath.Join(tmp, "dg-state")
+	siblingDir := filepath.Join(tmp, "custom-dg-home-other")
+	for _, dir := range []string{homeDir, siblingDir} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	envPath := filepath.Join(homeDir, ".env")
+	envLocalPath := filepath.Join(homeDir, ".env.local")
+	siblingEnvPath := filepath.Join(siblingDir, ".env")
+	for _, f := range []string{
+		envPath,
+		envLocalPath,
+		filepath.Join(homeDir, "config.json"),
+		filepath.Join(homeDir, ".env.example"),
+		siblingEnvPath,
+	} {
+		if err := os.WriteFile(f, []byte("KEY=value\n"), 0o600); err != nil {
+			t.Fatalf("write %s: %v", f, err)
+		}
+	}
+	envLink := filepath.Join(tmp, "env-link")
+	if err := os.Symlink(envPath, envLink); err != nil {
+		t.Fatalf("symlink %s: %v", envLink, err)
+	}
+	t.Setenv("DELIVERY_GATE_HOME", homeDir)
+
+	t.Run("read_tool_calls_denied", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			tool   string
+			args   map[string]any
+			hasCfg bool
+		}{
+			{"direct_target_file_no_cfg", "read_file", map[string]any{"TargetFile": envPath}, false},
+			{"direct_target_file_with_cfg", "read_file", map[string]any{"TargetFile": envPath}, true},
+			{"direct_path_key", "read_file", map[string]any{"Path": envPath}, false},
+			{"view_file_absolute_path", "view_file", map[string]any{"AbsolutePath": envPath}, false},
+			{"variant_env_local", "read_file", map[string]any{"TargetFile": envLocalPath}, false},
+			{"env_var_dollar", "read_file", map[string]any{"TargetFile": "$DELIVERY_GATE_HOME/.env"}, false},
+			{"env_var_braced", "read_file", map[string]any{"TargetFile": "${DELIVERY_GATE_HOME}/.env"}, false},
+			{"relative_path", "read_file", map[string]any{"TargetFile": "custom-dg-home/.env"}, false},
+			{"symlink_to_env", "read_file", map[string]any{"TargetFile": envLink}, false},
+		} {
+			res := evalLayerA(tc.tool, tc.args, tmp, homeDir, stateDir, tc.hasCfg)
+			if res["decision"] != "deny" {
+				t.Fatalf("%s: decision = %v, want deny", tc.name, res["decision"])
+			}
+		}
+	})
+
+	t.Run("shell_read_commands_denied", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			cmd  string
+		}{
+			{"cat_direct", "cat " + envPath},
+			{"grep_flag_eq", "grep -f=" + envPath + " README.md"},
+			{"python_long_flag_eq", "python3 --env-file=" + envPath + " script.py"},
+			{"cat_env_var", "cat $DELIVERY_GATE_HOME/.env"},
+			{"cat_env_var_braced", "cat ${DELIVERY_GATE_HOME}/.env"},
+			{"cat_env_var_quoted", `cat "$DELIVERY_GATE_HOME/.env"`},
+			{"grep_flag_eq_env_var", "grep -f=$DELIVERY_GATE_HOME/.env README.md"},
+			{"bash_c_env_var", "bash -c 'cat $DELIVERY_GATE_HOME/.env'"},
+			{"cat_relative", "cat custom-dg-home/.env"},
+			{"cat_env_local", "cat " + envLocalPath},
+			{"cat_symlink", "cat " + envLink},
+		} {
+			res := evalLayerA("run_command", map[string]any{"CommandLine": tc.cmd}, tmp, homeDir, stateDir, false)
+			if res["decision"] != "deny" {
+				t.Fatalf("%s (%q): decision = %v, want deny", tc.name, tc.cmd, res["decision"])
+			}
+		}
+	})
+
+	t.Run("benign_reads_allowed", func(t *testing.T) {
+		for _, p := range []string{
+			filepath.Join(homeDir, "config.json"),
+			filepath.Join(homeDir, "apps.lock.json"),
+			filepath.Join(homeDir, ".env.example"),
+			filepath.Join(homeDir, ".env.sample"),
+			filepath.Join(homeDir, ".env.template"),
+			filepath.Join(tmp, "README.md"),
+			filepath.Join(tmp, ".env"),
+			siblingEnvPath,
+		} {
+			res := evalLayerA("read_file", map[string]any{"TargetFile": p}, tmp, homeDir, stateDir, false)
+			if res["decision"] != "allow" {
+				t.Fatalf("read_file %q: decision = %v, want allow", p, res["decision"])
+			}
+		}
+
+		for _, cmd := range []string{
+			"cat " + filepath.Join(homeDir, "config.json"),
+			"cat " + filepath.Join(homeDir, ".env.example"),
+			"cat " + filepath.Join(tmp, "README.md"),
+			"cat " + siblingEnvPath,
+			"cat $DELIVERY_GATE_HOME/config.json",
+			"cat $DELIVERY_GATE_HOME/.env.example",
+		} {
+			res := evalLayerA("run_command", map[string]any{"CommandLine": cmd}, tmp, homeDir, stateDir, false)
+			if res["decision"] != "allow" {
+				t.Fatalf("run_command %q: decision = %v, want allow", cmd, res["decision"])
+			}
+		}
+	})
+}
