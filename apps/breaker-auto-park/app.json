@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "breaker-auto-park",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -20,18 +20,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/breaker-auto-park-1.2.1-windows-amd64.zip",
-      "sha256": "670e1d33de1e633c636e38c88ded5f9d2ae9a5409cb1f9981fb7f9d084f6df84",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/breaker-auto-park-1.2.2-windows-amd64.zip",
+      "sha256": "f3df0ba29bc534fb47f65344ce19ae9ba7d8e72dcacfb2c2506e89493b01fc1e",
       "entrypoint": "breaker-auto-park.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/breaker-auto-park-1.2.1-linux-amd64.tar.gz",
-      "sha256": "790cd520f904c4df09499f68e4746b852b3c54edf16d0ca59a23281aa9a899ca",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/breaker-auto-park-1.2.2-linux-amd64.tar.gz",
+      "sha256": "6da2655ef83db25c17fd74396d90bc631c6b63942c268ce17b2ca73cec636bd1",
       "entrypoint": "breaker-auto-park"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/breaker-auto-park-1.2.1-darwin-arm64.tar.gz",
-      "sha256": "6c876985a44d7c6075783196ac9f5086036ccaa0f1529deed52894bcddd92a8f",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/breaker-auto-park-1.2.2-darwin-arm64.tar.gz",
+      "sha256": "246d08beebbfe0f3482a7dee9b06eeb3911b82883815791124f05eca6a113dce",
       "entrypoint": "breaker-auto-park"
     }
   },

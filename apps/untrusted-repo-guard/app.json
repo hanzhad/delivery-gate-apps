@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "untrusted-repo-guard",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "api_version": 1,
   "kind": "guard",
   "provides": [
@@ -70,18 +70,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/untrusted-repo-guard-1.2.1-windows-amd64.zip",
-      "sha256": "13207aa5ac25bfcb3e842b50ae703bfbdcdb955e205b5b7beee266149a7ed6fe",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/untrusted-repo-guard-1.2.2-windows-amd64.zip",
+      "sha256": "6060ae3eb67e6160059018f771678afe57aa28042913d1672150771a9216bfb5",
       "entrypoint": "untrusted-repo-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/untrusted-repo-guard-1.2.1-linux-amd64.tar.gz",
-      "sha256": "5b6d4af1873da6ad596070b1152a175c0e1281fd17edbe9eea8a14fb9d060173",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/untrusted-repo-guard-1.2.2-linux-amd64.tar.gz",
+      "sha256": "47ea8ad1959fa07f2a3a95295a1584dd067fd564cce6c054150ae13cf038bd88",
       "entrypoint": "untrusted-repo-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.1/untrusted-repo-guard-1.2.1-darwin-arm64.tar.gz",
-      "sha256": "d6a4415e93f8723cba9e4f498d803eaacdf0d038b287af63fc627489430b832f",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/untrusted-repo-guard-1.2.2-darwin-arm64.tar.gz",
+      "sha256": "be7a98e7e29a3a2758ee93c45b5a2b59f7eee05bb20a556e748ce35128eb5322",
       "entrypoint": "untrusted-repo-guard"
     }
   },
