@@ -10,8 +10,7 @@ import (
 )
 
 func (a *osvPkgGuardApp) checkRegistry(ctx context.Context, p pkgSpec, o guardOptions, checkHeuristics bool) (string, string, error) {
-	minDays := o.i("min_package_age_days", 14)
-	minAge := time.Duration(minDays) * 24 * time.Hour
+	minDays, minAge := o.i("min_package_age_days", 14), time.Duration(o.i("min_package_age_days", 14))*24*time.Hour
 	if p.Ecosystem == "npm" {
 		var meta struct {
 			DistTags map[string]string `json:"dist-tags"`
@@ -21,8 +20,13 @@ func (a *osvPkgGuardApp) checkRegistry(ctx context.Context, p pkgSpec, o guardOp
 		if code, err := a.doJSON(ctx, http.MethodGet, strings.TrimRight(a.endpoints.NPMRegistryURL, "/")+"/"+url.PathEscape(p.Name), nil, &meta); err != nil || code == http.StatusNotFound {
 			return p.Version, "", err
 		}
-		ver := firstStr(p.Version, meta.DistTags["latest"])
-		if checkHeuristics {
+		ver := firstStr(meta.DistTags[p.Version], meta.DistTags["latest"])
+		if _, hasVer := meta.Versions[p.Version]; p.Version != "" && (hasVer || exactVerRe.MatchString(p.Version)) {
+			ver = p.Version
+		}
+		if ver == "" {
+			return "", fmt.Sprintf("npm package %s version %q could not be resolved", p.Name, p.Version), nil
+		} else if checkHeuristics {
 			for _, hook := range []string{"preinstall", "install", "postinstall"} {
 				if o.b("check_install_scripts", true) && strings.TrimSpace(meta.Versions[ver].Scripts[hook]) != "" {
 					return ver, fmt.Sprintf("npm package %s defines %s lifecycle script", p.Name, hook), nil
@@ -53,8 +57,13 @@ func (a *osvPkgGuardApp) checkRegistry(ctx context.Context, p pkgSpec, o guardOp
 		if code, err := a.doJSON(ctx, http.MethodGet, strings.TrimRight(a.endpoints.PyPIBaseURL, "/")+"/pypi/"+url.PathEscape(p.Name)+"/json", nil, &meta); err != nil || code == http.StatusNotFound {
 			return p.Version, "", err
 		}
-		ver, earliest, yanked := firstStr(p.Version, meta.Info.Version), time.Time{}, meta.Info.Yanked && (p.Version == "" || p.Version == meta.Info.Version)
-		if checkHeuristics {
+		ver, earliest := meta.Info.Version, time.Time{}
+		if _, ok := meta.Releases[p.Version]; p.Version != "" && (ok || exactVerRe.MatchString(p.Version)) {
+			ver = p.Version
+		}
+		if ver == "" {
+			return "", fmt.Sprintf("PyPI package %s version %q could not be resolved", p.Name, p.Version), nil
+		} else if yanked := meta.Info.Yanked && (p.Version == "" || ver == meta.Info.Version); checkHeuristics {
 			for relVer, files := range meta.Releases {
 				for _, f := range files {
 					yanked = yanked || (relVer == ver && f.Yanked)

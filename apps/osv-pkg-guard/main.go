@@ -29,17 +29,15 @@ func (o guardOptions) b(k string, def bool) bool {
 }
 func (o guardOptions) s(k, def string) string { return firstStr(strVal(o[k]), def) }
 func (o guardOptions) i(k string, def int) int {
-	switch v := o[k].(type) {
-	case float64:
+	if v, ok := o[k].(float64); ok {
 		return int(v)
-	case int:
+	} else if v, ok := o[k].(int); ok {
 		return v
 	}
 	return def
 }
 func newOSVPkgGuardApp(ep apiEndpoints) *osvPkgGuardApp {
-	ep = apiEndpoints{firstStr(ep.OSVBaseURL, "https://api.osv.dev"), firstStr(ep.NPMRegistryURL, "https://registry.npmjs.org"), firstStr(ep.NPMDownloadsURL, "https://api.npmjs.org"), firstStr(ep.PyPIBaseURL, "https://pypi.org")}
-	return &osvPkgGuardApp{sdk.AppMeta{Name: "osv-pkg-guard", Version: "0.1.0", Actions: map[string]any{"check": map[string]any{"summary": "Check package specs against OSV and registry metadata."}}}, ep, &http.Client{}}
+	return &osvPkgGuardApp{sdk.AppMeta{Name: "osv-pkg-guard", Version: "0.1.0", Actions: map[string]any{"check": map[string]any{"summary": "Check package specs against OSV and registry metadata."}}}, apiEndpoints{firstStr(ep.OSVBaseURL, "https://api.osv.dev"), firstStr(ep.NPMRegistryURL, "https://registry.npmjs.org"), firstStr(ep.NPMDownloadsURL, "https://api.npmjs.org"), firstStr(ep.PyPIBaseURL, "https://pypi.org")}, &http.Client{}}
 }
 func decide(action, reason string) sdk.GuardResult {
 	return map[string]sdk.GuardResult{"deny": sdk.GuardDenyResult(reason), "allow": sdk.GuardAllowResult(reason), "ask": sdk.GuardAskResult(reason)}[firstStr(action, "ask")]
@@ -63,16 +61,14 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 			return decide(o.s("on_container_lockfile", "ask"), "whole-project install inside container cannot be verified from host; confirm to proceed"), nil
 		}
 		return decide(o.s("missing_lockfile_action", "ask"), "whole-project lockfile scan not available inline; confirm to proceed"), nil
-	}
-	if maxP := o.i("max_inline_packages", 1000); len(parsed.Packages) > maxP {
+	} else if maxP := o.i("max_inline_packages", 1000); len(parsed.Packages) > maxP {
 		return sdk.GuardAskResult(fmt.Sprintf("package count (%d) exceeds max_inline_packages (%d)", len(parsed.Packages), maxP)), nil
 	}
 	ttl, key := o.i("cache_ttl_sec", 900), cacheKey(parsed.Packages, o)
 	if readCleanCache(stateDir, key, ttl) {
 		return sdk.GuardAllowResult("cached clean OSV and registry verification"), nil
 	}
-	tmo := max(500, min(3000, o.i("inline_timeout_ms", 1800)))
-	evalCtx, cancel := context.WithTimeout(ctx, time.Duration(tmo)*time.Millisecond)
+	evalCtx, cancel := context.WithTimeout(ctx, time.Duration(max(500, min(3000, o.i("inline_timeout_ms", 1800))))*time.Millisecond)
 	defer cancel()
 	action, reason, err := a.verifyPackages(evalCtx, parsed.Packages, o)
 	if err != nil {
@@ -81,8 +77,7 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 			return decide(o.s("on_timeout", "ask"), fmt.Sprintf("package verification timed out: %v", err)), nil
 		}
 		return decide(o.s("on_offline", "ask"), fmt.Sprintf("package verification offline or failed: %v", err)), nil
-	}
-	if action == "allow" {
+	} else if action == "allow" {
 		writeCleanCache(stateDir, key, ttl)
 	}
 	return decide(action, reason), nil

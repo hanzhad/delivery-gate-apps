@@ -36,8 +36,7 @@ func (a *osvPkgGuardApp) doJSON(ctx context.Context, method, rawURL string, reqB
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound && method == http.MethodGet {
 		return resp.StatusCode, nil
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	} else if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return resp.StatusCode, fmt.Errorf("http %d", resp.StatusCode)
 	}
 	return resp.StatusCode, json.NewDecoder(resp.Body).Decode(dst)
@@ -45,8 +44,7 @@ func (a *osvPkgGuardApp) doJSON(ctx context.Context, method, rawURL string, reqB
 func (a *osvPkgGuardApp) queryOSV(ctx context.Context, pkgs []pkgSpec, blockCritical bool) ([]osvFinding, error) {
 	queries := make([]map[string]any, len(pkgs))
 	for i, p := range pkgs {
-		queries[i] = map[string]any{"package": map[string]string{"name": p.Name, "ecosystem": p.Ecosystem}}
-		if p.Version != "" {
+		if queries[i] = map[string]any{"package": map[string]string{"name": p.Name, "ecosystem": p.Ecosystem}}; p.Version != "" {
 			queries[i]["version"] = p.Version
 		}
 	}

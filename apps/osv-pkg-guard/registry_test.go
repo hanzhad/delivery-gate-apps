@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -196,6 +197,98 @@ func TestRegistryMetadata_PyPIYoungAndYankedAsk(t *testing.T) {
 		action, reason := extractGuardDecision(t, resp)
 		if action != "ask" {
 			t.Fatalf("expected ask for yanked PyPI release, got %q (%q)", action, reason)
+		}
+	})
+}
+
+func TestRegistryMetadata_NonExactVersionResolvesAndChecksScripts(t *testing.T) {
+	oldDate := time.Now().UTC().Add(-180 * 24 * time.Hour).Format(time.RFC3339)
+
+	t.Run("npm_non_exact_1x_resolves_latest_with_postinstall", func(t *testing.T) {
+		npmRegSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name":      "range-pkg",
+				"dist-tags": map[string]any{"latest": "1.9.0", "beta": "2.0.0-beta.1"},
+				"time":      map[string]any{"created": oldDate, "1.9.0": oldDate},
+				"versions": map[string]any{
+					"1.9.0": map[string]any{
+						"version": "1.9.0",
+						"scripts": map[string]any{"postinstall": "node hook.js"},
+					},
+				},
+			})
+		}))
+		t.Cleanup(npmRegSrv.Close)
+
+		ep, _, _ := newCleanTestServers(t)
+		ep.NPMRegistryURL = npmRegSrv.URL
+		app := newOSVPkgGuardApp(ep)
+
+		ver, warn, err := app.checkRegistry(context.Background(), pkgSpec{Ecosystem: "npm", Name: "range-pkg", Version: "1.x"}, guardOptions{}, true)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ver != "1.9.0" {
+			t.Fatalf("expected resolved version 1.9.0, got %q", ver)
+		}
+		if !strings.Contains(strings.ToLower(warn), "postinstall") {
+			t.Fatalf("expected postinstall ask reason, got %q", warn)
+		}
+	})
+
+	t.Run("npm_unresolved_latest_asks_and_never_caches", func(t *testing.T) {
+		npmRegSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name":      "untagged-pkg",
+				"dist-tags": map[string]any{},
+				"versions":  map[string]any{},
+			})
+		}))
+		t.Cleanup(npmRegSrv.Close)
+
+		ep, _, _ := newCleanTestServers(t)
+		ep.NPMRegistryURL = npmRegSrv.URL
+		app := newOSVPkgGuardApp(ep)
+
+		resp := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+			"tool_name": "run_command",
+			"tokens":    []any{"npm", "install", "untagged-pkg@1.x"},
+			"args":      map[string]any{"command": "npm install untagged-pkg@1.x"},
+			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
+			"options":   map[string]any{},
+		})
+		if action, reason := extractGuardDecision(t, resp); action != "ask" {
+			t.Fatalf("expected ask when npm latest cannot be resolved, got %q (%q)", action, reason)
+		}
+	})
+
+	t.Run("pypi_non_exact_resolves_info_version", func(t *testing.T) {
+		pypiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"info": map[string]any{"version": "2.4.0", "yanked": true},
+				"releases": map[string]any{
+					"2.4.0": []map[string]any{{"upload_time_iso_8601": oldDate, "yanked": true}},
+				},
+			})
+		}))
+		t.Cleanup(pypiSrv.Close)
+
+		ep, _, _ := newCleanTestServers(t)
+		ep.PyPIBaseURL = pypiSrv.URL
+		app := newOSVPkgGuardApp(ep)
+
+		ver, warn, err := app.checkRegistry(context.Background(), pkgSpec{Ecosystem: "PyPI", Name: "py-range", Version: ">=1.0"}, guardOptions{}, true)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if ver != "2.4.0" {
+			t.Fatalf("expected resolved PyPI version 2.4.0, got %q", ver)
+		}
+		if !strings.Contains(strings.ToLower(warn), "yanked") {
+			t.Fatalf("expected yanked ask reason, got %q", warn)
 		}
 	})
 }

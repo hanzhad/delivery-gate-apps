@@ -16,6 +16,7 @@ type parsedCommand struct {
 var (
 	segSplitRe = regexp.MustCompile(`&&|\|\||[;\n|]`)
 	tokRe      = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|(\S+)`)
+	exactVerRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`)
 	mgrSpecs   = strings.Split("npm,pnpm|npm|--registry --tag --filter|--prefix -C --cwd|install i add|install i ci|;yarn|npm|--registry --tag --filter|--prefix -C --cwd|add|install|bare;bun|npm|--registry --tag --filter|--prefix -C --cwd|add|install i|;npx,bunx|npm|-p --package --prefix -c||||single;pip,pip3|PyPI|-c --constraint -t --target -i --index-url --extra-index-url --python||install||pip;uv|PyPI|--group --python|--directory -C --project|add|sync|;uvx|PyPI|--from --with --python -p||||single;poetry|PyPI|--group -G|--directory -C|add|install|;cargo|crates.io|--features -F --version --target --profile --root --path --git|--manifest-path|add install|build fetch update|;composer|Packagist||-d --working-dir|require|install|;go|Go|||get install||", ";")
 )
 
@@ -94,15 +95,13 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
 				return nil, false, ""
 			}
 		}
-	}
-	if cmd == "go" && len(args) >= 2 && args[0] == "mod" && inFields("tidy download", args[1]) {
+	} else if cmd == "go" && len(args) >= 2 && args[0] == "mod" && inFields("tidy download", args[1]) {
 		return nil, true, ""
 	}
 	var r []string
 	for _, line := range mgrSpecs {
 		if f := strings.Split(line, "|"); strings.Contains(","+f[0]+",", ","+cmd+",") {
 			r = f
-			break
 		}
 	}
 	if len(r) < 7 {
@@ -176,9 +175,8 @@ func parsePkgSpec(eco, raw string) (pkgSpec, bool) {
 	return pkgSpec{eco, strings.TrimSpace(name), strings.TrimSpace(ver)}, strings.TrimSpace(name) != ""
 }
 func parseActionPkgSpec(raw string) (pkgSpec, bool) {
-	eco, rest, ok := strings.Cut(strings.TrimSpace(raw), ":")
-	if !ok || eco == "" || rest == "" {
-		return pkgSpec{}, false
+	if eco, rest, ok := strings.Cut(strings.TrimSpace(raw), ":"); ok && eco != "" && rest != "" {
+		return parsePkgSpec(firstStr(map[string]string{"npm": "npm", "pypi": "PyPI", "crates.io": "crates.io", "cargo": "crates.io", "packagist": "Packagist", "composer": "Packagist", "go": "Go", "golang": "Go"}[strings.ToLower(eco)], eco), rest)
 	}
-	return parsePkgSpec(firstStr(map[string]string{"npm": "npm", "pypi": "PyPI", "crates.io": "crates.io", "cargo": "crates.io", "packagist": "Packagist", "composer": "Packagist", "go": "Go", "golang": "Go"}[strings.ToLower(eco)], eco), rest)
+	return pkgSpec{}, false
 }
