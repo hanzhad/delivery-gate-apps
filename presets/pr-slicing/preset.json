@@ -1,0 +1,13 @@
+{
+  "version": 4,
+  "tags": [
+    "pr-slicing",
+    "diff-budget",
+    "vertical-slices",
+    "review"
+  ],
+  "apps": {
+    "pr-slicing": {},
+    "diff-budget": {}
+  }
+}

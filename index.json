@@ -404,7 +404,7 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/diff-budget/app.json",
       "manifest_sha256": "bd55d797a95ae602fbd170a370bbf284d97d26023facd84faee821e779b5de4c",
       "files": {
-        "AGENTS.md": "84c0726af72185bab86f2ab532ff1944e15137679739e1d5e0ca87db0f869773"
+        "AGENTS.md": "ae2be699757cac79ed272408fa21a32b7205d34a0731968e88751b99515abe0d"
       },
       "artifacts": {
         "windows-amd64": {
@@ -1074,6 +1074,37 @@
         }
       }
     },
+    "pr-slicing": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "skill",
+      "provides": [
+        "skill"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Plan and deliver single-domain vertical pull request slices with ordered foundation landing and parallel disjoint execution.",
+      "tags": [
+        "skill",
+        "pr-slicing",
+        "vertical-slices",
+        "global"
+      ],
+      "readme": "apps/pr-slicing/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-slicing/app.json",
+      "manifest_sha256": "07d068f21134c5f430bca82b7914cf3f85f3a87e7972edb33c1d0e015e74ff1b",
+      "files": {
+        "AGENTS.md": "3d1a9d6b797b6290a2cd76978946c3654a3bbbe7b263d755d60885c374fb3219",
+        "SKILL.md": "82fd78c43cd7f65afd1b915def2d037fbcfb4e7a700dd98c744331a8c6ae18f4"
+      },
+      "artifacts": {},
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "release-receipt-gate": {
       "version": "1.0.0",
       "api_version": 1,
@@ -1644,6 +1675,24 @@
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
       "sha256": "4d180b539ff79ba76c76b6f50d1aa55adabd59e0bd8ff3f0646e1344662708e4"
+    },
+    "pr-slicing": {
+      "version": 4,
+      "summary": "Compose single-domain pull request slicing guidance with automated vertical-slice volume enforcement.",
+      "tags": [
+        "pr-slicing",
+        "diff-budget",
+        "vertical-slices",
+        "review"
+      ],
+      "default_global": false,
+      "readme": "presets/pr-slicing/README.md",
+      "requires_apps": [
+        "pr-slicing",
+        "diff-budget"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/pr-slicing/preset.json",
+      "sha256": "76dc94092f65bb43dcf98af5f88465e2a9296c456cd6d69eb6c2e33a2254f0b0"
     },
     "strict-code-gates": {
       "version": 4,
