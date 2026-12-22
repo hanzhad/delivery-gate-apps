@@ -18,7 +18,7 @@ func appServeOpts(a *untrustedRepoGuardApp) []sdk.ServeOption {
 	}
 }
 func newApp() *untrustedRepoGuardApp {
-	return &untrustedRepoGuardApp{defaultOpts: map[string]any{}, scanner: func(_ context.Context, _ string, _ map[string]any) (scanResult, error) { return scanResult{Status: "CLEAN", Findings: []scanFinding{}}, nil }}
+	return &untrustedRepoGuardApp{defaultOpts: map[string]any{}, scanner: scanDirectory}
 }
 func (a *untrustedRepoGuardApp) setScanner(fn func(context.Context, string, map[string]any) (scanResult, error)) { if fn != nil { a.scanner = fn } }
 func (a *untrustedRepoGuardApp) Initialize(_ context.Context, params map[string]any) error {
