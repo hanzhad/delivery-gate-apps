@@ -18,6 +18,7 @@ var (
 	hostExecTools      = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
 	nestedShells       = toSet("sh bash zsh dash pwsh powershell cmd")
 	wrapperValFlags    = map[string]map[string]bool{
+		"env":     toSet("-u -C --unset --chdir"),
 		"sudo":    toSet("-u -g -C -D -R -T -h -p -r -t -U --user --group --chdir --chroot --close-from --host --prompt --role --type --other-user"),
 		"xargs":   toSet("-a -d -E -e -I -L -l -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars"),
 		"exec":    toSet("-a"),
@@ -55,7 +56,13 @@ func (a *hostNodeGuardApp) Eval(_ context.Context, params map[string]any) (sdk.G
 	if toolName == "" {
 		return sdk.GuardResult{}, nil
 	}
-	opts := mergeOptions(a.initOptions, mapVal(params["options"]))
+	opts := map[string]any{}
+	for k, v := range a.initOptions {
+		opts[k] = v
+	}
+	for k, v := range mapVal(params["options"]) {
+		opts[k] = v
+	}
 	exempt := mapSet(stringListOption(opts, "exempt_tools", defaultExemptTools), func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
 	toolLower := strings.ToLower(toolName)
 	if strings.HasPrefix(toolLower, "mcp_") || exempt[toolLower] || !hostExecTools[toolLower] {
@@ -89,11 +96,10 @@ func unwrapMCPTool(toolName string, args map[string]any) (string, map[string]any
 	if inner == "" {
 		return toolName, args
 	}
-	innerArgs := mapVal(args["Arguments"])
-	if len(innerArgs) == 0 {
-		innerArgs = mapVal(args["arguments"])
+	if innerArgs := mapVal(args["Arguments"]); len(innerArgs) > 0 {
+		return strings.TrimSpace(inner), innerArgs
 	}
-	return strings.TrimSpace(inner), innerArgs
+	return strings.TrimSpace(inner), mapVal(args["arguments"])
 }
 
 func findGuardedInCmd(cmdLine string, binaries map[string]bool, depth int) string {
@@ -144,9 +150,8 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 	hasTok, inSingle, inDouble := false, false, false
 	flushTok := func() {
 		if hasTok {
-			curSeg = append(curSeg, curTok.String())
+			curSeg, hasTok = append(curSeg, curTok.String()), false
 			curTok.Reset()
-			hasTok = false
 		}
 	}
 	flushSeg := func() {
@@ -167,15 +172,11 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 			continue
 		}
 		if (ch == '$' && i+1 < n && cmdLine[i+1] == '(') || ch == '`' {
-			var sub string
-			if ch == '`' {
-				sub, i = extractBacktick(cmdLine, i+1)
-			} else {
-				sub, i = extractCmdSubst(cmdLine, i+2)
-			}
+			sub, end := extractSubst(cmdLine, i)
 			if strings.TrimSpace(sub) != "" {
 				nested = append(nested, sub)
 			}
+			i = end
 			continue
 		}
 		if inDouble {
@@ -198,10 +199,8 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 		case '\\':
 			if i+1 < n && (cmdLine[i+1] == ' ' || cmdLine[i+1] == '"' || cmdLine[i+1] == '\'') {
 				i++
-				curTok.WriteByte(cmdLine[i])
-			} else {
-				curTok.WriteByte(ch)
 			}
+			curTok.WriteByte(cmdLine[i])
 			hasTok = true
 		case ' ', '\t', '\r':
 			flushTok()
@@ -221,44 +220,42 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 	return segments, nested
 }
 
-func extractCmdSubst(s string, start int) (string, int) {
-	depth, inSingle, inDouble := 1, false, false
-	for i := start; i < len(s); i++ {
-		ch := s[i]
-		if inSingle {
-			inSingle = ch != '\''
-		} else if inDouble {
-			if ch == '\\' && i+1 < len(s) {
+func extractSubst(s string, pos int) (string, int) {
+	if s[pos] == '`' {
+		for i := pos + 1; i < len(s); i++ {
+			if s[i] == '\\' && i+1 < len(s) {
 				i++
-			} else if ch == '"' {
-				inDouble = false
+			} else if s[i] == '`' {
+				return s[pos+1 : i], i
 			}
-		} else if ch == '\'' {
+		}
+		return s[pos+1:], len(s) - 1
+	}
+	depth, inSingle, inDouble := 1, false, false
+	for i := pos + 2; i < len(s); i++ {
+		ch := s[i]
+		switch {
+		case inSingle:
+			inSingle = ch != '\''
+		case inDouble && ch == '\\' && i+1 < len(s):
+			i++
+		case inDouble:
+			inDouble = ch != '"'
+		case ch == '\'':
 			inSingle = true
-		} else if ch == '"' {
+		case ch == '"':
 			inDouble = true
-		} else if ch == '\\' && i+1 < len(s) {
+		case ch == '\\' && i+1 < len(s):
 			i++
-		} else if ch == '(' {
+		case ch == '(':
 			depth++
-		} else if ch == ')' {
+		case ch == ')':
 			if depth--; depth == 0 {
-				return s[start:i], i
+				return s[pos+2 : i], i
 			}
 		}
 	}
-	return s[start:], len(s) - 1
-}
-
-func extractBacktick(s string, start int) (string, int) {
-	for i := start; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			i++
-		} else if s[i] == '`' {
-			return s[start:i], i
-		}
-	}
-	return s[start:], len(s) - 1
+	return s[pos+2:], len(s) - 1
 }
 
 func unwrapCommandSegment(seg []string) (string, []string, string) {
@@ -269,26 +266,26 @@ func unwrapCommandSegment(seg []string) (string, []string, string) {
 			continue
 		}
 		base := normalizeBinaryName(tok)
-		switch base {
-		case "env":
-			next, splitCmd := parseEnvWrapper(seg, i+1)
+		if flags, ok := wrapperValFlags[base]; ok {
+			next, splitCmd := skipWrapperArgs(seg, i+1, flags, base == "env" || base == "sudo", base == "env")
 			if splitCmd != "" {
 				return "", nil, splitCmd
 			}
 			i = next
-		case "timeout":
-			if i = skipWrapperArgs(seg, i+1, wrapperValFlags["timeout"], false); i < len(seg) {
+			if base == "timeout" && i < len(seg) {
 				i++
-			}
-		case "watch":
-			if i = skipWrapperArgs(seg, i+1, wrapperValFlags["watch"], false); i+1 == len(seg) {
+			} else if base == "watch" && i+1 == len(seg) {
 				return "", nil, seg[i]
 			}
-		case "nohup":
+			continue
+		}
+		if base == "nohup" {
 			if i++; i < len(seg) && strings.TrimSpace(seg[i]) == "--" {
 				i++
 			}
-		case "command":
+			continue
+		}
+		if base == "command" {
 			for i++; i < len(seg); i++ {
 				arg := strings.TrimSpace(seg[i])
 				if arg == "--" {
@@ -302,57 +299,36 @@ func unwrapCommandSegment(seg []string) (string, []string, string) {
 					return "", nil, ""
 				}
 			}
-		default:
-			if flags, ok := wrapperValFlags[base]; ok {
-				i = skipWrapperArgs(seg, i+1, flags, base == "sudo")
-				continue
-			}
-			return tok, seg[i+1:], ""
+			continue
 		}
+		return tok, seg[i+1:], ""
 	}
 	return "", nil, ""
 }
 
-func parseEnvWrapper(seg []string, start int) (int, string) {
+func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv, isEnv bool) (int, string) {
 	for i := start; i < len(seg); {
 		arg := strings.TrimSpace(seg[i])
-		if arg == "" || isEnvAssignment(arg) {
+		switch {
+		case arg == "" || (skipEnv && isEnvAssignment(arg)):
 			i++
-		} else if arg == "--" {
+		case arg == "--":
 			return i + 1, ""
-		} else if (arg == "-S" || arg == "--split-string") && i+1 < len(seg) {
+		case isEnv && (arg == "-S" || arg == "--split-string") && i+1 < len(seg):
 			return i + 2, seg[i+1]
-		} else if strings.HasPrefix(arg, "--split-string=") {
+		case isEnv && strings.HasPrefix(arg, "--split-string="):
 			return i + 1, strings.TrimPrefix(arg, "--split-string=")
-		} else if strings.HasPrefix(arg, "-S") && len(arg) > 2 {
+		case isEnv && strings.HasPrefix(arg, "-S") && len(arg) > 2:
 			return i + 1, arg[2:]
-		} else if !strings.HasPrefix(arg, "-") || arg == "-" {
+		case !strings.HasPrefix(arg, "-") || arg == "-":
 			return i, ""
-		} else if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
+		case valFlags[arg]:
 			i += 2
-		} else {
+		default:
 			i++
 		}
 	}
 	return len(seg), ""
-}
-
-func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv bool) int {
-	for i := start; i < len(seg); {
-		arg := strings.TrimSpace(seg[i])
-		if arg == "" || (skipEnv && isEnvAssignment(arg)) {
-			i++
-		} else if arg == "--" {
-			return i + 1
-		} else if !strings.HasPrefix(arg, "-") || arg == "-" {
-			return i
-		} else if valFlags[arg] {
-			i += 2
-		} else {
-			i++
-		}
-	}
-	return len(seg)
 }
 
 func extractShellPayload(shell string, args []string) string {
@@ -419,17 +395,6 @@ func mapSet(items []string, fn func(string) string) map[string]bool {
 		if s := fn(item); s != "" {
 			out[s] = true
 		}
-	}
-	return out
-}
-
-func mergeOptions(base, override map[string]any) map[string]any {
-	out := make(map[string]any, len(base)+len(override))
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range override {
-		out[k] = v
 	}
 	return out
 }
