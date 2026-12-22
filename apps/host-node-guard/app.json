@@ -41,7 +41,21 @@
       "yarn",
       "pnpm",
       "bun",
-      "deno"
+      "deno",
+      "sh",
+      "bash",
+      "zsh",
+      "dash",
+      "pwsh",
+      "powershell",
+      "cmd",
+      "sudo",
+      "xargs",
+      "env",
+      "command",
+      "nohup",
+      "time",
+      "exec"
     ],
     "needs_tickets": false
   },
