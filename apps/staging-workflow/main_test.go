@@ -176,9 +176,10 @@ func TestStagingInitCheckAndMergeRollupFlow(t *testing.T) {
 	rollupOK := callStagingOK(t, app, "action.run", map[string]any{
 		"action": "staging_rollup_check",
 		"event": map[string]any{
-			"stage": "gate_evaluate",
-			"when":  "before",
-			"repo":  "acme/demo",
+			"stage":   "gate_evaluate",
+			"when":    "before",
+			"repo":    "acme/demo",
+			"options": map[string]any{"require_owner_on_rollup": false},
 			"pr": map[string]any{
 				"repo":     "acme/demo",
 				"head_ref": "staging/sprint-1",
@@ -198,9 +199,10 @@ func TestStagingInitCheckAndMergeRollupFlow(t *testing.T) {
 	rollupMergeOK := callStagingOK(t, app, "action.run", map[string]any{
 		"action": "staging_rollup_check",
 		"event": map[string]any{
-			"stage": "gate_evaluate",
-			"when":  "before",
-			"repo":  "acme/demo",
+			"stage":   "gate_evaluate",
+			"when":    "before",
+			"repo":    "acme/demo",
+			"options": map[string]any{"require_owner_on_rollup": false},
 			"pr": map[string]any{
 				"repo":     "acme/demo",
 				"head_ref": "staging/sprint-1",

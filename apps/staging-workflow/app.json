@@ -28,6 +28,91 @@
     "protected_paths": [],
     "sensitive_keys": []
   },
+  "mcp_tools": [
+    {
+      "name": "staging_start",
+      "mode": "rw",
+      "action": "staging_start",
+      "description": "Validate a staging branch, optionally create the remote branch, and persist local state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "default_branch": { "type": "string" },
+          "base_oid": { "type": "string" },
+          "create_remote": { "type": "boolean", "default": true }
+        },
+        "required": ["branch"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "staging_status",
+      "mode": "ro",
+      "action": "staging_status",
+      "description": "List active staging branches or inspect one branch with verified commit count.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "include_compare": { "type": "boolean", "default": false }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "staging_sync",
+      "mode": "rw",
+      "action": "staging_sync",
+      "description": "Merge default_branch into a registered staging branch via GitHub merges API.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "commit_message": { "type": "string" }
+        },
+        "required": ["branch"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "staging_promote",
+      "mode": "rw",
+      "action": "staging_promote",
+      "description": "Verify staging commits and open a rollup pull request targeting default_branch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "title": { "type": "string" },
+          "body": { "type": "string" },
+          "draft": { "type": "boolean", "default": false }
+        },
+        "required": ["branch"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "staging_close",
+      "mode": "rw",
+      "action": "staging_close",
+      "description": "Remove a staging branch from local state and optionally delete the remote branch.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": { "type": "string" },
+          "branch": { "type": "string" },
+          "delete_remote": { "type": "boolean", "default": false }
+        },
+        "required": ["branch"],
+        "additionalProperties": false
+      }
+    }
+  ],
   "artifacts": {
     "windows-amd64": {
       "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/staging-workflow-1.0.0-windows-amd64.zip",
@@ -46,13 +131,15 @@
     }
   },
   "agent": {
-    "when_to_use": "Use staging-workflow to register staging branches, track merged commits, verify rollups, and guard staging pushes.",
+    "when_to_use": "Use staging-workflow to start, inspect, sync, promote, and close staging branches, verify rollups, and guard staging pushes.",
     "prerequisites": [
       "delivery-gate state directory"
     ],
     "options_schema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "require_owner_on_rollup": { "type": "boolean", "default": true }
+      },
       "additionalProperties": false
     },
     "config_example": {
