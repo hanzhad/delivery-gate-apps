@@ -1,25 +1,19 @@
 package main
-
 import (
 	"context"
 	"fmt"
 	"net/url"
 	"path/filepath"
 	"strings"
-
 	"github.com/hanzhad/delivery-gate/sdk"
 )
-
 const defaultGitHost = "git" + "hub.com"
-
 func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[string]any) (sdk.GuardResult, error) {
 	toolName, argsMap := strings.TrimSpace(asStr(params["tool_name"])), asMap(params["args"])
 	cwd := strings.TrimSpace(asStr(asMap(params["context"])["cwd"]))
 	segs := extractCommandSegments(params["args"], asStrSlice(params["tokens"]))
 	for _, seg := range segs {
-		if isAppRunSubcmd(seg, "unquarantine") {
-			return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil
-		}
+		if isAppRunSubcmd(seg, "unquarantine") { return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil }
 	}
 	if res, blocked := a.checkQuarantine(cwd, segs, opts); blocked { return res, nil }
 	trusted := asStrSlice(opts["trusted_owners"])
@@ -36,9 +30,7 @@ func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[st
 func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opts map[string]any) (sdk.GuardResult, bool) {
 	doc, exists, err := loadQuarantine(a.resolveStateDir(nil))
 	if err != nil {
-		if exists && boolOpt(opts, "fail_closed", true) {
-			return sdk.GuardDenyResult("quarantine state file is corrupt or unreadable (fail_closed=true)"), true
-		}
+		if exists && boolOpt(opts, "fail_closed", true) { return sdk.GuardDenyResult("quarantine state file is corrupt or unreadable (fail_closed=true)"), true }
 		return sdk.GuardResult{}, false
 	}
 	if len(doc.Entries) == 0 { return sdk.GuardResult{}, false }
@@ -58,13 +50,15 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	}
 	if res, hit := match(cwd); hit { return res, true }
 	curDir := cwd
-	for _, seg := range segs {
-		if len(seg) == 0 { continue }
-		if cmd := normCmd(seg[0]); (cmd == "cd" || cmd == "pushd" || cmd == "set-location") && len(seg) >= 2 {
-			curDir = resolveAgainst(curDir, seg[1])
-			if res, hit := match(curDir); hit { return res, true }
+	for _, rawSeg := range segs {
+		seg := stripCmdPrefix(rawSeg)
+		if len(seg) >= 2 {
+			if cmd := normCmd(seg[0]); cmd == "cd" || cmd == "pushd" || cmd == "set-location" {
+				curDir = resolveAgainst(curDir, seg[1])
+				if res, hit := match(curDir); hit { return res, true }
+			}
 		}
-		for _, tok := range seg {
+		for _, tok := range rawSeg {
 			if !strings.HasPrefix(tok, "-") && (strings.ContainsAny(tok, "/\\") || tok == "." || tok == "..") {
 				if res, hit := match(resolveAgainst(curDir, tok)); hit { return res, true }
 			}
@@ -72,13 +66,35 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	}
 	return sdk.GuardResult{}, false
 }
+func stripCmdPrefix(seg []string) []string {
+	for len(seg) > 0 {
+		if isEnvAssign(seg[0]) { seg = seg[1:]; continue }
+		switch normCmd(seg[0]) {
+		case "env", "sudo", "command", "exec", "nohup":
+			for seg = seg[1:]; len(seg) > 0 && (strings.HasPrefix(seg[0], "-") || isEnvAssign(seg[0])); {
+				if seg[0] == "--" { seg = seg[1:]; break }
+				if !strings.Contains(seg[0], "=") && (seg[0] == "-u" || seg[0] == "-g" || seg[0] == "-C" || seg[0] == "-a") && len(seg) > 1 { seg = seg[2:]; continue }
+				seg = seg[1:]
+			}
+			continue
+		}
+		break
+	}
+	return seg
+}
+func isEnvAssign(tok string) bool {
+	k, _, ok := strings.Cut(tok, "=")
+	return ok && k != "" && !strings.HasPrefix(k, "-") && !strings.ContainsAny(k, "/\\")
+}
 func isAppRunSubcmd(seg []string, sub string) bool {
+	seg = stripCmdPrefix(seg)
 	if len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
 	var pos []string
 	for _, tok := range seg[1:] { if !strings.HasPrefix(tok, "-") { pos = append(pos, tok) } }
 	return len(pos) >= 4 && pos[0] == "app" && pos[1] == "run" && pos[2] == "untrusted-repo-guard" && pos[3] == sub
 }
 func extractCloneFromSegment(seg []string) (string, string, bool) {
+	seg = stripCmdPrefix(seg)
 	if len(seg) < 2 { return "", "", false }
 	i, defHost := 1, ""
 	switch normCmd(seg[0]) {

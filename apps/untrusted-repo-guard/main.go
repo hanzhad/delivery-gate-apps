@@ -1,6 +1,5 @@
 // Package main implements the delivery-gate untrusted-repo-guard app.
 package main
-
 import (
 	"context"
 	"fmt"
@@ -8,10 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
 	"github.com/hanzhad/delivery-gate/sdk"
 )
-
 type scanFinding struct {
 	Rule    string `json:"rule"`
 	Path    string `json:"path,omitempty"`
@@ -27,14 +24,12 @@ type untrustedRepoGuardApp struct {
 	defaultOpts map[string]any
 	scanner     func(context.Context, string, map[string]any) (scanResult, error)
 }
-
 var guardActions = map[string]any{
 	"clone":           map[string]any{"read_only": false, "mutating": true, "description": "Hardened clone with scan and quarantine."},
 	"scan":            map[string]any{"read_only": false, "mutating": true, "description": "Scan a directory and optionally quarantine it."},
 	"quarantine-list": map[string]any{"read_only": true, "mutating": false, "description": "List active quarantine entries."},
 	"unquarantine":    map[string]any{"read_only": false, "mutating": true, "description": "Remove a quarantine entry with --confirm-owner."},
 }
-
 func appMeta() sdk.AppMeta { return sdk.AppMeta{Name: "untrusted-repo-guard", Version: "0.1.0", Actions: guardActions} }
 func appServeOpts(a *untrustedRepoGuardApp) []sdk.ServeOption {
 	return []sdk.ServeOption{

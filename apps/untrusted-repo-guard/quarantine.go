@@ -1,5 +1,4 @@
 package main
-
 import (
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"time"
 )
-
 type quarantineEntry struct {
 	Path          string   `json:"path"`
 	URL           string   `json:"url,omitempty"`
@@ -24,7 +22,6 @@ type quarantineDoc struct {
 	Schema  int                        `json:"schema"`
 	Entries map[string]quarantineEntry `json:"entries"`
 }
-
 func loadQuarantine(stateDir string) (quarantineDoc, bool, error) {
 	doc := quarantineDoc{Schema: 1, Entries: map[string]quarantineEntry{}}
 	if stateDir == "" { return doc, false, nil }

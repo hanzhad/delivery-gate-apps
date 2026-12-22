@@ -1,5 +1,4 @@
 package main
-
 import (
 	"bytes"
 	"context"
@@ -10,10 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
 	"github.com/hanzhad/delivery-gate/sdk"
 )
-
 func (a *untrustedRepoGuardApp) handleActionRun(ctx context.Context, params map[string]any) (any, error) {
 	action, event := strings.TrimSpace(asStr(params["action"])), asMap(params["event"])
 	opts := map[string]any{}
@@ -127,11 +124,7 @@ func sanitizedGitEnv() []string {
 	return env
 }
 func timeoutOpt(opts map[string]any, key string, defSec int) time.Duration {
-	switch n := opts[key].(type) {
-	case int:
-		if n > 0 { return time.Duration(n) * time.Second }
-	case float64:
-		if int(n) > 0 { return time.Duration(int(n)) * time.Second }
-	}
+	if n, ok := opts[key].(int); ok && n > 0 { return time.Duration(n) * time.Second }
+	if f, ok := opts[key].(float64); ok && int(f) > 0 { return time.Duration(int(f)) * time.Second }
 	return time.Duration(defSec) * time.Second
 }
