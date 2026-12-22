@@ -976,6 +976,54 @@
         }
       }
     },
+    "osv-pkg-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard",
+        "hooks"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Check package installs against OSV advisories and public registry metadata without API keys.",
+      "tags": [
+        "guard",
+        "security",
+        "supply-chain",
+        "osv",
+        "global"
+      ],
+      "readme": "apps/osv-pkg-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/osv-pkg-guard/app.json",
+      "manifest_sha256": "3b6cc1bbdcbe00e15859fdc8fe742f1c32d62cb8418ba3fe92fa35360c308132",
+      "files": {
+        "AGENTS.md": "e618bb4048c04083d6cc622f1c7b083c29abd4b9e59ae8e5ca749098f46d7aee"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/osv-pkg-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "osv-pkg-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/osv-pkg-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "osv-pkg-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/osv-pkg-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "osv-pkg-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "pr-auto-assign": {
       "version": "1.1.0",
       "api_version": 1,

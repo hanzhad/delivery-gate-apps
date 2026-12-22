@@ -406,7 +406,7 @@ func TestActionRun_Check(t *testing.T) {
 			"args":   []any{"npm:safe-pkg@1.0.0"},
 			"event":  map[string]any{"state_dir": t.TempDir()},
 		})
-		if resp["ok"] != false {
+		if okVal, _ := resp["ok"].(bool); okVal {
 			t.Fatalf("expected RPC ok=false on network error, got %#v", resp)
 		}
 		errObj, _ := resp["error"].(map[string]any)

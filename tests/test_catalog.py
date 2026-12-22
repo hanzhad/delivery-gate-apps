@@ -55,6 +55,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "staging-workflow": REPO_ROOT / "apps" / "staging-workflow" / "main.go",
     "host-node-guard": REPO_ROOT / "apps" / "host-node-guard" / "main.go",
     "untrusted-repo-guard": REPO_ROOT / "apps" / "untrusted-repo-guard" / "main.go",
+    "osv-pkg-guard": REPO_ROOT / "apps" / "osv-pkg-guard" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -129,7 +130,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 26)
+        self.assertEqual(len(APP_ENTRYPOINTS), 27)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -425,6 +426,16 @@ class CatalogValidationTests(unittest.TestCase):
                 "claude-code": (
                     "harness.status",
                     {"target_dir": str(tmp_path / "missing-claude"), "delivery_gate_bin": "delivery-gate"},
+                ),
+                "osv-pkg-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "run_command",
+                        "tokens": ["npm", "test"],
+                        "args": {"command": "npm test"},
+                        "context": {"cwd": str(tmp_path), "state_dir": str(tmp_path)},
+                        "options": {},
+                    },
                 ),
                 "cursor": (
                     "harness.status",
