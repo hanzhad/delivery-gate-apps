@@ -24,6 +24,7 @@ var (
 	dgSubRe      = regexp.MustCompile(`(?:^|[/\\'"(\s=:])\.delivery-gate(?:[/\\]([^'"\s),;]+)|$|[/\\'"\s),;])`)
 	envAssignRe  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	homeVarRe    = regexp.MustCompile(`(?i)\$\{HOME\}|\$HOME(?:/|\\|$)|\$env:USERPROFILE(?:/|\\|$)|%USERPROFILE%`)
+	dgHomeVarRe  = regexp.MustCompile(`(?i)\$\{DELIVERY_GATE_HOME\}|\$DELIVERY_GATE_HOME(?:/|\\|$)|\$env:DELIVERY_GATE_HOME(?:/|\\|$)|%DELIVERY_GATE_HOME%`)
 	multiSlashRe = regexp.MustCompile(`/+`)
 
 	extList    = []string{".exe", ".cmd", ".bat", ".ps1", ".sh", ".py"}
@@ -366,6 +367,80 @@ func secHit(raw string) string {
 	return ""
 }
 
+func expandDGHomeVars(raw, homeDir string) string {
+	s := strings.Trim(strings.TrimSpace(raw), `"'`)
+	if s == "" {
+		return s
+	}
+	hd := strings.TrimSpace(homeDir)
+	if hd == "" {
+		hd = strings.TrimSpace(os.Getenv("DELIVERY_GATE_HOME"))
+	}
+	if hd == "" {
+		return s
+	}
+	return dgHomeVarRe.ReplaceAllStringFunc(s, func(match string) string {
+		if strings.HasSuffix(match, "/") || strings.HasSuffix(match, "\\") {
+			return hd + match[len(match)-1:]
+		}
+		return hd
+	})
+}
+
+func isEnvSecretName(name string) bool {
+	return name == ".env" || (strings.HasPrefix(name, ".env.") && !strings.Contains(name, "/") && !envOK[name])
+}
+
+func dgHomeEnvHit(raw, cwd, homeDir string) string {
+	hdClean := strings.TrimSpace(homeDir)
+	if hdClean == "" {
+		hdClean = strings.TrimSpace(os.Getenv("DELIVERY_GATE_HOME"))
+	}
+	if hdClean == "" {
+		return ""
+	}
+	hdAbs := absPath(hdClean, "")
+	roots := []string{strings.ToLower(hdAbs)}
+	if resolved, err := filepath.EvalSymlinks(filepath.FromSlash(hdAbs)); err == nil {
+		if rr := strings.ToLower(strings.TrimRight(strings.ReplaceAll(filepath.Clean(resolved), "\\", "/"), "/")); rr != "" && rr != roots[0] {
+			roots = append(roots, rr)
+		}
+	}
+	matchRoot := func(ap string) string {
+		lo := strings.ToLower(ap)
+		for _, root := range roots {
+			if root != "" && strings.HasPrefix(lo, root+"/") {
+				rel := strings.TrimPrefix(lo, root+"/")
+				if isEnvSecretName(rel) {
+					return "$DELIVERY_GATE_HOME/" + rel
+				}
+			}
+		}
+		return ""
+	}
+	for _, it := range splitFlagVals(raw) {
+		if it == "" || strings.HasPrefix(it, "-") {
+			continue
+		}
+		ap := absPath(expandDGHomeVars(it, hdClean), cwd)
+		if hit := matchRoot(ap); hit != "" {
+			return hit
+		}
+		if resolved, err := filepath.EvalSymlinks(filepath.FromSlash(ap)); err == nil {
+			apReal := strings.TrimRight(strings.ReplaceAll(filepath.Clean(resolved), "\\", "/"), "/")
+			if hit := matchRoot(apReal); hit != "" {
+				return hit
+			}
+		} else if target, err := os.Readlink(filepath.FromSlash(ap)); err == nil {
+			apLink := absPath(target, filepath.Dir(filepath.FromSlash(ap)))
+			if hit := matchRoot(apLink); hit != "" {
+				return hit
+			}
+		}
+	}
+	return ""
+}
+
 func anyPathVal(raw string, pred func(string) bool) bool {
 	s := strings.Trim(strings.TrimSpace(raw), `"'`)
 	if s == "" || (strings.HasPrefix(s, "-") && !strings.Contains(s, "=")) {
@@ -495,6 +570,9 @@ func mergeDecision(cur, nxt map[string]any) map[string]any {
 
 func checkPathToken(raw, cwd, gh, homeDir, stateDir string, mut, hasCfg bool) map[string]any {
 	if hit := secHit(raw); hit != "" {
+		return map[string]any{"decision": "deny", "reason": fmt.Sprintf("secret (%s)", hit)}
+	}
+	if hit := dgHomeEnvHit(raw, cwd, homeDir); hit != "" {
 		return map[string]any{"decision": "deny", "reason": fmt.Sprintf("secret (%s)", hit)}
 	}
 	if mut {
