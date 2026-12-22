@@ -10,6 +10,8 @@ import (
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
+const defaultGitHost = "git" + "hub.com"
+
 func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[string]any) (sdk.GuardResult, error) {
 	toolName, argsMap := strings.TrimSpace(asStr(params["tool_name"])), asMap(params["args"])
 	cwd := strings.TrimSpace(asStr(asMap(params["context"])["cwd"]))
@@ -22,7 +24,7 @@ func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[st
 	if res, blocked := a.checkQuarantine(cwd, segs, opts); blocked { return res, nil }
 	trusted := asStrSlice(opts["trusted_owners"])
 	if toolName == "project_clone" || strings.HasSuffix(toolName, "_project_clone") {
-		return checkCloneTarget(firstNonEmpty(asStr(argsMap["repo"]), asStr(argsMap["url"]), asStr(argsMap["project"])), "", trusted), nil
+		return checkCloneTarget(firstNonEmpty(asStr(argsMap["repo"]), asStr(argsMap["url"]), asStr(argsMap["project"])), defaultGitHost, trusted), nil
 	}
 	for _, seg := range segs {
 		if target, defHost, ok := extractCloneFromSegment(seg); ok {
@@ -91,7 +93,7 @@ func extractCloneFromSegment(seg []string) (string, string, bool) {
 			f := seg[i]; i++
 			if (f == "--hostname" || f == "-h") && i < len(seg) { defHost, i = strings.ToLower(seg[i]), i+1 } else if strings.HasPrefix(f, "--hostname=") { defHost = strings.ToLower(strings.TrimPrefix(f, "--hostname=")) } else if !strings.Contains(f, "=") && (f == "-R" || f == "--repo") && i < len(seg) { i++ }
 		}
-		if i+1 < len(seg) && seg[i] == "repo" && seg[i+1] == "clone" { return firstClonePositional(seg[i+2:]), defHost, true }
+		if i+1 < len(seg) && seg[i] == "repo" && seg[i+1] == "clone" { return firstClonePositional(seg[i+2:]), firstNonEmpty(defHost, defaultGitHost), true }
 	}
 	return "", "", false
 }
@@ -109,7 +111,7 @@ func checkCloneTarget(target, defHost string, trusted []string) sdk.GuardResult 
 	if ok {
 		for _, entry := range trusted {
 			e := strings.ToLower(strings.TrimSpace(entry))
-			if h, o, has := strings.Cut(e, "/"); (has && host != "" && host == h && owner == o) || (!has && e != "" && owner == e) { return sdk.GuardResult{} }
+			if h, o, has := strings.Cut(e, "/"); (has && host == h && owner == o) || (!has && e != "" && host == defaultGitHost && owner == e) { return sdk.GuardResult{} }
 		}
 	}
 	label := firstNonEmpty(owner, "unknown")
@@ -131,7 +133,7 @@ func parseRepoOwner(raw, defHost string) (string, string, bool) {
 		if p := strings.Split(strings.Trim(pp, "/"), "/"); hp != "" && len(p) >= 2 && p[0] != "" { return strings.ToLower(hp), strings.ToLower(p[0]), true }
 		return "", "", false
 	}
-	if !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".") {
+	if defHost != "" && !strings.HasPrefix(s, "/") && !strings.HasPrefix(s, ".") {
 		if p := strings.Split(strings.Trim(s, "/"), "/"); len(p) == 2 && p[0] != "" && p[1] != "" { return strings.ToLower(defHost), strings.ToLower(p[0]), true }
 	}
 	return "", "", false
