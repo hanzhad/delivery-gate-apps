@@ -46,10 +46,15 @@ func querySocketBatch(ctx context.Context, client *http.Client, baseURL, apiKey 
 	var records []socketRecord
 	sc := bufio.NewScanner(resp.Body); sc.Buffer(make([]byte, 0, 64*1024), 2*1024*1024)
 	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" { continue }
 		var rec socketRecord
-		if line := strings.TrimSpace(sc.Text()); line != "" && json.Unmarshal([]byte(line), &rec) == nil { records = append(records, rec) }
+		if err := json.Unmarshal([]byte(line), &rec); err != nil { return nil, &socketError{Msg: "invalid JSON in Socket API response"} }
+		if len(purls) > 0 && rec.Name == "" { return nil, &socketError{Msg: "incomplete record in Socket API response"} }
+		records = append(records, rec)
 	}
 	if err := sc.Err(); err != nil { return nil, &socketError{Timeout: isTimeoutErr(err) || ctx.Err() != nil, Msg: "failed to read Socket API response"} }
+	if len(purls) > 0 && len(records) < len(purls) { return nil, &socketError{Msg: fmt.Sprintf("Socket API returned %d records for %d packages", len(records), len(purls))} }
 	return records, nil
 }
 func evaluateAlerts(records []socketRecord, opts guardOptions) (string, string, []socketFinding) {

@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -195,7 +197,11 @@ func TestActionScanLockfileChunksAndWarmsCache(t *testing.T) {
 				break
 			}
 		}
-		writeNDJSON(t, w, map[string]any{"name": "ok", "alerts": []any{}})
+		recs := make([]map[string]any, 0, len(purls))
+		for _, pu := range purls {
+			recs = append(recs, map[string]any{"name": pu, "alerts": []any{}})
+		}
+		writeNDJSON(t, w, recs...)
 	}))
 	defer srv.Close()
 
@@ -273,4 +279,43 @@ func TestActionStatusNeverLeaksKey(t *testing.T) {
 			t.Fatalf("status present = %v, want true (%#v)", resMap["present"], resMap)
 		}
 	})
+}
+
+func TestActionScanLockfileFailsClosedOnMissingOrEmpty(t *testing.T) {
+	t.Setenv("SOCKET_API_KEY", testSocketKey)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeNDJSON(t, w, map[string]any{"name": "ok", "alerts": []any{}})
+	}))
+	defer srv.Close()
+
+	emptyDir := t.TempDir()
+	zeroFileDir := t.TempDir()
+	writeFixture(t, zeroFileDir, "requirements.txt", "# only comments\n")
+
+	cases := []struct {
+		name   string
+		target string
+	}{
+		{name: "nonexistent_path", target: filepath.Join(t.TempDir(), "missing-dir")},
+		{name: "empty_dir", target: emptyDir},
+		{name: "zero_purls_lockfile", target: zeroFileDir},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			app, stateDir := newTestApp(t, srv.URL)
+			resp := callActionRaw(t, app, stateDir, "scan-lockfile", []string{tc.target}, tc.target, nil)
+			if ok, _ := resp["ok"].(bool); ok {
+				t.Fatalf("%s: expected BLOCKED_INFRA error, got %#v", tc.name, resp)
+			}
+			errObj, _ := resp["error"].(map[string]any)
+			if errObj["code"] != "BLOCKED_INFRA" {
+				t.Fatalf("%s: error.code = %v, want BLOCKED_INFRA", tc.name, errObj["code"])
+			}
+			cacheDir := filepath.Join(stateDir, "cache", "socket-pkg-guard")
+			if entries, err := os.ReadDir(cacheDir); err == nil && len(entries) > 0 {
+				t.Fatalf("%s: expected no cache files written, found %d", tc.name, len(entries))
+			}
+		})
+	}
 }

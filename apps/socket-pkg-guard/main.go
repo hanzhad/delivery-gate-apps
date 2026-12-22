@@ -93,7 +93,9 @@ func (a *socketPkgGuardApp) handleActionRun(ctx context.Context, params map[stri
 	}
 	arg0 := ""; if len(args) > 0 { arg0 = args[0] }
 	var allRecs []socketRecord; var keys []struct{ k string; n int }
-	for _, f := range discoverLockfiles(firstNonEmpty(arg0, strVal(ev["cwd"]), ".")) {
+	files := discoverLockfiles(firstNonEmpty(arg0, strVal(ev["cwd"]), "."))
+	if len(files) == 0 { return nil, sdk.ErrBlockedInfra("no lockfiles found at target path") }
+	for _, f := range files {
 		data, err := os.ReadFile(f); if err != nil { return nil, sdk.ErrBlockedInfra("failed to read lockfile: " + f) }
 		if purls := filterAllowlisted(parseLockfileOrManifest(f, data), opts.AllowlistedPURLs); len(purls) > 0 {
 			recs, err := querySocketPURLs(qCtx, a.client, a.baseURL, apiKey, purls)
@@ -101,6 +103,7 @@ func (a *socketPkgGuardApp) handleActionRun(ctx context.Context, params map[stri
 			allRecs, keys = append(allRecs, recs...), append(keys, struct{ k string; n int }{sha256Hex(data), len(purls)})
 		}
 	}
+	if len(keys) == 0 { return nil, sdk.ErrBlockedInfra("no packages parsed from lockfile") }
 	res := actionVerdict(allRecs, opts)
 	if res["verdict"] == "OK" { for _, sf := range keys { writeCleanCache(a.stateDir, sf.k, sf.n) } }
 	return res, nil

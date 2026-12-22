@@ -682,3 +682,51 @@ func TestStdioServeGuardEvalRoundTrip(t *testing.T) {
 		t.Fatalf("sdk.Serve exited with error: %v", err)
 	}
 }
+
+func TestMalformedOrTruncatedNDJSONFailsClosed(t *testing.T) {
+	t.Setenv("SOCKET_API_KEY", testSocketKey)
+
+	cases := []struct {
+		name string
+		body string
+		cmd  string
+		toks []string
+	}{
+		{name: "invalid_json_line", body: "not json\n", cmd: "npm install bad-json-pkg", toks: []string{"npm", "install", "bad-json-pkg"}},
+		{name: "truncated_empty_object_for_two_purls", body: "{}\n", cmd: "npm install pkg-one pkg-two", toks: []string{"npm", "install", "pkg-one", "pkg-two"}},
+		{name: "empty_body", body: "", cmd: "npm install empty-body-pkg", toks: []string{"npm", "install", "empty-body-pkg"}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/x-ndjson")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer srv.Close()
+
+			app, stateDir := newTestApp(t, srv.URL)
+			res := evalSocketGuard(t, app, map[string]any{
+				"tool_name": "Bash",
+				"tokens":    tc.toks,
+				"args":      map[string]any{"command": tc.cmd},
+				"options":   map[string]any{"cache_ttl_sec": 900},
+			})
+			assertGuardAction(t, tc.name+" default ask", res, "ask")
+
+			denyRes := evalSocketGuard(t, app, map[string]any{
+				"tool_name": "Bash",
+				"tokens":    tc.toks,
+				"args":      map[string]any{"command": tc.cmd},
+				"options":   map[string]any{"on_infra_error": "deny", "cache_ttl_sec": 900},
+			})
+			assertGuardAction(t, tc.name+" deny", denyRes, "deny")
+
+			cacheDir := filepath.Join(stateDir, "cache", "socket-pkg-guard")
+			if entries, err := os.ReadDir(cacheDir); err == nil && len(entries) > 0 {
+				t.Fatalf("%s: expected no clean cache entries, found %d", tc.name, len(entries))
+			}
+		})
+	}
+}
