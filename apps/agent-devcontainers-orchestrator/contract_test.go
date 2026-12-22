@@ -100,7 +100,7 @@ func TestMockTransportContractAllWorkspaceRPCs(t *testing.T) {
 		}
 
 		if env.Method == "status" {
-			for _, badKey := range []string{"slot_id", "slot", "session_id", "session", "--slot", "--session"} {
+			for _, badKey := range []string{"slot", "session_id", "session", "--slot", "--session"} {
 				if _, exists := env.Payload[badKey]; exists {
 					t.Errorf("status IPC payload must not include %q: %#v", badKey, env.Payload)
 				}

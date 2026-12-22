@@ -222,7 +222,7 @@ func (a *adoApp) Status(_ context.Context, p map[string]any) ([]sdk.WorkspaceLea
 	wid := strVal(p["workspace_id"])
 	payload := map[string]any{"project": root}
 	if wid != "" {
-		payload = map[string]any{}
+		payload = map[string]any{"slot_id": wid}
 	}
 	d, err := a.client.IPC("status", payload, 0)
 	if err != nil {

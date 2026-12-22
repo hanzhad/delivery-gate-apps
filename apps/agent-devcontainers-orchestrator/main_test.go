@@ -195,7 +195,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		t.Fatalf("unexpected status ipc payload: %#v", last.payload)
 	}
 
-	// Single unscoped status {} call when workspace_id is provided.
+	// Single slot-scoped status {"slot_id": wid} call when workspace_id is provided.
 	emptyProjectStatus = true
 	before := len(calls)
 	stByID, perr := rpc(t, app, "workspace.status", map[string]any{
@@ -205,8 +205,15 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	if perr != nil || len(stByID["workspaces"].([]any)) != 1 {
 		t.Fatalf("workspace_id status failed: %#v err=%v", stByID, perr)
 	}
-	if len(calls)-before != 1 || len(calls[len(calls)-1].payload) != 0 {
-		t.Fatalf("expected 1 unscoped status call with empty payload, got %#v", calls[before:])
+	if len(calls)-before != 1 {
+		t.Fatalf("expected 1 status call for workspace_id, got %#v", calls[before:])
+	}
+	gotPayload := calls[len(calls)-1].payload
+	if gotPayload["slot_id"] != "slot-9" {
+		t.Fatalf("expected status payload slot_id=slot-9, got %#v", gotPayload)
+	}
+	if _, hasProject := gotPayload["project"]; hasProject || len(gotPayload) != 1 {
+		t.Fatalf("expected status payload without project key, got %#v", gotPayload)
 	}
 
 	logRes, perr := rpc(t, app, "workspace.commit_log", map[string]any{
@@ -661,7 +668,7 @@ func TestAcquirePreservesDevcontainerMetadata(t *testing.T) {
 	}
 }
 
-func TestStatusWithWorkspaceIDUsesSingleUnscopedCall(t *testing.T) {
+func TestStatusWithWorkspaceIDUsesSlotIDPayload(t *testing.T) {
 	var calls []recordedIPC
 	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
 		method, pl := decodeIPC(t, cmd, stdin)
@@ -669,7 +676,7 @@ func TestStatusWithWorkspaceIDUsesSingleUnscopedCall(t *testing.T) {
 		if method != "status" {
 			t.Fatalf("unexpected ipc method %q", method)
 		}
-		if len(pl) != 0 {
+		if len(pl) != 1 || pl["slot_id"] != "slot-xrepo-1" || pl["project"] != nil {
 			return 0, ipcOK(map[string]any{"slots": []any{}}), "", nil
 		}
 		return 0, ipcOK(map[string]any{
@@ -697,8 +704,14 @@ func TestStatusWithWorkspaceIDUsesSingleUnscopedCall(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("expected 1 status IPC call, got %d: %#v", len(calls), calls)
 	}
-	if len(calls[0].payload) != 0 {
-		t.Fatalf("expected empty {} status payload, got %#v", calls[0].payload)
+	if calls[0].payload["slot_id"] != "slot-xrepo-1" {
+		t.Fatalf("expected status payload slot_id=slot-xrepo-1, got %#v", calls[0].payload)
+	}
+	if _, hasProject := calls[0].payload["project"]; hasProject {
+		t.Fatalf("expected status payload without project key, got %#v", calls[0].payload)
+	}
+	if len(calls[0].payload) != 1 {
+		t.Fatalf("expected single-key status payload {slot_id: slot-xrepo-1}, got %#v", calls[0].payload)
 	}
 	leases, ok := res["workspaces"].([]any)
 	if !ok || len(leases) != 1 {
