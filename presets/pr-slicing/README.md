@@ -31,3 +31,7 @@ Add this preset to `.delivery-gate/config.json`:
   ]
 }
 ```
+
+## Follow-up Migration
+
+Downstream presets that enable standalone `diff-budget` (such as `delivery-gate-personal-presets/preset-strict`) can replace standalone `diff-budget` with `{ "app": "official", "name": "pr-slicing" }` in `presets[]` to adopt single-domain slicing guidance alongside `diff-budget` enforcement.
