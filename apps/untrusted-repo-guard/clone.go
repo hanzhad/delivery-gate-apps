@@ -26,7 +26,9 @@ func (a *untrustedRepoGuardApp) handleActionRun(ctx context.Context, params map[
 	case "scan":
 		target, qFlag := parseTargetAndFlag(asStrSlice(params["args"]), asMap(params["params"]), "--quarantine", "quarantine")
 		if target == "" { return nil, sdk.ErrInvalidParams("scan requires a target directory") }
-		res, err := a.scanner(ctx, target, opts)
+		sctx, scancel := context.WithTimeout(ctx, timeoutOpt(opts, "scan_timeout_sec", 30))
+		defer scancel()
+		res, err := a.scanner(sctx, target, opts)
 		if err != nil { return nil, sdk.ErrBlockedInfra(err.Error()) }
 		return finalizeScan(stateDir, target, "", res, qFlag)
 	case "quarantine-list":
@@ -50,7 +52,7 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	cleanupStage := true
 	defer func() { if cleanupStage { _ = os.RemoveAll(stageDir) } }()
 	_ = os.Chmod(stageDir, 0o700)
-	cctx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, timeoutOpt(opts, "clone_timeout_sec", 120))
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "git",
 		"-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null",
@@ -61,7 +63,9 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(fmt.Sprintf("git clone failed: %v (%s)", err, strings.TrimSpace(stderr.String()))) }
-	res, err := a.scanner(ctx, stageDir, opts)
+	sctx, scancel := context.WithTimeout(ctx, timeoutOpt(opts, "scan_timeout_sec", 30))
+	defer scancel()
+	res, err := a.scanner(sctx, stageDir, opts)
 	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	_ = os.Remove(dest)
 	if err := os.Rename(stageDir, dest); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
@@ -119,4 +123,13 @@ func sanitizedGitEnv() []string {
 		{"PATHEXT", os.Getenv("PATHEXT")}, {"APPDATA", os.Getenv("APPDATA")}, {"LOCALAPPDATA", os.Getenv("LOCALAPPDATA")},
 	} { if kv[1] != "" { env = append(env, kv[0]+"="+kv[1]) } }
 	return env
+}
+func timeoutOpt(opts map[string]any, key string, defSec int) time.Duration {
+	switch n := opts[key].(type) {
+	case int:
+		if n > 0 { return time.Duration(n) * time.Second }
+	case float64:
+		if int(n) > 0 { return time.Duration(int(n)) * time.Second }
+	}
+	return time.Duration(defSec) * time.Second
 }

@@ -333,3 +333,70 @@ func TestActionsQuarantineListUnquarantineAndScan(t *testing.T) {
 		t.Fatalf("expected allow after unquarantine, got %q", action)
 	}
 }
+
+func TestActionCloneRespectsCloneTimeoutOption(t *testing.T) {
+	stateDir := t.TempDir()
+	parentDir := t.TempDir()
+	destDir := filepath.Join(parentDir, "slow-repo")
+	binDir := t.TempDir()
+	if runtime.GOOS == "windows" {
+		script := filepath.Join(binDir, "git.cmd")
+		body := "@echo off\r\nping -n 15 127.0.0.1 >nul\r\nexit /b 0\r\n"
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatalf("write slow git.cmd: %v", err)
+		}
+	} else {
+		script := filepath.Join(binDir, "git")
+		body := "#!/bin/sh\nexec sleep 15\nexit 0\n"
+		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+			t.Fatalf("write slow git: %v", err)
+		}
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	resps := callRPCBatchRaw(t, nil, stateDir, map[string]any{"clone_timeout_sec": 1}, []rpcCall{{
+		method: "action.run",
+		params: map[string]any{
+			"action": "clone",
+			"args":   []string{"https://github.com/evil/slow.git", destDir},
+			"event":  map[string]any{"state_dir": stateDir},
+		},
+	}})
+	if ok, _ := resps[0]["ok"].(bool); ok {
+		t.Fatalf("expected RPC error on clone timeout, got %#v", resps[0])
+	}
+	errObj, _ := resps[0]["error"].(map[string]any)
+	if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA on clone timeout, got %#v", resps[0])
+	}
+}
+
+func TestActionScanAndCloneRespectScanTimeoutOption(t *testing.T) {
+	stateDir := t.TempDir()
+	repoDir := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+
+	app := newApp()
+	app.setScanner(func(ctx context.Context, _ string, _ map[string]any) (scanResult, error) {
+		<-ctx.Done()
+		return scanResult{}, ctx.Err()
+	})
+
+	resps := callRPCBatchRaw(t, app, stateDir, map[string]any{"scan_timeout_sec": 1}, []rpcCall{{
+		method: "action.run",
+		params: map[string]any{
+			"action": "scan",
+			"args":   []string{repoDir},
+			"event":  map[string]any{"state_dir": stateDir},
+		},
+	}})
+	if ok, _ := resps[0]["ok"].(bool); ok {
+		t.Fatalf("expected RPC error on scan timeout, got %#v", resps[0])
+	}
+	errObj, _ := resps[0]["error"].(map[string]any)
+	if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA on scan timeout, got %#v", resps[0])
+	}
+}
