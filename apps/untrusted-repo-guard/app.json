@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "untrusted-repo-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": ["guard"],
+  "scopes": ["global", "project"],
+  "summary": "Block untrusted repository clones, enforce quarantine execution boundaries, and provide a hardened clone wrapper.",
+  "tags": ["untrusted-repo-guard", "guard", "security", "clone", "quarantine"],
+  "license": "MIT",
+  "action_timeout_sec": 180,
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "option_weakening": {"trusted_owners": "subset_of_base", "quarantine_on_suspicious": "false", "fail_closed": "false"},
+  "guard": {"needs_tickets": false, "mcp_tool_suffixes": ["project_clone"], "trigger_tools": ["project_clone"], "trigger_commands": ["git", "gh", "delivery-gate"], "trigger_if_state_file": "untrusted-repo-guard/quarantine.json"},
+  "actions": {
+    "clone": {"read_only": false, "mutating": true, "description": "Clone an untrusted repository with hardened git flags, scan, and quarantine if suspicious."},
+    "scan": {"read_only": false, "mutating": true, "description": "Scan a directory for suspicious payloads and optionally quarantine it."},
+    "quarantine-list": {"read_only": true, "mutating": false, "description": "List active quarantined directory entries."},
+    "unquarantine": {"read_only": false, "mutating": true, "description": "Remove a directory from quarantine with --confirm-owner."}
+  },
+  "artifacts": {
+    "windows-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-windows-amd64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "untrusted-repo-guard.exe"},
+    "linux-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-linux-amd64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "untrusted-repo-guard"},
+    "darwin-arm64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-darwin-arm64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "untrusted-repo-guard"}
+  },
+  "agent": {
+    "when_to_use": "Use untrusted-repo-guard to intercept untrusted repository clones, enforce quarantined directory execution boundaries, and run hardened clones.",
+    "prerequisites": [],
+    "options_schema": {"type": "object", "additionalProperties": false, "properties": {
+      "trusted_owners": {"type": "array", "items": {"type": "string"}, "default": [], "description": "Allowed repository owners (owner or host/owner, case-insensitive)."},
+      "quarantine_on_suspicious": {"type": "boolean", "default": true, "description": "Quarantine cloned directories when scan status is SUSPICIOUS."},
+      "fail_closed": {"type": "boolean", "default": true, "description": "Deny shell execution when quarantine state is corrupt or unreadable."},
+      "scan_timeout_sec": {"type": "integer", "default": 30, "description": "Maximum duration in seconds for a scan."},
+      "clone_timeout_sec": {"type": "integer", "default": 120, "description": "Maximum duration in seconds for a clone."}
+    }},
+    "config_example": {"version": 4, "apps": {"untrusted-repo-guard": {"trusted_owners": [], "quarantine_on_suspicious": true, "fail_closed": true}}}
+  }
+}

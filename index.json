@@ -1571,6 +1571,53 @@
         "global",
         "project"
       ]
+    },
+    "untrusted-repo-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Block untrusted repository clones, enforce quarantine execution boundaries, and provide a hardened clone wrapper.",
+      "tags": [
+        "untrusted-repo-guard",
+        "guard",
+        "security",
+        "clone",
+        "quarantine"
+      ],
+      "readme": "apps/untrusted-repo-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/untrusted-repo-guard/app.json",
+      "manifest_sha256": "f0d68daf5e0634ca0c7a1d2cf4c09ba32fdbf1ee53edd1dd829e35c9caf62e72",
+      "files": {
+        "AGENTS.md": "c72dcec93e05b63a4747850ce8213b0a3f29c53eac4cac6f9d1f03150ae7eb68"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "untrusted-repo-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "untrusted-repo-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/untrusted-repo-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "untrusted-repo-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
     }
   },
   "presets": {
