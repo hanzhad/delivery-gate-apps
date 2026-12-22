@@ -72,8 +72,44 @@ func parseLockfileOrManifest(path string, data []byte) []string {
 		if json.Unmarshal(data, &doc) == nil {
 			for _, m := range []map[string]string{doc.Deps, doc.Dev} { for k, v := range m { out = append(out, formatPURL("npm", k+"@"+v)) } }
 		}
+	case "Cargo.toml":
+		inDep := false
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
+			if strings.HasPrefix(line, "[") { inDep = line == "[dependencies]" || line == "[dev-dependencies]" || line == "[build-dependencies]" } else if inDep && strings.Contains(line, "=") {
+				parts := strings.SplitN(line, "=", 2); k, v := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				if strings.HasPrefix(v, `"`) || strings.HasPrefix(v, `'`) { out = append(out, formatPURL("cargo", k+"@"+strings.TrimLeft(strings.Trim(v, `"'`), "^~="))) } else if idx := strings.Index(v, "version"); idx >= 0 {
+					if eq := strings.Index(v[idx:], "="); eq >= 0 { vv := strings.SplitN(strings.TrimSpace(v[idx+eq+1:]), ",", 2)[0]; out = append(out, formatPURL("cargo", k+"@"+strings.TrimLeft(strings.Trim(strings.TrimRight(vv, "}"), ` "'`), "^~="))) }
+				}
+			}
+		}
+	case "pyproject.toml":
+		inDeps := false
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
+			if strings.HasPrefix(line, "dependencies") && strings.Contains(line, "[") { inDeps = true; line = line[strings.Index(line, "[")+1:] }
+			if inDeps {
+				for _, part := range strings.Split(strings.SplitN(line, "]", 2)[0], ",") { if sp := strings.Trim(strings.TrimSpace(part), `"'`); sp != "" { out = append(out, formatPURL("pypi", sp)) } }
+				if strings.Contains(line, "]") { inDeps = false }
+			}
+		}
+	case "go.mod":
+		inReq := false
+		for _, raw := range strings.Split(string(data), "\n") {
+			line := strings.TrimSpace(strings.SplitN(raw, "//", 2)[0])
+			if strings.HasPrefix(line, "require (") { inReq = true } else if inReq && line == ")" { inReq = false } else if strings.HasPrefix(line, "require ") {
+				if f := strings.Fields(strings.TrimPrefix(line, "require ")); len(f) >= 2 { out = append(out, formatPURL("golang", f[0]+"@"+f[1])) }
+			} else if inReq { if f := strings.Fields(line); len(f) >= 2 { out = append(out, formatPURL("golang", f[0]+"@"+f[1])) } }
+		}
+	case "composer.json":
+		var doc struct{ Req map[string]string `json:"require"`; Dev map[string]string `json:"require-dev"` }
+		if json.Unmarshal(data, &doc) == nil {
+			for _, m := range []map[string]string{doc.Req, doc.Dev} { for k, v := range m { if k != "php" && !strings.HasPrefix(k, "ext-") && !strings.HasPrefix(k, "lib-") { out = append(out, formatPURL("composer", k+":"+v)) } } }
+		}
 	default:
-		for _, raw := range strings.Split(string(data), "\n") { if line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0]); line != "" && !strings.HasPrefix(line, "-") { out = append(out, formatPURL("pypi", line)) } }
+		if base := strings.ToLower(filepath.Base(path)); strings.HasSuffix(base, ".txt") || strings.Contains(base, "requirements") {
+			for _, raw := range strings.Split(string(data), "\n") { if line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0]); line != "" && !strings.HasPrefix(line, "-") { out = append(out, formatPURL("pypi", line)) } }
+		}
 	}
 	seen, res := make(map[string]bool, len(out)), make([]string, 0, len(out))
 	for _, it := range out { if it != "" && !seen[it] { seen[it], res = true, append(res, it) } }

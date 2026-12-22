@@ -457,3 +457,22 @@ func TestYarnBerryBunJSONCAndUnparseableLockfile(t *testing.T) {
 		}
 	})
 }
+
+func TestManifestParsersDoNotEmitBogusPyPIPURLs(t *testing.T) {
+	cargoPURLs := parseLockfileOrManifest("Cargo.toml", []byte("[package]\nname=\"x\"\n[dependencies]\nserde=\"1\"\n"))
+	if !slices.Equal(cargoPURLs, []string{"pkg:cargo/serde@1"}) {
+		t.Fatalf("Cargo.toml PURLs = %v, want [pkg:cargo/serde@1]", cargoPURLs)
+	}
+	pyPURLs := parseLockfileOrManifest("pyproject.toml", []byte("[project]\nname = \"demo\"\ndependencies = [\n  \"requests==2.32.3\",\n]\n"))
+	if !slices.Equal(pyPURLs, []string{"pkg:pypi/requests@2.32.3"}) {
+		t.Fatalf("pyproject.toml PURLs = %v, want [pkg:pypi/requests@2.32.3]", pyPURLs)
+	}
+	goPURLs := parseLockfileOrManifest("go.mod", []byte("module example.com/demo\n\nrequire (\n\tgolang.org/x/text v0.19.0\n)\n"))
+	if !slices.Equal(goPURLs, []string{"pkg:golang/golang.org/x/text@v0.19.0"}) {
+		t.Fatalf("go.mod PURLs = %v, want [pkg:golang/golang.org/x/text@v0.19.0]", goPURLs)
+	}
+	compPURLs := parseLockfileOrManifest("composer.json", []byte(`{"require":{"php":"^8.2","monolog/monolog":"^3.7.0"}}`))
+	if !slices.Equal(compPURLs, []string{"pkg:composer/monolog/monolog@3.7.0"}) {
+		t.Fatalf("composer.json PURLs = %v, want [pkg:composer/monolog/monolog@3.7.0]", compPURLs)
+	}
+}

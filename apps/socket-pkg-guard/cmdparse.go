@@ -28,9 +28,10 @@ func parseCommandIntents(rawCmd string, fallbackTokens []string, baseCwd string)
 func parseSegmentIntent(bin string, args []string, dir string, expDir bool) (installIntent, bool) {
 	if bin == "npm" || bin == "pnpm" || bin == "yarn" || bin == "bun" {
 		var verb string; var pkgs []string
+		npmSkip := sliceToSet(strings.Fields("--registry --filter -F --dir --tag --cache --userconfig -w --workspace"))
 		for i := 0; i < len(args); i++ {
-			if (args[i] == "--prefix" || args[i] == "-C" || args[i] == "--cwd") && i+1 < len(args) { dir, expDir, i = resolveSubDir(dir, args[i+1]), true, i+1 } else if !strings.HasPrefix(args[i], "-") {
-				if verb == "" { verb = args[i] } else { pkgs = append(pkgs, args[i]) }
+			if (args[i] == "--prefix" || args[i] == "-C" || args[i] == "--cwd") && i+1 < len(args) { dir, expDir, i = resolveSubDir(dir, args[i+1]), true, i+1 } else if npmSkip[args[i]] && i+1 < len(args) { i++ } else if !strings.HasPrefix(args[i], "-") {
+				if verb == "" && bin == "yarn" && args[i] == "workspace" && i+1 < len(args) { i++ } else if verb == "" { verb = args[i] } else { pkgs = append(pkgs, args[i]) }
 			}
 		}
 		if (bin == "yarn" && verb == "") || verb == "ci" || ((verb == "install" || verb == "i" || verb == "add") && len(pkgs) == 0) { return installIntent{Ecosystem: "npm", WholeProject: true, TargetDir: dir, ExplicitDir: expDir}, true }

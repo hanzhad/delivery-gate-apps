@@ -730,3 +730,27 @@ func TestMalformedOrTruncatedNDJSONFailsClosed(t *testing.T) {
 		})
 	}
 }
+
+func TestNpmFlagValuesAndYarnWorkspaceParsing(t *testing.T) {
+	cases := []struct {
+		name     string
+		cmd      string
+		wantPURL string
+	}{
+		{name: "npm_registry_before_verb", cmd: "npm --registry https://r.example.com install evil", wantPURL: "pkg:npm/evil"},
+		{name: "npm_registry_after_verb", cmd: "npm install --registry https://r.example.com evil", wantPURL: "pkg:npm/evil"},
+		{name: "pnpm_filter_before_verb", cmd: "pnpm --filter app add evil", wantPURL: "pkg:npm/evil"},
+		{name: "yarn_workspace_add", cmd: "yarn workspace app add evil", wantPURL: "pkg:npm/evil"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			intents := parseCommandIntents(tc.cmd, nil, "/p")
+			if len(intents) != 1 {
+				t.Fatalf("parseCommandIntents(%q) returned %d intents, want 1", tc.cmd, len(intents))
+			}
+			if !slices.Equal(intents[0].PURLs, []string{tc.wantPURL}) {
+				t.Fatalf("parseCommandIntents(%q) PURLs = %v, want [%s]", tc.cmd, intents[0].PURLs, tc.wantPURL)
+			}
+		})
+	}
+}
