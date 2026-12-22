@@ -272,18 +272,17 @@ class CatalogValidationTests(unittest.TestCase):
                 self.assertRegex(pr["app"], IDENT_RE)
                 self.assertRegex(pr["name"], IDENT_RE)
 
-    def test_github_autoreview_preset_has_exclude_body_markers(self) -> None:
+    def test_github_auto_review_preset_excludes_human_approval(self) -> None:
         preset = json.loads(
-            (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
+            (REPO_ROOT / "presets" / "github-auto-review" / "preset.json").read_text(encoding="utf-8")
         )
         self.assertEqual(preset["version"], 4)
+        self.assertIn({"app": "official", "name": "github-default"}, preset.get("presets", []))
         apps_cfg = preset["apps"]
         self.assertIn("auto-review", apps_cfg)
-        self.assertIn("human-approval", apps_cfg)
-        self.assertEqual(
-            apps_cfg["human-approval"]["exclude_body_markers"],
-            ["<!-- auto-review:", "Automated review. Not an approval."],
-        )
+        self.assertNotIn("human-approval", apps_cfg)
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertNotIn("human-approval", index["presets"]["github-auto-review"]["requires_apps"])
 
     def test_apps_have_zero_core_or_adapters_imports(self) -> None:
         for name, entry in APP_ENTRYPOINTS.items():
@@ -501,7 +500,7 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertEqual(build_index.main(["--check", "--root", str(copy_root)]), 1)
 
             # Removing a preset README.md must fail compilation.
-            (copy_root / "presets" / "strict-code-gates" / "README.md").unlink()
+            (copy_root / "presets" / "github-strict" / "README.md").unlink()
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
 
@@ -525,7 +524,7 @@ class CatalogValidationTests(unittest.TestCase):
         # Missing preset tags must fail compilation.
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = _copy_repo(tmp)
-            preset_json = copy_root / "presets" / "strict-code-gates" / "preset.json"
+            preset_json = copy_root / "presets" / "github-strict" / "preset.json"
             data = json.loads(preset_json.read_text(encoding="utf-8"))
             data["tags"] = []
             preset_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
@@ -573,16 +572,16 @@ class CatalogValidationTests(unittest.TestCase):
     def test_requires_apps_includes_all_reviewers_and_transitive_presets(self) -> None:
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            index["presets"]["github-reviewers"]["requires_apps"],
-            ["check-run", "human-approval"],
+            index["presets"]["github-human-review"]["requires_apps"],
+            ["github", "check-run", "pr-policy", "human-approval"],
         )
         self.assertEqual(
-            index["presets"]["github-autoreview"]["requires_apps"],
-            ["auto-review", "human-approval"],
+            index["presets"]["github-auto-review"]["requires_apps"],
+            ["github", "check-run", "pr-policy", "auto-review"],
         )
         self.assertEqual(
-            index["presets"]["strict-code-gates"]["requires_apps"],
-            ["check-run", "diff-budget", "pr-policy", "test-writer"],
+            index["presets"]["github-strict"]["requires_apps"],
+            ["github", "check-run", "pr-policy", "pr-slicing", "diff-budget", "test-writer"],
         )
         self.assertEqual(
             index["presets"]["agent-devcontainers-github"]["requires_apps"],
@@ -610,7 +609,7 @@ class CatalogValidationTests(unittest.TestCase):
                 "tags": ["composed", "strict"],
                 "presets": [
                     {"app": "official", "name": "agent-devcontainers-github"},
-                    {"app": "official", "name": "github-reviewers"},
+                    {"app": "official", "name": "github-human-review"},
                 ],
                 "roles": {"tracker": {"enabled": False}},
                 "apps": {
@@ -655,6 +654,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "coordinator-barrier",
                     "local-checkout-sync",
                     "check-run",
+                    "pr-policy",
                     "human-approval",
                     "pr-auto-assign",
                     "github-issues",
@@ -704,7 +704,7 @@ class CatalogValidationTests(unittest.TestCase):
             shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
             shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
 
-            bad_preset = copy_root / "presets" / "github-reviewers" / "preset.json"
+            bad_preset = copy_root / "presets" / "github-human-review" / "preset.json"
             bad_preset.write_bytes(
                 (json.dumps({"version": 4, "tags": ["bad"], "gates": {"reviewers": []}}) + "\n").encode("utf-8")
             )
@@ -819,23 +819,48 @@ class CatalogValidationTests(unittest.TestCase):
             ["github", "check-run", "pr-policy"],
         )
 
-    def test_presets_have_no_implement_stage_hooks_or_tdd_executors_hook(self) -> None:
-        for preset_name in ("strict-code-gates", "tdd-executors"):
-            preset = json.loads(
-                (REPO_ROOT / "presets" / preset_name / "preset.json").read_text(encoding="utf-8")
-            )
-            hooks = list(self._iter_preset_hooks(preset))
-            implement_hooks = [
-                (app_name, hk) for app_name, hk in hooks if hk.get("stage") == "implement"
-            ]
-            self.assertEqual(implement_hooks, [], f"{preset_name} has implement hooks")
-            if preset_name == "tdd-executors":
-                executors_hooks = [
-                    hk
-                    for app_name, hk in hooks
-                    if app_name == "executors" or hk.get("app") == "executors"
-                ]
-                self.assertEqual(executors_hooks, [], "tdd-executors must have no executors hook")
+    def test_presets_have_no_implement_stage_hooks(self) -> None:
+        preset = json.loads(
+            (REPO_ROOT / "presets" / "github-strict" / "preset.json").read_text(encoding="utf-8")
+        )
+        hooks = list(self._iter_preset_hooks(preset))
+        implement_hooks = [
+            (app_name, hk) for app_name, hk in hooks if hk.get("stage") == "implement"
+        ]
+        self.assertEqual(implement_hooks, [], "github-strict has implement hooks")
+
+    def test_public_presets_cleanup_f1a(self) -> None:
+        expected_presets = {
+            "agent-devcontainers-github",
+            "base-security",
+            "github-auto-review",
+            "github-default",
+            "github-human-review",
+            "github-strict",
+            "local-worktree-github",
+            "pr-slicing",
+        }
+        on_disk = {p.parent.name for p in (REPO_ROOT / "presets").glob("*/preset.json")}
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertEqual(on_disk, expected_presets)
+        self.assertEqual(set(index["presets"]), expected_presets)
+        for removed in ("strict-code-gates", "github-reviewers", "github-autoreview", "tdd-executors"):
+            self.assertFalse((REPO_ROOT / "presets" / removed).exists(), f"presets/{removed} must be removed")
+            self.assertNotIn(removed, index["presets"], f"{removed} must not be in index.json")
+
+        strict = json.loads(
+            (REPO_ROOT / "presets" / "github-strict" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(strict["version"], 4)
+        self.assertEqual(
+            strict.get("presets"),
+            [
+                {"app": "official", "name": "github-default"},
+                {"app": "official", "name": "pr-slicing"},
+            ],
+        )
+        self.assertIn("test-writer", strict["apps"])
+        self.assertEqual(strict["apps"]["pr-policy"]["max_review_rejections"], 3)
 
     def test_slice_d_store_cleanup_and_docs(self) -> None:
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
@@ -861,22 +886,17 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIn(verdict, ag_agents)
         self.assertIn("plain language", ag_agents.lower())
 
-    def test_github_reviewers_preset_configures_ci_and_lint(self) -> None:
+    def test_github_human_review_preset_inherits_github_default_and_human_approval(self) -> None:
         preset = json.loads(
-            (REPO_ROOT / "presets" / "github-reviewers" / "preset.json").read_text(encoding="utf-8")
+            (REPO_ROOT / "presets" / "github-human-review" / "preset.json").read_text(encoding="utf-8")
         )
         self.assertEqual(preset["version"], 4)
-        apps_cfg = preset["apps"]
-        self.assertIn("ci", apps_cfg)
-        self.assertIn("lint", apps_cfg)
-        self.assertEqual(apps_cfg["ci"].get("app"), "check-run")
-        self.assertIs(apps_cfg["ci"].get("require_ci"), True)
-        self.assertEqual(apps_cfg["lint"].get("app"), "check-run")
-        self.assertIs(apps_cfg["lint"].get("require_lint"), True)
+        self.assertIn({"app": "official", "name": "github-default"}, preset.get("presets", []))
+        self.assertIn("human-approval", preset["apps"])
 
-    def test_github_autoreview_preset_configures_docs_only_allow_skipped_low_risk(self) -> None:
+    def test_github_auto_review_preset_configures_docs_only_allow_skipped_low_risk(self) -> None:
         preset = json.loads(
-            (REPO_ROOT / "presets" / "github-autoreview" / "preset.json").read_text(encoding="utf-8")
+            (REPO_ROOT / "presets" / "github-auto-review" / "preset.json").read_text(encoding="utf-8")
         )
         rules = preset.get("path_rules", [])
         docs_rules = [r for r in rules if isinstance(r, dict) and r.get("name") == "docs-only"]
@@ -1046,7 +1066,7 @@ class CatalogValidationTests(unittest.TestCase):
         # and accepts replaces_guidance / suppress_guidance.
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = _copy_repo(tmp)
-            preset_dir = copy_root / "presets" / "strict-code-gates"
+            preset_dir = copy_root / "presets" / "github-strict"
             agents_bytes = b"# Strict Guidance\n\nFollow slice limits.\n"
             (preset_dir / "AGENTS.md").write_bytes(agents_bytes)
             preset_path = preset_dir / "preset.json"
@@ -1056,15 +1076,15 @@ class CatalogValidationTests(unittest.TestCase):
             preset_path.write_bytes((json.dumps(preset_data, indent=2) + "\n").encode("utf-8"))
 
             compiled = build_index.compile_index(copy_root)
-            meta = compiled["presets"]["strict-code-gates"]
+            meta = compiled["presets"]["github-strict"]
             self.assertEqual(
                 meta["url"],
-                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
+                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-strict/preset.json",
             )
             self.assertEqual(meta["sha256"], _sha256(preset_path))
             self.assertEqual(
                 meta["agents_md_url"],
-                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/AGENTS.md",
+                "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-strict/AGENTS.md",
             )
             self.assertEqual(
                 meta["agents_md_sha256"],
@@ -1084,15 +1104,15 @@ class CatalogValidationTests(unittest.TestCase):
         ):
             with tempfile.TemporaryDirectory() as tmp:
                 copy_root = _copy_repo(tmp)
-                setup(copy_root / "presets" / "strict-code-gates" / "AGENTS.md")
+                setup(copy_root / "presets" / "github-strict" / "AGENTS.md")
                 with self.assertRaises(ValueError, msg=label):
                     build_index.compile_index(copy_root)
 
         # Reject symlinked AGENTS.md.
         with tempfile.TemporaryDirectory() as tmp:
             copy_root = _copy_repo(tmp)
-            target = copy_root / "presets" / "strict-code-gates" / "README.md"
-            (copy_root / "presets" / "strict-code-gates" / "AGENTS.md").symlink_to(target)
+            target = copy_root / "presets" / "github-strict" / "README.md"
+            (copy_root / "presets" / "github-strict" / "AGENTS.md").symlink_to(target)
             with self.assertRaises(ValueError, msg="symlink"):
                 build_index.compile_index(copy_root)
 
@@ -1111,7 +1131,7 @@ class CatalogValidationTests(unittest.TestCase):
         for label, extra in bad_guidance_cases:
             with tempfile.TemporaryDirectory() as tmp:
                 copy_root = _copy_repo(tmp)
-                preset_path = copy_root / "presets" / "strict-code-gates" / "preset.json"
+                preset_path = copy_root / "presets" / "github-strict" / "preset.json"
                 preset_data = json.loads(preset_path.read_text(encoding="utf-8"))
                 preset_data.update(extra)
                 preset_path.write_bytes((json.dumps(preset_data, indent=2) + "\n").encode("utf-8"))
