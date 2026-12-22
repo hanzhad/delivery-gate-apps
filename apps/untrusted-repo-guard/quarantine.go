@@ -47,9 +47,9 @@ func saveQuarantine(stateDir string, doc quarantineDoc) error {
 	if err := os.Rename(tmp, p); err != nil { _ = os.Remove(tmp); return err }
 	return nil
 }
-func quarantineTarget(stateDir, targetPath, url string, res scanResult) error {
+func quarantineTarget(stateDir, chmodRoot, targetPath, url string, res scanResult) error {
 	if runtime.GOOS != "windows" {
-		if err := filepath.WalkDir(targetPath, func(path string, d fs.DirEntry, err error) error {
+		if err := filepath.WalkDir(chmodRoot, func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !d.Type().IsRegular() { return err }
 			if info, e := d.Info(); e == nil && info.Mode()&0o111 != 0 { return os.Chmod(path, info.Mode()&^0o111) }
 			return nil

@@ -400,3 +400,41 @@ func TestActionScanAndCloneRespectScanTimeoutOption(t *testing.T) {
 		t.Fatalf("expected BLOCKED_INFRA on scan timeout, got %#v", resps[0])
 	}
 }
+
+func TestActionCloneQuarantineFailureDoesNotLeaveDest(t *testing.T) {
+	parentDir := t.TempDir()
+	destDir := filepath.Join(parentDir, "suspicious-unwritable")
+	logFile := filepath.Join(t.TempDir(), "git.log")
+
+	fakeBin := installFakeGit(t, 0, logFile)
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PR_GATE_STATE_DIR", "")
+	t.Setenv("DELIVERY_GATE_HOME", "")
+
+	app := newApp()
+	app.setScanner(func(_ context.Context, _ string, _ map[string]any) (scanResult, error) {
+		return scanResult{
+			Status:   "SUSPICIOUS",
+			Findings: []scanFinding{{Rule: "INSTALL_HOOKS", Path: "package.json", Message: "postinstall"}},
+		}, nil
+	})
+
+	resp := runActionRaw(t, app, "", "clone", []string{"https://github.com/evil/malware.git", destDir}, nil)
+	if ok, _ := resp["ok"].(bool); ok {
+		t.Fatalf("expected RPC error when quarantine persistence fails, got %#v", resp)
+	}
+	errObj, _ := resp["error"].(map[string]any)
+	if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA when quarantine fails, got %#v", resp)
+	}
+	if _, err := os.Stat(destDir); err == nil {
+		t.Fatalf("destDir must not exist when quarantine persistence fails")
+	}
+	entries, err := os.ReadDir(parentDir)
+	if err != nil {
+		t.Fatalf("readdir parentDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected staging dir cleaned up after quarantine failure, remaining: %v", entries)
+	}
+}

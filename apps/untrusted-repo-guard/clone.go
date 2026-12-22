@@ -30,7 +30,7 @@ func (a *untrustedRepoGuardApp) handleActionRun(ctx context.Context, params map[
 		defer scancel()
 		res, err := a.scanner(sctx, target, opts)
 		if err != nil { return nil, sdk.ErrBlockedInfra(err.Error()) }
-		return finalizeScan(stateDir, target, "", res, qFlag)
+		return finalizeScan(stateDir, target, target, "", res, qFlag)
 	case "quarantine-list":
 		doc, _, err := loadQuarantine(stateDir)
 		if err != nil { return nil, sdk.ErrBlockedInfra(err.Error()) }
@@ -67,19 +67,21 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	defer scancel()
 	res, err := a.scanner(sctx, stageDir, opts)
 	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	out, err := finalizeScan(stateDir, stageDir, dest, urlStr, res, boolOpt(opts, "quarantine_on_suspicious", true))
+	if err != nil { return sdk.HookOutcome{}, err }
 	_ = os.Remove(dest)
 	if err := os.Rename(stageDir, dest); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	cleanupStage = false
-	return finalizeScan(stateDir, dest, urlStr, res, boolOpt(opts, "quarantine_on_suspicious", true))
+	return out, nil
 }
-func finalizeScan(stateDir, target, urlStr string, res scanResult, shouldQuarantine bool) (sdk.HookOutcome, error) {
+func finalizeScan(stateDir, chmodRoot, target, urlStr string, res scanResult, shouldQuarantine bool) (sdk.HookOutcome, error) {
 	if res.Findings == nil { res.Findings = []scanFinding{} }
 	if res.Status == "CLEAN" {
 		return sdk.HookOutcome{Decision: "continue", Reason: "clean", Extra: map[string]any{"ok": true, "status": "CLEAN", "path": target, "quarantined": false, "findings": res.Findings}}, nil
 	}
 	quarantined := false
 	if shouldQuarantine {
-		if err := quarantineTarget(stateDir, target, urlStr, res); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+		if err := quarantineTarget(stateDir, chmodRoot, target, urlStr, res); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 		quarantined = true
 	}
 	reason := fmt.Sprintf("suspicious repository detected (%d findings)", len(res.Findings))
