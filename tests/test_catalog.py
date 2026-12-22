@@ -1776,6 +1776,264 @@ class CatalogValidationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_index.compile_index(copy_root)
 
+    def test_default_global_presets_emits_top_level_and_per_preset_flags(self) -> None:
+        self.assertTrue(hasattr(build_index, "DEFAULT_GLOBAL_PRESETS"))
+        self.assertIsInstance(build_index.DEFAULT_GLOBAL_PRESETS, (tuple, list))
+
+        compiled = build_index.compile_index(REPO_ROOT)
+        self.assertIn("default_global_presets", compiled)
+        self.assertEqual(
+            compiled["default_global_presets"],
+            list(build_index.DEFAULT_GLOBAL_PRESETS),
+        )
+        for preset_name, preset_entry in compiled["presets"].items():
+            self.assertIn("default_global", preset_entry, preset_name)
+            self.assertIsInstance(preset_entry["default_global"], bool, preset_name)
+            self.assertIs(
+                preset_entry["default_global"],
+                preset_name in build_index.DEFAULT_GLOBAL_PRESETS,
+                preset_name,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            global_dir = copy_root / "presets" / "demo-global"
+            global_dir.mkdir()
+            (global_dir / "README.md").write_bytes(
+                b"# demo-global\n\nGlobal security preset for testing.\n"
+            )
+            (global_dir / "preset.json").write_bytes(
+                (
+                    json.dumps(
+                        {
+                            "version": 4,
+                            "tags": ["security", "guard", "global"],
+                            "apps": {
+                                "engine-self-protection": {"enabled": True},
+                                "secrets-guard": {"enabled": True},
+                                "host-tools-guard": {"enabled": True},
+                                "ssh-guard": {"enabled": False},
+                            },
+                        },
+                        indent=2,
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+
+            compiled_global = build_index.compile_index(
+                copy_root,
+                default_global_presets=("demo-global",),
+            )
+            self.assertEqual(compiled_global["default_global_presets"], ["demo-global"])
+            self.assertIs(compiled_global["presets"]["demo-global"]["default_global"], True)
+            self.assertIs(compiled_global["presets"]["github-default"]["default_global"], False)
+            for name, entry in compiled_global["presets"].items():
+                if name != "demo-global":
+                    self.assertIs(entry["default_global"], False, name)
+
+            second = build_index.compile_index(
+                copy_root,
+                default_global_presets=("demo-global",),
+            )
+            self.assertEqual(
+                build_index.render_index(compiled_global),
+                build_index.render_index(second),
+            )
+
+            with self.assertRaises(ValueError):
+                build_index.compile_index(
+                    copy_root,
+                    default_global_presets=("missing-global-preset",),
+                )
+
+    def test_derive_optional_apps_separates_disabled_apps_and_omits_empty(self) -> None:
+        self.assertTrue(callable(getattr(build_index, "derive_optional_apps", None)))
+        preset_data = {
+            "version": 4,
+            "tags": ["security"],
+            "apps": {
+                "engine-self-protection": {"enabled": True},
+                "secrets-guard": {},
+                "ssh-guard": {"enabled": False},
+                "opt-tools": {"app": "host-tools-guard", "enabled": False},
+                "dup-ssh": {"app": "ssh-guard", "enabled": False},
+            },
+        }
+        self.assertEqual(
+            build_index.derive_optional_apps(preset_data),
+            ["ssh-guard", "host-tools-guard"],
+        )
+        self.assertEqual(
+            build_index.derive_optional_apps(
+                {
+                    "version": 4,
+                    "tags": ["security"],
+                    "apps": {"engine-self-protection": {"enabled": True}},
+                }
+            ),
+            [],
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+
+            opt_dir = copy_root / "presets" / "with-optional"
+            opt_dir.mkdir()
+            (opt_dir / "README.md").write_bytes(
+                b"# with-optional\n\nPreset with optional disabled apps.\n"
+            )
+            (opt_dir / "preset.json").write_bytes(
+                (json.dumps(preset_data, indent=2) + "\n").encode("utf-8")
+            )
+
+            compiled = build_index.compile_index(
+                copy_root,
+                default_global_presets=("with-optional",),
+            )
+            self.assertNotIn("optional_apps", compiled["presets"]["github-default"])
+            entry = compiled["presets"]["with-optional"]
+            self.assertEqual(
+                entry["requires_apps"],
+                ["engine-self-protection", "secrets-guard"],
+            )
+            self.assertEqual(
+                entry.get("optional_apps"),
+                ["ssh-guard", "host-tools-guard"],
+            )
+            self.assertNotIn("ssh-guard", entry["requires_apps"])
+            self.assertNotIn("host-tools-guard", entry["requires_apps"])
+
+    def test_default_global_preset_validates_existence_global_scope_and_barriers(self) -> None:
+        def _setup_copy(
+            tmp: str,
+            preset_apps: dict[str, Any],
+            *,
+            starter_scopes: list[str] | None = None,
+            drop_starter_scopes: bool = False,
+        ) -> Path:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            if starter_scopes is not None or drop_starter_scopes:
+                starter_path = copy_root / "apps" / "starter" / "app.json"
+                starter_data = json.loads(starter_path.read_text(encoding="utf-8"))
+                if drop_starter_scopes:
+                    starter_data.pop("scopes", None)
+                else:
+                    starter_data["scopes"] = starter_scopes
+                starter_path.write_bytes(
+                    (json.dumps(starter_data, indent=2) + "\n").encode("utf-8")
+                )
+            global_dir = copy_root / "presets" / "demo-global"
+            global_dir.mkdir()
+            (global_dir / "README.md").write_bytes(
+                b"# demo-global\n\nGlobal preset validation test.\n"
+            )
+            (global_dir / "preset.json").write_bytes(
+                (
+                    json.dumps(
+                        {
+                            "version": 4,
+                            "tags": ["security", "global"],
+                            "apps": preset_apps,
+                        },
+                        indent=2,
+                    )
+                    + "\n"
+                ).encode("utf-8")
+            )
+            return copy_root
+
+        # Unknown app in requires_apps must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "engine-self-protection": {"enabled": True},
+                    "nonexistent-guard": {"enabled": True},
+                },
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root, default_global_presets=("demo-global",))
+
+        # Unknown app in optional_apps must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "engine-self-protection": {"enabled": True},
+                    "nonexistent-optional": {"enabled": False},
+                },
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root, default_global_presets=("demo-global",))
+
+        # Project-only app in requires_apps must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "engine-self-protection": {"enabled": True},
+                    "starter": {"enabled": True},
+                },
+                starter_scopes=["project"],
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root, default_global_presets=("demo-global",))
+
+        # Project-only app in optional_apps must fail.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "engine-self-protection": {"enabled": True},
+                    "starter": {"enabled": False},
+                },
+                starter_scopes=["project"],
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root, default_global_presets=("demo-global",))
+
+        # App omitting scopes entirely must fail in a default_global preset.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "engine-self-protection": {"enabled": True},
+                    "starter": {"enabled": True},
+                },
+                drop_starter_scopes=True,
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root, default_global_presets=("demo-global",))
+
+        # host-barrier and coordinator-barrier must be rejected in default_global presets
+        # whether enabled or optional (enabled: false).
+        for barrier in ("host-barrier", "coordinator-barrier"):
+            for enabled in (True, False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    copy_root = _setup_copy(
+                        tmp,
+                        {
+                            "engine-self-protection": {"enabled": True},
+                            barrier: {"enabled": enabled},
+                        },
+                    )
+                    with self.assertRaises(
+                        ValueError,
+                        msg=f"{barrier} (enabled={enabled}) must be rejected in default_global",
+                    ):
+                        build_index.compile_index(
+                            copy_root,
+                            default_global_presets=("demo-global",),
+                        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -19,6 +19,8 @@ DEFAULT_REPO = "hanzhad/delivery-gate-apps"
 DEFAULT_BRANCH = "main"
 DEFAULT_GENERATED_AT = "2026-12-16T00:00:00Z"
 DEFAULT_PRESETS = ("github-default",)
+DEFAULT_GLOBAL_PRESETS: tuple[str, ...] = ()
+FORBIDDEN_DEFAULT_GLOBAL_APPS = frozenset({"host-barrier", "coordinator-barrier"})
 DEFAULT_APPS = ("github", "check-run", "pr-policy")
 DEFAULT_HARNESS = "antigravity"
 MAX_PRESET_DEPTH = 3
@@ -509,6 +511,23 @@ def derive_requires_apps(
     return ordered
 
 
+def derive_optional_apps(preset: Mapping[str, Any]) -> list[str]:
+    """Derive disabled app identifiers in deterministic order from a preset."""
+    ordered: list[str] = []
+    raw_apps = preset.get("apps")
+    if not isinstance(raw_apps, Mapping):
+        return ordered
+    for inst_id, entry in raw_apps.items():
+        if not isinstance(entry, Mapping):
+            continue
+        if entry.get("enabled") is not False:
+            continue
+        app_name = str(entry.get("app") or inst_id).strip()
+        if app_name and app_name not in ordered:
+            ordered.append(app_name)
+    return ordered
+
+
 def compile_index(
     root: Path,
     *,
@@ -516,6 +535,7 @@ def compile_index(
     branch: str = DEFAULT_BRANCH,
     generated_at: str = DEFAULT_GENERATED_AT,
     default_presets: Sequence[str] = DEFAULT_PRESETS,
+    default_global_presets: Sequence[str] = DEFAULT_GLOBAL_PRESETS,
     default_apps: Sequence[str] = DEFAULT_APPS,
     default_harness: str = DEFAULT_HARNESS,
 ) -> dict[str, Any]:
@@ -669,13 +689,16 @@ def compile_index(
         raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
 
     presets_by_name = {name: item[2] for name, item in raw_presets.items()}
+    default_global_set = set(default_global_presets)
     presets: dict[str, Any] = {}
     for preset_name, (preset_json_path, readme_path, preset_data) in raw_presets.items():
         tags = _validate_tags(preset_data.get("tags"), preset_json_path)
+        optional_apps = derive_optional_apps(preset_data)
         preset_entry: dict[str, Any] = {
             "version": preset_data["version"],
             "summary": extract_readme_summary(readme_path),
             "tags": tags,
+            "default_global": preset_name in default_global_set,
             "readme": f"presets/{preset_name}/README.md",
             "requires_apps": derive_requires_apps(
                 preset_data,
@@ -687,6 +710,8 @@ def compile_index(
             "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
             "sha256": _sha256(preset_json_path),
         }
+        if optional_apps:
+            preset_entry["optional_apps"] = optional_apps
         agents_md_path = preset_json_path.parent / "AGENTS.md"
         if agents_md_path.exists() or agents_md_path.is_symlink():
             preset_entry["agents_md_url"] = (
@@ -704,6 +729,31 @@ def compile_index(
     missing_defaults = [name for name in default_presets if name not in presets]
     if missing_defaults:
         raise ValueError(f"Missing default preset(s): {', '.join(missing_defaults)}")
+    missing_global_defaults = [name for name in default_global_presets if name not in presets]
+    if missing_global_defaults:
+        raise ValueError(
+            f"Missing default global preset(s): {', '.join(missing_global_defaults)}"
+        )
+    for preset_name in default_global_presets:
+        preset_entry = presets[preset_name]
+        referenced_apps = [
+            *preset_entry["requires_apps"],
+            *preset_entry.get("optional_apps", ()),
+        ]
+        for app_name in referenced_apps:
+            if app_name in FORBIDDEN_DEFAULT_GLOBAL_APPS:
+                raise ValueError(
+                    f"Default global preset {preset_name!r} must not reference barrier app {app_name!r}"
+                )
+            if app_name not in apps:
+                raise ValueError(
+                    f"Default global preset {preset_name!r} references unknown app {app_name!r}"
+                )
+            app_scopes = apps[app_name].get("scopes")
+            if not isinstance(app_scopes, list) or "global" not in app_scopes:
+                raise ValueError(
+                    f"Default global preset {preset_name!r} references app {app_name!r} without 'global' scope"
+                )
     missing_apps = [name for name in effective_default_apps if name not in apps]
     if missing_apps:
         raise ValueError(f"Missing default app(s): {', '.join(missing_apps)}")
@@ -715,6 +765,7 @@ def compile_index(
         "name": CATALOG_NAME,
         "generated_at": generated_at,
         "default_presets": list(default_presets),
+        "default_global_presets": list(default_global_presets),
         "default_apps": effective_default_apps,
         "required_apps": required_apps,
         "default_harness": default_harness,
@@ -735,6 +786,7 @@ def write_index(
     branch: str = DEFAULT_BRANCH,
     generated_at: str = DEFAULT_GENERATED_AT,
     default_presets: Sequence[str] = DEFAULT_PRESETS,
+    default_global_presets: Sequence[str] = DEFAULT_GLOBAL_PRESETS,
 ) -> Path:
     """Compile and write index.json with LF line endings."""
     index = compile_index(
@@ -743,6 +795,7 @@ def write_index(
         branch=branch,
         generated_at=generated_at,
         default_presets=default_presets,
+        default_global_presets=default_global_presets,
     )
     index_path = root / "index.json"
     index_path.write_bytes(render_index(index).encode("utf-8"))
@@ -756,6 +809,7 @@ def check_index(
     branch: str = DEFAULT_BRANCH,
     generated_at: str = DEFAULT_GENERATED_AT,
     default_presets: Sequence[str] = DEFAULT_PRESETS,
+    default_global_presets: Sequence[str] = DEFAULT_GLOBAL_PRESETS,
 ) -> tuple[bool, str]:
     """Check whether index.json on disk matches the compiled output."""
     expected_text = render_index(
@@ -765,6 +819,7 @@ def check_index(
             branch=branch,
             generated_at=generated_at,
             default_presets=default_presets,
+            default_global_presets=default_global_presets,
         )
     )
     index_path = root / "index.json"

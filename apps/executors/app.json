@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "executors",
-  "version": "0.10.0",
+  "version": "1.0.0",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -27,18 +27,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/executors-0.10.0-windows-amd64.zip",
-      "sha256": "0526b5aef30dcacb13c5b7e8048f07e2d72afdae211ebebe569825efa82cf4f9",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/executors-1.0.0-windows-amd64.zip",
+      "sha256": "40db327da166746f6bfb36912c824b31877693b5a032532167b8650c01225d31",
       "entrypoint": "executors.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/executors-0.10.0-linux-amd64.tar.gz",
-      "sha256": "5a84a950ebc9799bea42e023c35faa2431067d2e2f7f796a8b3ab368792ad850",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/executors-1.0.0-linux-amd64.tar.gz",
+      "sha256": "1040d69017099e873bbd1e0b00c39fc199dde319b47ac8a495b26c5482af400e",
       "entrypoint": "executors"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.10.0/executors-0.10.0-darwin-arm64.tar.gz",
-      "sha256": "d4777b169c9ed415ea664d8b6b4dc3456e0dcb7f74f6314130928fa632afe0d9",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/executors-1.0.0-darwin-arm64.tar.gz",
+      "sha256": "4bc0105c12e08a2755cee21120b55282eda3f191dcf65c745216106223f37369",
       "entrypoint": "executors"
     }
   },
