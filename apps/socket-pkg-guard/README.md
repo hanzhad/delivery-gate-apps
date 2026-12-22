@@ -31,3 +31,5 @@ Set `SOCKET_API_KEY` in `$DELIVERY_GATE_HOME/.env` (or `<repo>/.delivery-gate/.e
 - `delivery-gate app run socket-pkg-guard check <purl...>`
 - `delivery-gate app run socket-pkg-guard scan-lockfile [path]`
 - `delivery-gate app run socket-pkg-guard status`
+
+Default options fail closed on missing keys, API errors, and unparseable lockfiles.
