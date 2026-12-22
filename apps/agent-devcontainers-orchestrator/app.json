@@ -76,9 +76,9 @@
     ],
     "payload_mapping": {
       "workspace_id_keys": [
-        "target",
         "slot_id",
-        "workspace_id"
+        "workspace_id",
+        "target"
       ],
       "repo_keys": [
         "project"

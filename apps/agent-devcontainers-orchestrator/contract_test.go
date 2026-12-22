@@ -303,3 +303,33 @@ func TestSkillAndAgentsDocsSyncWithCurrentADOCLI(t *testing.T) {
 		t.Errorf("SKILL.md must not contain stale token %q", "devcontainer-orchestrator auth-unlock")
 	}
 }
+
+func TestWorkspaceIDKeysPriorityInAppJSON(t *testing.T) {
+	raw, err := os.ReadFile("app.json")
+	if err != nil {
+		t.Fatalf("read app.json: %v", err)
+	}
+	var manifest struct {
+		Guard struct {
+			PayloadMapping struct {
+				WorkspaceIDKeys []string `json:"workspace_id_keys"`
+			} `json:"payload_mapping"`
+		} `json:"guard"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("unmarshal app.json: %v", err)
+	}
+	keys := manifest.Guard.PayloadMapping.WorkspaceIDKeys
+	slotIdx := slices.Index(keys, "slot_id")
+	wsIdx := slices.Index(keys, "workspace_id")
+	targetIdx := slices.Index(keys, "target")
+	if slotIdx < 0 || wsIdx < 0 || targetIdx < 0 {
+		t.Fatalf("workspace_id_keys must contain slot_id, workspace_id, and target, got %v", keys)
+	}
+	if slotIdx >= targetIdx {
+		t.Errorf("workspace_id_keys must list slot_id (index %d) before target (index %d): %v", slotIdx, targetIdx, keys)
+	}
+	if wsIdx >= targetIdx {
+		t.Errorf("workspace_id_keys must list workspace_id (index %d) before target (index %d): %v", wsIdx, targetIdx, keys)
+	}
+}
