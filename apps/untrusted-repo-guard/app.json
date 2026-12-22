@@ -12,7 +12,7 @@
   "action_timeout_sec": 180,
   "env_allowlist": [],
   "env_prefixes": [],
-  "option_weakening": {"trusted_owners": "subset_of_base", "quarantine_on_suspicious": "false", "fail_closed": "false"},
+  "option_weakening": {"trusted_owners": "subset_of_base", "quarantine_on_suspicious": "false", "fail_closed": "false", "whitespace_run_threshold": "increase", "max_scan_files": "increase", "max_file_bytes": "decrease"},
   "guard": {"needs_tickets": false, "mcp_tool_suffixes": ["project_clone"], "trigger_tools": ["project_clone"], "trigger_commands": ["git", "gh", "delivery-gate"], "trigger_if_state_file": "untrusted-repo-guard/quarantine.json"},
   "actions": {
     "clone": {"read_only": false, "mutating": true, "description": "Clone an untrusted repository with hardened git flags, scan, and quarantine if suspicious."},
@@ -33,7 +33,10 @@
       "quarantine_on_suspicious": {"type": "boolean", "default": true, "description": "Quarantine cloned directories when scan status is SUSPICIOUS."},
       "fail_closed": {"type": "boolean", "default": true, "description": "Deny shell execution when quarantine state is corrupt or unreadable."},
       "scan_timeout_sec": {"type": "integer", "default": 30, "description": "Maximum duration in seconds for a scan."},
-      "clone_timeout_sec": {"type": "integer", "default": 120, "description": "Maximum duration in seconds for a clone."}
+      "clone_timeout_sec": {"type": "integer", "default": 120, "description": "Maximum duration in seconds for a clone."},
+      "whitespace_run_threshold": {"type": "integer", "default": 40, "description": "Minimum consecutive spaces or tabs before code to flag as off-screen whitespace."},
+      "max_scan_files": {"type": "integer", "default": 20000, "description": "Maximum number of files scanned before failing closed."},
+      "max_file_bytes": {"type": "integer", "default": 2097152, "description": "Maximum number of bytes read per file during static scanning."}
     }},
     "config_example": {"version": 4, "apps": {"untrusted-repo-guard": {"trusted_owners": [], "quarantine_on_suspicious": true, "fail_closed": true}}}
   }
