@@ -43,9 +43,6 @@
         },
         "test-writer": {
           "enabled": false
-        },
-        "executors": {
-          "enabled": false
         }
       },
       "roles": {

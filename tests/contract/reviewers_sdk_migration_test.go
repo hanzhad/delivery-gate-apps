@@ -45,12 +45,6 @@ var sliceB3ReviewerSpecs = []reviewerSDKSpec{
 		hasDiffCheck: true,
 	},
 	{
-		name:         "executors",
-		provides:     []string{"hooks", "reviewer"},
-		capabilities: []string{},
-		hasHooks:     true,
-	},
-	{
 		name:         "pr-policy",
 		provides:     []string{"hooks", "reviewer"},
 		capabilities: []string{},
@@ -71,7 +65,7 @@ var sliceB3ReviewerSpecs = []reviewerSDKSpec{
 	},
 }
 
-// TestSliceB3ReviewersSDKMigration verifies that all 8 Slice B3 reviewer apps
+// TestSliceB3ReviewersSDKMigration verifies that all 7 Slice B3 reviewer apps
 // import github.com/hanzhad/delivery-gate/sdk, satisfy their required SDK
 // interfaces and capabilities, and pass sdktest.RunBinaryContract.
 func TestSliceB3ReviewersSDKMigration(t *testing.T) {

@@ -26,7 +26,8 @@
     "protected_path_globs": "superset_of_base",
     "protected_branch_globs": "superset_of_base",
     "max_review_rejections": "increase",
-    "require_verified_commits": "false"
+    "require_verified_commits": "false",
+    "require_clean": "false"
   },
   "migration": {
     "legacy_role": "reviewer",
@@ -131,6 +132,11 @@
           "type": "boolean",
           "default": false,
           "description": "Require owner confirmation when any pull request commit lacks verified signature metadata."
+        },
+        "require_clean": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require a clean git working tree when running check_clean_worktree."
         }
       },
       "additionalProperties": false

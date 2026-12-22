@@ -1,20 +1,18 @@
 # tdd-executors
 
-Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks.
+Enforce `[test-writer] ` test-first workflows before implementation.
 
 ## When to Use
 
-Use this preset when a repository requires `[test-writer] ` commit separation and `EXECUTORS` metadata before merge.
+Use this preset when a repository requires `[test-writer] ` commit separation before merge.
 
 ## Required Apps
 
 - `test-writer`
-- `executors`
 
 ## What It Configures
 
 - Enables `apps.test-writer` as a reviewer.
-- Enables `apps.executors` as a reviewer.
 
 ## Example Configuration
 

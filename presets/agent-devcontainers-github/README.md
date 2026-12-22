@@ -15,7 +15,7 @@ Use this preset when repositories run inside `agent-devcontainers-orchestrator` 
 
 - Enables `apps.agent-devcontainers-orchestrator` (`workspace` and `guard`).
 - Enables `apps.github` (`forge` and `guard`) with `approve_on_merge` set to `true`.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, `executors`, and `roles.tracker`.
+- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, and `roles.tracker`.
 
 ## Example Configuration
 

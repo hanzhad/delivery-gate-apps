@@ -3,12 +3,10 @@
   "tags": [
     "tdd",
     "test-writer",
-    "executors",
     "reviewers",
     "hooks"
   ],
   "apps": {
-    "test-writer": {},
-    "executors": {}
+    "test-writer": {}
   }
 }
