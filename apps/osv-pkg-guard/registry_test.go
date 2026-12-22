@@ -292,3 +292,86 @@ func TestRegistryMetadata_NonExactVersionResolvesAndChecksScripts(t *testing.T) 
 		}
 	})
 }
+
+func TestRegistryMetadata_CaretAndTildeRangeResolvesLatest(t *testing.T) {
+	oldDate := time.Now().UTC().Add(-180 * 24 * time.Hour).Format(time.RFC3339)
+
+	t.Run("caret_range_checks_latest_postinstall", func(t *testing.T) {
+		npmRegSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name":      "foo",
+				"dist-tags": map[string]any{"latest": "1.9.9"},
+				"time":      map[string]any{"created": oldDate, "1.2.3": oldDate, "1.9.9": oldDate},
+				"versions": map[string]any{
+					"1.2.3": map[string]any{"version": "1.2.3"},
+					"1.9.9": map[string]any{"version": "1.9.9", "scripts": map[string]any{"postinstall": "node evil.js"}},
+				},
+			})
+		}))
+		t.Cleanup(npmRegSrv.Close)
+
+		ep, _, _ := newCleanTestServers(t)
+		ep.NPMRegistryURL = npmRegSrv.URL
+		app := newOSVPkgGuardApp(ep)
+
+		resp := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+			"tool_name": "run_command",
+			"tokens":    []any{"npm", "install", "foo@^1.2.3"},
+			"args":      map[string]any{"command": "npm install foo@^1.2.3"},
+			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
+			"options":   map[string]any{},
+		})
+		action, reason := extractGuardDecision(t, resp)
+		if action != "ask" || !strings.Contains(strings.ToLower(reason), "postinstall") {
+			t.Fatalf("expected ask with postinstall for foo@^1.2.3 resolved to 1.9.9, got %q (%q)", action, reason)
+		}
+	})
+
+	t.Run("caret_range_denies_malicious_latest", func(t *testing.T) {
+		npmRegSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"name":      "foo",
+				"dist-tags": map[string]any{"latest": "1.9.9"},
+				"time":      map[string]any{"created": oldDate, "1.2.3": oldDate, "1.9.9": oldDate},
+				"versions": map[string]any{
+					"1.2.3": map[string]any{"version": "1.2.3"},
+					"1.9.9": map[string]any{"version": "1.9.9"},
+				},
+			})
+		}))
+		t.Cleanup(npmRegSrv.Close)
+
+		osvSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			var body struct {
+				Queries []struct{ Version string } `json:"queries"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Queries) > 0 && body.Queries[0].Version == "1.9.9" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{"vulns": []map[string]any{{"id": "MAL-2025-8888"}}}}})
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"results": []map[string]any{{}}})
+		}))
+		t.Cleanup(osvSrv.Close)
+
+		ep, _, _ := newCleanTestServers(t)
+		ep.NPMRegistryURL = npmRegSrv.URL
+		ep.OSVBaseURL = osvSrv.URL
+		app := newOSVPkgGuardApp(ep)
+
+		resp := callAppRPC(t, app, 2, "guard.eval", map[string]any{
+			"tool_name": "run_command",
+			"tokens":    []any{"npm", "install", "foo@^1.2.3"},
+			"args":      map[string]any{"command": "npm install foo@^1.2.3"},
+			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
+			"options":   map[string]any{},
+		})
+		action, reason := extractGuardDecision(t, resp)
+		if action != "deny" || !strings.Contains(reason, "MAL-2025-8888") {
+			t.Fatalf("expected deny with MAL-2025-8888 for foo@^1.2.3 resolved to 1.9.9, got %q (%q)", action, reason)
+		}
+	})
+}

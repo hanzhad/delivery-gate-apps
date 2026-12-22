@@ -163,12 +163,11 @@ func parsePkgSpec(eco, raw string) (pkgSpec, bool) {
 		}
 		name, _, _ = strings.Cut(name, "[")
 	} else if eco == "Packagist" {
-		if name, ver, _ = strings.Cut(s, ":"); strings.ContainsAny(ver, "*| ") {
+		if name, ver, _ = strings.Cut(s, ":"); strings.ContainsAny(ver, "^~><=*| ") {
 			ver = ""
 		}
-		ver = strings.TrimLeft(ver, "^~=>v")
 	} else if idx := strings.LastIndex(s, "@"); idx > 0 {
-		if name, ver = s[:idx], strings.TrimLeft(s[idx+1:], "^~"); inFields("latest next canary beta alpha none upgrade patch", ver) {
+		if name, ver = s[:idx], s[idx+1:]; inFields("latest next canary beta alpha none upgrade patch", ver) {
 			ver = ""
 		}
 	}
