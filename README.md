@@ -49,7 +49,6 @@ Use `apps/starter/AGENTS.md` as the reference template and follow these authorin
 | `claude-code` | — | `harness` | Install Claude Code plugin hooks, MCP servers, and per-project rule projections for `delivery-gate`. |
 | `cursor` | — | `harness` | Install Cursor hooks, MCP server definitions, and per-project `.mdc` rule projections for `delivery-gate`. |
 | `diff-budget` | — | `reviewer`, `hooks` | Enforce line and byte budgets across zero, test, and production diff buckets. |
-| `executors` | — | `reviewer`, `hooks` | Require a non-empty `EXECUTORS` block in pull request bodies. |
 | `github` | — | `forge`, `guard` | Integrate GitHub pull requests, workflow path protection, and `gh` CLI guard rules. |
 | `github-issues` | — | `tracker` | Validate GitHub Issues references and synchronize staging plan tickets via the `gh` CLI. |
 | `human-approval` | — | `reviewer` | Require non-bot human pull request approvals on the current head commit. |
@@ -57,7 +56,6 @@ Use `apps/starter/AGENTS.md` as the reference template and follow these authorin
 | `local-worktree` | — | `workspace`, `guard` | Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards. |
 | `pr-auto-assign` | — | `hooks` | Assign configured pull request assignees after pull request creation. |
 | `pr-policy` | — | `reviewer`, `hooks` | Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers. |
-| `self-review` | — | `hooks` | Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits. |
 | `starter` | — | `hooks` | Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings. |
 | `test-writer` | — | `reviewer`, `hooks` | Enforce `[test-writer] ` commit separation, non-commented assertions, and post-test-writer integrity. |
 
@@ -72,7 +70,7 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 | `github-autoreview` | `auto-review`, `human-approval` | Require `auto-review` and `human-approval` while excluding automated review body markers. |
 | `github-reviewers` | `check-run`, `human-approval` | Require passing check runs and human approval on GitHub pull requests. |
 | `strict-code-gates` | `check-run`, `diff-budget`, `pr-policy`, `test-writer` | Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation. |
-| `tdd-executors` | `test-writer`, `executors` | Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks. |
+| `tdd-executors` | `test-writer` | Enforce `[test-writer] ` test-first workflows before implementation. |
 
 ## Cross-Platform Go Builds
 

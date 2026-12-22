@@ -15,7 +15,7 @@ Use this preset when repositories run in local `git worktree` checkouts and merg
 
 - Enables `apps.local-worktree` (`workspace` and `guard`).
 - Enables `apps.github` (`forge` and `guard`) with `approve_on_merge` set to `true`.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, `executors`, and `roles.tracker`.
+- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, and `roles.tracker`.
 
 ## Example Configuration
 

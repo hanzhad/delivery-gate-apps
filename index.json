@@ -511,55 +511,6 @@
         "global"
       ]
     },
-    "executors": {
-      "version": "1.2.3",
-      "api_version": 1,
-      "kind": "reviewer",
-      "provides": [
-        "reviewer",
-        "hooks"
-      ],
-      "aliases": [],
-      "default": false,
-      "required": false,
-      "summary": "Require a non-empty EXECUTORS block in pull request bodies.",
-      "tags": [
-        "executors",
-        "reviewer",
-        "hooks",
-        "pr-body",
-        "gate"
-      ],
-      "readme": "apps/executors/README.md",
-      "prerequisites": [],
-      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/executors/app.json",
-      "manifest_sha256": "93589e78bac6565f6c1a0049bc417ae39a3af916318acfee5932da0afc77940c",
-      "files": {
-        "AGENTS.md": "35cfdfaa134dcf6bd3b8a6e0b0af907e7118530ed21cd263d3d2672185783739"
-      },
-      "artifacts": {
-        "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/executors-1.2.3-windows-amd64.zip",
-          "sha256": "b4a8bbb585247e62dbc4983477ad55c27ea17307222f8ed7c3e48ccd309f6d7d",
-          "entrypoint": "executors.exe"
-        },
-        "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/executors-1.2.3-linux-amd64.tar.gz",
-          "sha256": "963f61248ec30df62887c78668bb823d598e9c5e3800a1be2ec8ae1de34a46d5",
-          "entrypoint": "executors"
-        },
-        "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/executors-1.2.3-darwin-arm64.tar.gz",
-          "sha256": "9cd8128797f4433694db6aff41b45727016f8e3e63128485dec1cbb13dce45f6",
-          "entrypoint": "executors"
-        }
-      },
-      "migration": {
-        "gate_keys": [
-          "executors"
-        ]
-      }
-    },
     "fast-tests": {
       "version": "0.1.0",
       "api_version": 1,
@@ -1093,9 +1044,9 @@
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "823292b147451e819ece1d794cbe4a97ce908127f8f8771a2f612e6ba6808093",
+      "manifest_sha256": "e13de202b223c63c2fd81c5a8cf1110a29093a1ab1d172c2f64ee32fb4afad39",
       "files": {
-        "AGENTS.md": "8653cf55bfc1039d6a7bf5d5d50a935c218169b2579837de595514a279bf73f0"
+        "AGENTS.md": "6ba9371c515571ab53abbd5c8258989a7307ef823aeab898f771fcf02b99065e"
       },
       "artifacts": {
         "windows-amd64": {
@@ -1227,51 +1178,6 @@
         "global",
         "project"
       ]
-    },
-    "self-review": {
-      "version": "1.2.3",
-      "api_version": 1,
-      "kind": "hooks",
-      "provides": [
-        "hooks"
-      ],
-      "aliases": [],
-      "default": false,
-      "required": false,
-      "summary": "Scan diff hunks for debug leftovers, empty assertions, and changed-file count limits.",
-      "tags": [
-        "self-review",
-        "hooks",
-        "diff",
-        "lint",
-        "quality"
-      ],
-      "readme": "apps/self-review/README.md",
-      "prerequisites": [
-        "git >= 2.25 (only when diff_text is omitted)"
-      ],
-      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/self-review/app.json",
-      "manifest_sha256": "1cea32d15edbf997ac8ee92d1c9896678750293027ec5f21ca846e83320c49d1",
-      "files": {
-        "AGENTS.md": "a2427629e66da249325cdcc17f950188b378d634eda4fd154be28a6856950230"
-      },
-      "artifacts": {
-        "windows-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/self-review-1.2.3-windows-amd64.zip",
-          "sha256": "8a11746e2dd71423256e01f96298d60ac72c6614c8bae1901991e7990b81aee0",
-          "entrypoint": "self-review.exe"
-        },
-        "linux-amd64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/self-review-1.2.3-linux-amd64.tar.gz",
-          "sha256": "0b80c7fd8c5bafa9b79556450deef915dae915128077468855d294119a170103",
-          "entrypoint": "self-review"
-        },
-        "darwin-arm64": {
-          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/self-review-1.2.3-darwin-arm64.tar.gz",
-          "sha256": "22a6c60455479054461ca64206de9ef7c2f59039885f8192bba1fae8ff9caa43",
-          "entrypoint": "self-review"
-        }
-      }
     },
     "skill-authoring": {
       "version": "0.1.0",
@@ -1576,7 +1482,8 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
       "manifest_sha256": "a302880b00846c04aef6c360b07a654ca32f0060da9cf15c668ddcb93670be53",
       "files": {
-        "AGENTS.md": "01681463c5d943a6feafcd965863e1fc23b5115bf56af77d7fcef494121f1079"
+        "AGENTS.md": "1cded43deec7c967a24ba076dace8e5dfea24d483a4792e4e10cd892bb318464",
+        "SKILL.md": "1341f4d03b70c621fa58dc33823347755f2388e7f6d55d281e7862495d4b9f91"
       },
       "artifacts": {
         "windows-amd64": {
@@ -1740,7 +1647,7 @@
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
-      "sha256": "e8b47aee346c63691d059e6e3a795210d9e194ca1b962b55c7d4aff427d45ab5"
+      "sha256": "68f2e3b4bbcdb054b840fc4f8937a64387b41dd8183b7f59f9a2bf6782bd1f9f"
     },
     "base-security": {
       "version": 4,
@@ -1846,7 +1753,7 @@
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
-      "sha256": "4d180b539ff79ba76c76b6f50d1aa55adabd59e0bd8ff3f0646e1344662708e4"
+      "sha256": "f9a98a3619108f8b5436d6e6322ef46f8e99482227f210a650b7d45c1aac5633"
     },
     "pr-slicing": {
       "version": 4,
@@ -1890,22 +1797,20 @@
     },
     "tdd-executors": {
       "version": 4,
-      "summary": "Enforce `[test-writer] ` test-first workflows and `EXECUTORS` pull request contract blocks.",
+      "summary": "Enforce `[test-writer] ` test-first workflows before implementation.",
       "tags": [
         "tdd",
         "test-writer",
-        "executors",
         "reviewers",
         "hooks"
       ],
       "default_global": false,
       "readme": "presets/tdd-executors/README.md",
       "requires_apps": [
-        "test-writer",
-        "executors"
+        "test-writer"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/tdd-executors/preset.json",
-      "sha256": "8c75b0e583e9f8b1cd046ca2d28b135453b6bdc40a65db30b09335d5de5698ec"
+      "sha256": "429649ac7c3381ea086ca8802c7805e37edf0085267f4f7fed22f676294f8d0e"
     }
   }
 }

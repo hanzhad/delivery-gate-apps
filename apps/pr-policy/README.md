@@ -5,7 +5,7 @@
 ## Provides
 
 - `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker` (`run_last: true`, `priority: 950`, `evaluates_on_findings: true`).
-- `hooks`: `action.describe`, `action.run` (`validate_staging_branch`).
+- `hooks`: `action.describe`, `action.run` (`validate_staging_branch`, `check_clean_worktree`).
 
 ## Prerequisites
 
@@ -16,6 +16,7 @@
 | Action | Read-Only | Mutating | Description |
 | :--- | :--- | :--- | :--- |
 | `validate_staging_branch` | `true` | `false` | Validate staging branch names against `default_branch` and `protected_branch_globs`. |
+| `check_clean_worktree` | `true` | `false` | Verify the working tree is clean with `git status --porcelain`. |
 
 ## Options
 
@@ -29,6 +30,7 @@
 | `protected_branch_globs` | `string[]` | `[]` | Branch globs disallowed for staging branches. |
 | `max_review_rejections` | `integer \| null` | `3` | Maximum unique finding commits before `CIRCUIT_BREAKER` trips. |
 | `require_verified_commits` | `boolean` | `false` | Require owner confirmation when any pull request commit lacks verified signature metadata. |
+| `require_clean` | `boolean` | `true` | Require a clean git working tree when running `check_clean_worktree`. |
 
 ## Configuration Example
 

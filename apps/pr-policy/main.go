@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"regexp"
 	"slices"
 	"sort"
@@ -34,6 +35,11 @@ var (
 			"mutating":    false,
 			"description": "Validate staging branch against default_branch and protected_branch_globs.",
 		},
+		"check_clean_worktree": map[string]any{
+			"read_only":   true,
+			"mutating":    false,
+			"description": "Verify the working tree is clean with git status --porcelain.",
+		},
 	}
 
 	defaultOptionKeys = map[string]bool{
@@ -45,6 +51,7 @@ var (
 		"protected_branch_globs":      true,
 		"max_review_rejections":       true,
 		"require_verified_commits":    true,
+		"require_clean":               true,
 	}
 )
 
@@ -57,6 +64,7 @@ type policyOpts struct {
 	protectedBranchGlobs     []string
 	maxReviewRejections      *int
 	requireVerifiedCommits   bool
+	requireClean             bool
 }
 
 func normPath(p string) string {
@@ -219,6 +227,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		"protected_branch_globs":      []string{},
 		"max_review_rejections":       3,
 		"require_verified_commits":    false,
+		"require_clean":               true,
 	}
 	apply := func(src any) {
 		for k, v := range unwrapOptions(src) {
@@ -268,6 +277,12 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	} else if merged["require_verified_commits"] != nil {
 		return policyOpts{}, sdk.ErrInvalidParams("require_verified_commits must be a boolean")
 	}
+	reqClean := true
+	if b, ok := merged["require_clean"].(bool); ok {
+		reqClean = b
+	} else if merged["require_clean"] != nil {
+		return policyOpts{}, sdk.ErrInvalidParams("require_clean must be a boolean")
+	}
 	return policyOpts{
 		mergePolicy:              mp,
 		manualMergeLabels:        mml,
@@ -277,6 +292,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		protectedBranchGlobs:     pbg,
 		maxReviewRejections:      maxRej,
 		requireVerifiedCommits:   reqVerified,
+		requireClean:             reqClean,
 	}, nil
 }
 
@@ -614,7 +630,7 @@ func newApp() *prPolicyApp {
 		}, nil
 	}
 
-	app.runFn = func(_ context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
+	app.runFn = func(callCtx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
 		if action == "" {
 			action = strings.TrimSpace(asStr(params["action"]))
 		}
@@ -629,6 +645,61 @@ func newApp() *prPolicyApp {
 		opts, err := resolveOpts(defaultOpts, ev["options"], params["options"], args)
 		if err != nil {
 			return sdk.HookOutcome{}, err
+		}
+		if action == "check_clean_worktree" {
+			if !opts.requireClean {
+				return sdk.HookOutcome{
+					Decision: "continue",
+					Reason:   "ok",
+					Extra:    map[string]any{"clean": true, "skipped": true, "verdict": nil},
+				}, nil
+			}
+			cwd := firstNonEmpty(strings.TrimSpace(asStr(ev["cwd"])), strings.TrimSpace(asStr(params["cwd"])), strings.TrimSpace(asStr(args["cwd"])))
+			cmd := exec.CommandContext(callCtx, "git", "status", "--porcelain")
+			if cwd != "" {
+				cmd.Dir = cwd
+			}
+			out, err := cmd.Output()
+			if err != nil {
+				reason := fmt.Sprintf("git status failed: %v", err)
+				return sdk.HookOutcome{
+					Decision: "tighten",
+					Reason:   reason,
+					Verdict: map[string]any{
+						"exit_code":   4,
+						"status":      "BLOCKED_INFRA",
+						"allow_admin": false,
+						"reason":      reason,
+					},
+					Extra: map[string]any{"clean": false},
+				}, nil
+			}
+			var entries []string
+			for _, line := range strings.Split(string(out), "\n") {
+				if trimmed := strings.TrimSpace(line); trimmed != "" {
+					entries = append(entries, trimmed)
+				}
+			}
+			if len(entries) > 0 {
+				reason := fmt.Sprintf("dirty working tree (%d entries)", len(entries))
+				return sdk.HookOutcome{
+					Decision: "tighten",
+					Reason:   reason,
+					Verdict: map[string]any{
+						"exit_code":   3,
+						"status":      "FIX_DIRTY_WORKTREE",
+						"allow_admin": false,
+						"reason":      reason,
+						"details":     map[string]any{"dirty_entries": entries},
+					},
+					Extra: map[string]any{"clean": false, "dirty_entries": entries},
+				}, nil
+			}
+			return sdk.HookOutcome{
+				Decision: "continue",
+				Reason:   "ok",
+				Extra:    map[string]any{"clean": true, "dirty_entries": []string{}, "verdict": nil},
+			}, nil
 		}
 
 		var rawBranch any
