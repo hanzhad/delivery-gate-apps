@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "socket-pkg-guard",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "api_version": 1,
   "kind": "guard",
   "provides": [
@@ -60,18 +60,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/socket-pkg-guard-1.2.2-windows-amd64.zip",
-      "sha256": "691c1f48653198ae5bb66812fe27c751746e062a9b2022c0e1d841efd981afae",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/socket-pkg-guard-1.2.3-windows-amd64.zip",
+      "sha256": "956ddc39478f83bcd0f479a62e156a3ee12341cf54e6729a3b471aaf0b613257",
       "entrypoint": "socket-pkg-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/socket-pkg-guard-1.2.2-linux-amd64.tar.gz",
-      "sha256": "0cdf4801e224dede74e3b4e829807010154bf27f2a7f187c921d7a75bc238732",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/socket-pkg-guard-1.2.3-linux-amd64.tar.gz",
+      "sha256": "22ee5aacac63e3fcd2e99740d11bfc1e74cdb2f7b0feffa57aa1b5e880d6c903",
       "entrypoint": "socket-pkg-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.2/socket-pkg-guard-1.2.2-darwin-arm64.tar.gz",
-      "sha256": "9f2d58de8f626e9547d667e7df73eb7d371b2fe224d8ee4113cec90d2f16a12d",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.3/socket-pkg-guard-1.2.3-darwin-arm64.tar.gz",
+      "sha256": "baa11391a2f179e10ab1c5743ee6ea08559601bf0326fbdf10264e84c55e29f2",
       "entrypoint": "socket-pkg-guard"
     }
   },
