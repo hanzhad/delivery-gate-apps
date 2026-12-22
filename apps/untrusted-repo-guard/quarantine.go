@@ -2,32 +2,26 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"time"
 )
 type quarantineEntry struct { Path string `json:"path"`; URL string `json:"url,omitempty"`; QuarantinedAt string `json:"quarantined_at"`; Status string `json:"status"`; FindingCount int `json:"finding_count"`; TopRules []string `json:"top_rules"` }
 type quarantineDoc struct { Schema int `json:"schema"`; Entries map[string]quarantineEntry `json:"entries"` }
-var quarantineLockSeq atomic.Uint64
 func withQuarantineLock(stateDir string, fn func() error) error {
 	if stateDir == "" { return errors.New("state_dir is not configured") }
 	dir := filepath.Join(stateDir, "untrusted-repo-guard")
 	if err := os.MkdirAll(dir, 0o700); err != nil { return err }
-	lockPath, tok := filepath.Join(dir, "quarantine.json.lock"), fmt.Sprintf("%d-%d-%d", os.Getpid(), quarantineLockSeq.Add(1), time.Now().UnixNano())
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-		if err == nil { _, _ = f.WriteString(tok); _ = f.Close(); defer func() { if b, e := os.ReadFile(lockPath); e == nil && string(b) == tok { _ = os.Remove(lockPath) } }(); return fn() }
-		if !errors.Is(err, os.ErrExist) { return err }
-		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 30*time.Second { if stale := lockPath + ".stale." + tok; os.Rename(lockPath, stale) == nil { _ = os.Remove(stale) }; continue }
-		if time.Now().After(deadline) { return errors.New("quarantine lock timeout") }
-		time.Sleep(10 * time.Millisecond)
-	}
+	f, err := os.OpenFile(filepath.Join(dir, "quarantine.json.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil { return err }
+	defer func() { _ = f.Close() }()
+	if err := lockFile(f); err != nil { return err }
+	defer unlockFile(f)
+	return fn()
 }
 func loadQuarantine(stateDir string) (quarantineDoc, bool, error) {
 	doc := quarantineDoc{Schema: 1, Entries: map[string]quarantineEntry{}}
