@@ -181,7 +181,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	initApp(t, app, map[string]any{"repo": repo, "options": map[string]any{"transport": "local"}}, map[string]any{"state_dir": stateDir})
 
 	stRes, perr := rpc(t, app, "workspace.status", map[string]any{
-		"project_root": repo, "workspace_id": "slot-9", "session_id": "worker-9",
+		"project_root": repo, "workspace_id": "", "session_id": "worker-9",
 	})
 	if perr != nil {
 		t.Fatalf("status error: %v", perr)
@@ -195,18 +195,18 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		t.Fatalf("unexpected status ipc payload: %#v", last.payload)
 	}
 
-	// Fallback to unscoped status {} when project-scoped status returns no matching slot.
+	// Single unscoped status {} call when workspace_id is provided.
 	emptyProjectStatus = true
 	before := len(calls)
-	stFallback, perr := rpc(t, app, "workspace.status", map[string]any{
+	stByID, perr := rpc(t, app, "workspace.status", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9",
 	})
 	emptyProjectStatus = false
-	if perr != nil || len(stFallback["workspaces"].([]any)) != 1 {
-		t.Fatalf("fallback status failed: %#v err=%v", stFallback, perr)
+	if perr != nil || len(stByID["workspaces"].([]any)) != 1 {
+		t.Fatalf("workspace_id status failed: %#v err=%v", stByID, perr)
 	}
-	if len(calls)-before != 2 || len(calls[len(calls)-1].payload) != 0 {
-		t.Fatalf("expected 2 status calls with empty fallback payload, got %#v", calls[before:])
+	if len(calls)-before != 1 || len(calls[len(calls)-1].payload) != 0 {
+		t.Fatalf("expected 1 unscoped status call with empty payload, got %#v", calls[before:])
 	}
 
 	logRes, perr := rpc(t, app, "workspace.commit_log", map[string]any{
