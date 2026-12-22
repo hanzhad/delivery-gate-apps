@@ -56,12 +56,12 @@ func (a *hostNodeGuardApp) Eval(_ context.Context, params map[string]any) (sdk.G
 		return sdk.GuardResult{}, nil
 	}
 	opts := mergeOptions(a.initOptions, mapVal(params["options"]))
-	exempt := toLowerSet(stringListOption(opts, "exempt_tools", defaultExemptTools))
+	exempt := mapSet(stringListOption(opts, "exempt_tools", defaultExemptTools), func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
 	toolLower := strings.ToLower(toolName)
 	if strings.HasPrefix(toolLower, "mcp_") || exempt[toolLower] || !hostExecTools[toolLower] {
 		return sdk.GuardResult{}, nil
 	}
-	binaries := normalizedBinarySet(stringListOption(opts, "binaries", defaultBinaries))
+	binaries := mapSet(stringListOption(opts, "binaries", defaultBinaries), normalizeBinaryName)
 	if len(binaries) == 0 {
 		return sdk.GuardResult{}, nil
 	}
@@ -406,28 +406,17 @@ func normalizeBinaryName(token string) string {
 }
 
 func toSet(words string) map[string]bool {
-	fields := strings.Fields(words)
-	out := make(map[string]bool, len(fields))
-	for _, f := range fields {
+	out := map[string]bool{}
+	for _, f := range strings.Fields(words) {
 		out[f] = true
 	}
 	return out
 }
 
-func normalizedBinarySet(items []string) map[string]bool {
+func mapSet(items []string, fn func(string) string) map[string]bool {
 	out := make(map[string]bool, len(items))
 	for _, item := range items {
-		if norm := normalizeBinaryName(item); norm != "" {
-			out[norm] = true
-		}
-	}
-	return out
-}
-
-func toLowerSet(items []string) map[string]bool {
-	out := make(map[string]bool, len(items))
-	for _, item := range items {
-		if s := strings.ToLower(strings.TrimSpace(item)); s != "" {
+		if s := fn(item); s != "" {
 			out[s] = true
 		}
 	}
