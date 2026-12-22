@@ -49,6 +49,7 @@ var expectedCatalogApps = []string{
 	"secrets-guard",
 	"self-review",
 	"skill-authoring",
+	"socket-pkg-guard",
 	"ssh-guard",
 	"staging-workflow",
 	"starter",

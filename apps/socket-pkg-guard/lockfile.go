@@ -1,0 +1,78 @@
+package main
+
+import ("encoding/json"; "os"; "path/filepath"; "strings")
+
+var (
+	ecoLockfiles     = map[string][]string{"npm": {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"}, "pypi": {"uv.lock", "poetry.lock", "requirements.txt"}, "cargo": {"Cargo.lock"}, "composer": {"composer.lock"}, "golang": {"go.sum"}}
+	ecoManifests     = map[string]string{"npm": "package.json", "pypi": "pyproject.toml", "cargo": "Cargo.toml", "composer": "composer.json", "golang": "go.mod"}
+	allLockfileNames = []string{"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock", "requirements.txt", "Cargo.lock", "composer.lock", "go.sum"}
+)
+func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
+func findProjectFile(dir, eco, explicitFile string) (string, bool) {
+	if explicitFile != "" { p := resolveSubDir(dir, explicitFile); return p, fileExists(p) }
+	for _, name := range ecoLockfiles[eco] { if p := filepath.Join(dir, name); fileExists(p) { return p, true } }
+	if mf := ecoManifests[eco]; mf != "" && fileExists(filepath.Join(dir, mf)) { return filepath.Join(dir, mf), false }
+	return "", false
+}
+func discoverLockfiles(target string) []string {
+	st, err := os.Stat(target); if err != nil { return nil }
+	if !st.IsDir() { return []string{target} }
+	var out []string
+	for _, name := range allLockfileNames { if p := filepath.Join(target, name); fileExists(p) { out = append(out, p) } }
+	return out
+}
+func parseLockfileOrManifest(path string, data []byte) []string {
+	var out []string
+	switch filepath.Base(path) {
+	case "package-lock.json":
+		var doc struct{ Packages map[string]struct{ Version string } `json:"packages"` }
+		if json.Unmarshal(data, &doc) == nil {
+			for k, v := range doc.Packages { if idx := strings.LastIndex(k, "node_modules/"); idx >= 0 && v.Version != "" { out = append(out, formatPURL("npm", k[idx+len("node_modules/"):]+"@"+v.Version)) } }
+		}
+	case "pnpm-lock.yaml":
+		inPkgs := false
+		for _, raw := range strings.Split(string(data), "\n") {
+			if trim := strings.TrimSpace(raw); !strings.HasPrefix(raw, " ") && !strings.HasPrefix(raw, "\t") { inPkgs = trim == "packages:" } else if inPkgs && strings.HasSuffix(trim, ":") && !strings.HasPrefix(raw, "    ") {
+				if k := strings.SplitN(strings.TrimPrefix(strings.Trim(strings.TrimSuffix(trim, ":"), `"'`), "/"), "(", 2)[0]; strings.Contains(k, "@") { out = append(out, formatPURL("npm", k)) }
+			}
+		}
+	case "yarn.lock":
+		var cur string
+		for _, raw := range strings.Split(string(data), "\n") {
+			if trim := strings.TrimSpace(raw); !strings.HasPrefix(raw, " ") && strings.HasSuffix(trim, ":") && !strings.HasPrefix(trim, "#") {
+				if hdr := strings.Trim(strings.TrimSpace(strings.Split(strings.TrimSuffix(trim, ":"), ",")[0]), `"'`); strings.LastIndex(hdr, "@") > 0 { cur = hdr[:strings.LastIndex(hdr, "@")] }
+			} else if cur != "" && strings.HasPrefix(trim, "version ") { out, cur = append(out, formatPURL("npm", cur+"@"+strings.Trim(strings.TrimPrefix(trim, "version "), `"'`))), "" }
+		}
+	case "bun.lock":
+		var doc struct{ Packages map[string][]json.RawMessage `json:"packages"` }
+		if json.Unmarshal(data, &doc) == nil {
+			for _, arr := range doc.Packages { var spec string; if len(arr) > 0 && json.Unmarshal(arr[0], &spec) == nil && spec != "" { out = append(out, formatPURL("npm", spec)) } }
+		}
+	case "uv.lock", "poetry.lock", "Cargo.lock":
+		eco := map[bool]string{true: "cargo", false: "pypi"}[filepath.Base(path) == "Cargo.lock"]
+		var name, ver string
+		for _, raw := range append(strings.Split(string(data), "\n"), "[[package]]") {
+			if line := strings.TrimSpace(raw); line == "[[package]]" {
+				if name != "" && ver != "" { out = append(out, formatPURL(eco, name+"@"+ver)) }
+				name, ver = "", ""
+			} else if strings.HasPrefix(line, "name") && strings.Contains(line, "=") { name = strings.Trim(strings.TrimSpace(strings.SplitN(line, "=", 2)[1]), `"'`) } else if strings.HasPrefix(line, "version") && strings.Contains(line, "=") { ver = strings.Trim(strings.TrimSpace(strings.SplitN(line, "=", 2)[1]), `"'`) }
+		}
+	case "composer.lock":
+		var doc struct{ Packages []struct{ Name, Version string } `json:"packages"`; PackagesDev []struct{ Name, Version string } `json:"packages-dev"` }
+		if json.Unmarshal(data, &doc) == nil {
+			for _, p := range append(doc.Packages, doc.PackagesDev...) { if p.Name != "" && p.Version != "" { out = append(out, formatPURL("composer", p.Name+":"+p.Version)) } }
+		}
+	case "go.sum":
+		for _, raw := range strings.Split(string(data), "\n") { if f := strings.Fields(raw); len(f) >= 2 { out = append(out, formatPURL("golang", f[0]+"@"+strings.TrimSuffix(f[1], "/go.mod"))) } }
+	case "package.json":
+		var doc struct{ Deps map[string]string `json:"dependencies"`; Dev map[string]string `json:"devDependencies"` }
+		if json.Unmarshal(data, &doc) == nil {
+			for _, m := range []map[string]string{doc.Deps, doc.Dev} { for k, v := range m { out = append(out, formatPURL("npm", k+"@"+v)) } }
+		}
+	default:
+		for _, raw := range strings.Split(string(data), "\n") { if line := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0]); line != "" && !strings.HasPrefix(line, "-") { out = append(out, formatPURL("pypi", line)) } }
+	}
+	seen, res := make(map[string]bool, len(out)), make([]string, 0, len(out))
+	for _, it := range out { if it != "" && !seen[it] { seen[it], res = true, append(res, it) } }
+	return res
+}

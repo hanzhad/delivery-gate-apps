@@ -96,7 +96,7 @@ func TestActionCheckVerdictsAndErrors(t *testing.T) {
 
 		app, stateDir := newTestApp(t, srv.URL)
 		resp := callActionRaw(t, app, stateDir, "check", []string{"pkg:npm/lodash@4.17.21"}, t.TempDir(), nil)
-		if resp["ok"] != false {
+		if ok, _ := resp["ok"].(bool); ok {
 			t.Fatalf("expected error response, got %#v", resp)
 		}
 		errObj, _ := resp["error"].(map[string]any)
@@ -119,7 +119,7 @@ func TestActionCheckVerdictsAndErrors(t *testing.T) {
 
 		app, stateDir := newTestApp(t, srv.URL)
 		resp := callActionRaw(t, app, stateDir, "check", []string{"pkg:npm/lodash@4.17.21"}, t.TempDir(), nil)
-		if resp["ok"] != false {
+		if ok, _ := resp["ok"].(bool); ok {
 			t.Fatalf("expected error response on 429, got %#v", resp)
 		}
 		errObj, _ := resp["error"].(map[string]any)

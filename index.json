@@ -1302,6 +1302,55 @@
         "project"
       ]
     },
+    "socket-pkg-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Guard package installations using Socket.dev behavioral and malware PURL analysis.",
+      "tags": [
+        "guard",
+        "packages",
+        "supply-chain",
+        "security",
+        "global"
+      ],
+      "readme": "apps/socket-pkg-guard/README.md",
+      "prerequisites": [
+        "SOCKET_API_KEY"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/socket-pkg-guard/app.json",
+      "manifest_sha256": "579c9d983abb452985457ecc43fff06c7aa2b523c860ffb3b8deb4b586ef714f",
+      "files": {
+        "AGENTS.md": "bcd7e6d47358f56765041a2f9b0ffa8bc5b28a2f1aeb368a3cbd14ae2e1366ff"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "socket-pkg-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "socket-pkg-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "socket-pkg-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "ssh-guard": {
       "version": "0.1.0",
       "api_version": 1,
