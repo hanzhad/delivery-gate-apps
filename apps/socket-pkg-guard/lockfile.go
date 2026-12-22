@@ -1,10 +1,11 @@
 package main
 
-import ("encoding/json"; "os"; "path/filepath"; "strings")
+import ("encoding/json"; "os"; "path/filepath"; "regexp"; "strings")
 
 var (
 	ecoLockfiles     = map[string][]string{"npm": {"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"}, "pypi": {"uv.lock", "poetry.lock", "requirements.txt"}, "cargo": {"Cargo.lock"}, "composer": {"composer.lock"}, "golang": {"go.sum"}}
 	ecoManifests     = map[string]string{"npm": "package.json", "pypi": "pyproject.toml", "cargo": "Cargo.toml", "composer": "composer.json", "golang": "go.mod"}
+	trailingCommaRe  = regexp.MustCompile(`,(\s*[}\]])`)
 	allLockfileNames = []string{"package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "uv.lock", "poetry.lock", "requirements.txt", "Cargo.lock", "composer.lock", "go.sum"}
 )
 func fileExists(p string) bool { st, err := os.Stat(p); return err == nil && !st.IsDir() }
@@ -41,11 +42,13 @@ func parseLockfileOrManifest(path string, data []byte) []string {
 		for _, raw := range strings.Split(string(data), "\n") {
 			if trim := strings.TrimSpace(raw); !strings.HasPrefix(raw, " ") && strings.HasSuffix(trim, ":") && !strings.HasPrefix(trim, "#") {
 				if hdr := strings.Trim(strings.TrimSpace(strings.Split(strings.TrimSuffix(trim, ":"), ",")[0]), `"'`); strings.LastIndex(hdr, "@") > 0 { cur = hdr[:strings.LastIndex(hdr, "@")] }
-			} else if cur != "" && strings.HasPrefix(trim, "version ") { out, cur = append(out, formatPURL("npm", cur+"@"+strings.Trim(strings.TrimPrefix(trim, "version "), `"'`))), "" }
+			} else if cur != "" && (strings.HasPrefix(trim, "version ") || strings.HasPrefix(trim, "version:")) {
+				if v := strings.Trim(strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(trim, "version:"), "version ")), `"'`); v != "" { out, cur = append(out, formatPURL("npm", cur+"@"+v)), "" }
+			}
 		}
 	case "bun.lock":
 		var doc struct{ Packages map[string][]json.RawMessage `json:"packages"` }
-		if json.Unmarshal(data, &doc) == nil {
+		if json.Unmarshal(trailingCommaRe.ReplaceAll(data, []byte("$1")), &doc) == nil {
 			for _, arr := range doc.Packages { var spec string; if len(arr) > 0 && json.Unmarshal(arr[0], &spec) == nil && spec != "" { out = append(out, formatPURL("npm", spec)) } }
 		}
 	case "uv.lock", "poetry.lock", "Cargo.lock":

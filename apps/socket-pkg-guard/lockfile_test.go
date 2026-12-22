@@ -359,3 +359,101 @@ func TestMaxInlinePackagesThreshold(t *testing.T) {
 		t.Fatalf("expected 0 inline HTTP calls when exceeding max_inline_packages, got %d", calls.Load())
 	}
 }
+
+func TestYarnBerryBunJSONCAndUnparseableLockfile(t *testing.T) {
+	t.Setenv("SOCKET_API_KEY", testSocketKey)
+
+	t.Run("yarn_berry_lockfile", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFixture(t, dir, "yarn.lock", "\"left-pad@npm:^1.0.0\":\n  version: 1.3.0\n  resolution: \"left-pad@npm:1.3.0\"\n")
+
+		var gotPURLs []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPURLs = append(gotPURLs, decodePURLRequest(t, r)...)
+			writeNDJSON(t, w, map[string]any{
+				"name":   "left-pad",
+				"alerts": []map[string]any{{"type": "malware", "severity": "critical", "category": "malware"}},
+			})
+		}))
+		defer srv.Close()
+
+		app, _ := newTestApp(t, srv.URL)
+		res := evalSocketGuard(t, app, map[string]any{
+			"tool_name": "Bash",
+			"tokens":    []string{"yarn", "install"},
+			"args":      map[string]any{"command": "yarn install"},
+			"context":   map[string]any{"cwd": dir},
+			"options":   map[string]any{},
+		})
+		assertGuardAction(t, "yarn berry malware deny", res, "deny")
+		if !slices.Contains(gotPURLs, "pkg:npm/left-pad@1.3.0") {
+			t.Fatalf("yarn berry queried PURLs = %v, want pkg:npm/left-pad@1.3.0", gotPURLs)
+		}
+	})
+
+	t.Run("bun_lock_jsonc_trailing_commas", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFixture(t, dir, "bun.lock", "{\n  \"lockfileVersion\": 1,\n  \"packages\": {\n    \"zod\": [\"zod@3.23.8\", \"\", {}, \"sha512-abc\",],\n  },\n}\n")
+
+		var gotPURLs []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			gotPURLs = append(gotPURLs, decodePURLRequest(t, r)...)
+			writeNDJSON(t, w, map[string]any{
+				"name":   "zod",
+				"alerts": []map[string]any{{"type": "malware", "severity": "critical", "category": "malware"}},
+			})
+		}))
+		defer srv.Close()
+
+		app, _ := newTestApp(t, srv.URL)
+		res := evalSocketGuard(t, app, map[string]any{
+			"tool_name": "Bash",
+			"tokens":    []string{"bun", "install"},
+			"args":      map[string]any{"command": "bun install"},
+			"context":   map[string]any{"cwd": dir},
+			"options":   map[string]any{},
+		})
+		assertGuardAction(t, "bun jsonc malware deny", res, "deny")
+		if !slices.Contains(gotPURLs, "pkg:npm/zod@3.23.8") {
+			t.Fatalf("bun jsonc queried PURLs = %v, want pkg:npm/zod@3.23.8", gotPURLs)
+		}
+	})
+
+	t.Run("unparseable_lockfile_fails_closed", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFixture(t, dir, "package-lock.json", "not valid json {{{")
+
+		var calls atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			writeNDJSON(t, w, map[string]any{"name": "ok", "alerts": []any{}})
+		}))
+		defer srv.Close()
+
+		app, stateDir := newTestApp(t, srv.URL)
+		res := evalSocketGuard(t, app, map[string]any{
+			"tool_name": "Bash",
+			"tokens":    []string{"npm", "ci"},
+			"args":      map[string]any{"command": "npm ci"},
+			"context":   map[string]any{"cwd": dir},
+			"options":   map[string]any{"cache_ttl_sec": 900},
+		})
+		assertGuardAction(t, "unparseable lockfile ask", res, "ask")
+
+		denyRes := evalSocketGuard(t, app, map[string]any{
+			"tool_name": "Bash",
+			"tokens":    []string{"npm", "ci"},
+			"args":      map[string]any{"command": "npm ci"},
+			"context":   map[string]any{"cwd": dir},
+			"options":   map[string]any{"on_infra_error": "deny", "cache_ttl_sec": 900},
+		})
+		assertGuardAction(t, "unparseable lockfile deny", denyRes, "deny")
+		if calls.Load() != 0 {
+			t.Fatalf("expected 0 HTTP calls for unparseable lockfile, got %d", calls.Load())
+		}
+		cacheDir := filepath.Join(stateDir, "cache", "socket-pkg-guard")
+		if entries, err := os.ReadDir(cacheDir); err == nil && len(entries) > 0 {
+			t.Fatalf("expected no cache files written for unparseable lockfile, found %d", len(entries))
+		}
+	})
+}

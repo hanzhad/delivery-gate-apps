@@ -51,8 +51,10 @@ func (a *socketPkgGuardApp) evalIntent(ctx context.Context, toolName string, it 
 	if isLock {
 		key := sha256Hex(data)
 		if readCacheHit(a.stateDir, key, opts.CacheTTLSec) { return sdk.GuardAllowResult("Socket.dev lockfile cache hit") }
-		purls := filterAllowlisted(parseLockfileOrManifest(path, data), opts.AllowlistedPURLs)
-		if len(purls) == 0 { return sdk.GuardAllowResult("no packages in lockfile") }
+		parsed := parseLockfileOrManifest(path, data)
+		if len(parsed) == 0 { return guardDecision(opts.OnInfraError, "failed to parse packages from lockfile") }
+		purls := filterAllowlisted(parsed, opts.AllowlistedPURLs)
+		if len(purls) == 0 { return sdk.GuardAllowResult("all lockfile packages allowlisted") }
 		if len(purls) > opts.MaxInlinePackages { return sdk.GuardAskResult(fmt.Sprintf("lockfile has %d packages exceeding max_inline_packages (%d); run delivery-gate app run socket-pkg-guard scan-lockfile", len(purls), opts.MaxInlinePackages)) }
 		return a.queryAndDecide(ctx, apiKey, purls, key, opts)
 	}
