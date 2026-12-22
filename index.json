@@ -127,14 +127,14 @@
         "code-review",
         "automated-review",
         "pull-requests",
-        "github"
+        "merge-checks"
       ],
       "readme": "apps/auto-review/README.md",
       "prerequisites": [
         "Automated review bot submitting native GitHub pull request reviews or trusted GitHub App check runs"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "4026385403af36c78da4dfb14f859ff1656b9bc28f25efe612600559be405e20",
+      "manifest_sha256": "07d23d786404a1d3564126ba0e605b46f2e313f478b174894ece7f1143c1612f",
       "files": {
         "AGENTS.md": "789385894214c18edaa59c8b6ff4c3ec608a7855d3319188660ded6d03976814"
       },
@@ -594,7 +594,7 @@
       "required": false,
       "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
       "tags": [
-        "github",
+        "issue-tracking",
         "issues",
         "tickets",
         "planning"
@@ -604,7 +604,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "80be810ac037762c6b54ce8f471c1aca5c868a8276a33ea13bb74f1f0e9b9628",
+      "manifest_sha256": "91b270c1454fa986cb5052a3d727b2a2ceef57c2d6073085aa1d8d57aeb40da0",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },

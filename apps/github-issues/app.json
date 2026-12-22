@@ -13,7 +13,7 @@
   ],
   "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
   "tags": [
-    "github",
+    "issue-tracking",
     "issues",
     "tickets",
     "planning"

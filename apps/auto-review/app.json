@@ -21,7 +21,7 @@
     "code-review",
     "automated-review",
     "pull-requests",
-    "github"
+    "merge-checks"
   ],
   "license": "MIT",
   "env_allowlist": [],
