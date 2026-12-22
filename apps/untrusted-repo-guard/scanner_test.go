@@ -218,6 +218,13 @@ func TestScannerIDEAndGitAutoExecTraps(t *testing.T) {
 			wantRule: "GIT_CONFIG_EXEC",
 		},
 		{
+			name:     "git config protocol ext allow",
+			rel:      ".git/config",
+			content:  "[protocol \"ext\"]\n\tallow = always\n",
+			mode:     0o644,
+			wantRule: "GIT_CONFIG_EXEC",
+		},
+		{
 			name:     "executable git hook",
 			rel:      ".git/hooks/post-checkout",
 			content:  "#!/bin/sh\necho owned\n",
@@ -421,5 +428,12 @@ func TestScannerBenignRepoZeroFalsePositives(t *testing.T) {
 	resp := runActionRaw(t, nil, stateDir, "scan", []string{dir}, nil)
 	if ok, _ := resp["ok"].(bool); !ok {
 		t.Fatalf("expected action.run scan ok on benign repo, got %#v", resp)
+	}
+}
+
+func TestScanDirectoryNonexistentRootReturnsError(t *testing.T) {
+	_, err := scanDirectory(context.Background(), filepath.Join(t.TempDir(), "missing"), nil)
+	if err == nil {
+		t.Fatalf("expected non-nil error for nonexistent root")
 	}
 }

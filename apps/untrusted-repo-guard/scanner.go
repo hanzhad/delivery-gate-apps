@@ -61,7 +61,7 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 			return filepath.SkipAll
 		}
 		if err != nil {
-			return nil
+			return err
 		}
 		relFS, relErr := filepath.Rel(root, fullPath)
 		if relErr != nil || relFS == "." {
@@ -427,7 +427,7 @@ func checkGitmodules(text string) string {
 }
 
 func checkGitConfig(text string) string {
-	section := ""
+	section, subsection := "", ""
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") || strings.HasPrefix(trimmed, ";") {
@@ -435,8 +435,9 @@ func checkGitConfig(text string) string {
 		}
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			inner := strings.TrimSpace(trimmed[1 : len(trimmed)-1])
-			secName, _, _ := strings.Cut(inner, " ")
+			secName, sub, _ := strings.Cut(inner, " ")
 			section = strings.ToLower(strings.Trim(secName, `"'`))
+			subsection = strings.ToLower(strings.Trim(strings.TrimSpace(sub), `"'`))
 			continue
 		}
 		key, val, ok := strings.Cut(trimmed, "=")
@@ -475,8 +476,9 @@ func checkGitConfig(text string) string {
 				return fmt.Sprintf("dangerous git config diff.textconv=%q", v)
 			}
 		case "protocol":
-			if lk == "ext.allow" && lv != "never" && lv != "false" {
-				return fmt.Sprintf("dangerous git config protocol.ext.allow=%q", v)
+			unsafeSub := subsection != "" && subsection != "http" && subsection != "https" && subsection != "ssh" && subsection != "git" && subsection != "file"
+			if (lk == "ext.allow" || (lk == "allow" && unsafeSub)) && lv != "never" && lv != "false" {
+				return fmt.Sprintf("dangerous git config protocol.%s.allow=%q", firstNonEmpty(subsection, "ext"), v)
 			}
 		case "alias":
 			if strings.HasPrefix(v, "!") {
