@@ -105,6 +105,7 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
             index = build_index.compile_index(
                 root,
                 default_presets=(),
+                default_global_presets=(),
                 default_apps=(),
                 default_harness="",
             )
@@ -124,6 +125,7 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                     build_index.compile_index(
                         root,
                         default_presets=(),
+                        default_global_presets=(),
                         default_apps=(),
                         default_harness="",
                     )
@@ -141,6 +143,7 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                 build_index.compile_index(
                     root,
                     default_presets=(),
+                    default_global_presets=(),
                     default_apps=(),
                     default_harness="",
                 )
@@ -158,6 +161,7 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                 build_index.compile_index(
                     root,
                     default_presets=(),
+                    default_global_presets=(),
                     default_apps=(),
                     default_harness="",
                 )
@@ -175,6 +179,7 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                 build_index.compile_index(
                     root,
                     default_presets=(),
+                    default_global_presets=(),
                     default_apps=(),
                     default_harness="",
                 )

@@ -5,7 +5,9 @@
   "default_presets": [
     "github-default"
   ],
-  "default_global_presets": [],
+  "default_global_presets": [
+    "base-security"
+  ],
   "default_apps": [
     "engine-self-protection",
     "github",
@@ -1739,6 +1741,32 @@
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
       "sha256": "e8b47aee346c63691d059e6e3a795210d9e194ca1b962b55c7d4aff427d45ab5"
+    },
+    "base-security": {
+      "version": 4,
+      "summary": "Provide default global host and supply-chain security guards for `delivery-gate`.",
+      "tags": [
+        "security",
+        "global",
+        "guard",
+        "default-global",
+        "supply-chain"
+      ],
+      "default_global": true,
+      "readme": "presets/base-security/README.md",
+      "requires_apps": [
+        "engine-self-protection",
+        "secrets-guard",
+        "host-tools-guard",
+        "untrusted-repo-guard",
+        "osv-pkg-guard",
+        "host-node-guard"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/base-security/preset.json",
+      "sha256": "b9ad052f6ff8e7e065739400fd5f5e1e7486574df5ec2a2a1fc743f08c85601f",
+      "optional_apps": [
+        "socket-pkg-guard"
+      ]
     },
     "github-autoreview": {
       "version": 4,

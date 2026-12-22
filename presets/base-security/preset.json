@@ -1,0 +1,25 @@
+{
+  "version": 4,
+  "tags": [
+    "security",
+    "global",
+    "guard",
+    "default-global",
+    "supply-chain"
+  ],
+  "apps": {
+    "engine-self-protection": {},
+    "secrets-guard": {},
+    "host-tools-guard": {},
+    "untrusted-repo-guard": {},
+    "osv-pkg-guard": {},
+    "socket-pkg-guard": {
+      "enabled": false
+    },
+    "host-node-guard": {
+      "options": {
+        "mode": "ask"
+      }
+    }
+  }
+}
