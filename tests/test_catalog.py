@@ -34,7 +34,6 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "github": REPO_ROOT / "apps" / "github" / "main.go",
     "github-issues": REPO_ROOT / "apps" / "github-issues" / "main.go",
     "linear": REPO_ROOT / "apps" / "linear" / "main.go",
-    "self-review": REPO_ROOT / "apps" / "self-review" / "main.go",
     "agent-devcontainers-orchestrator": REPO_ROOT / "apps" / "agent-devcontainers-orchestrator" / "main.go",
     "auto-review": REPO_ROOT / "apps" / "auto-review" / "main.go",
     "check-run": REPO_ROOT / "apps" / "check-run" / "main.go",
@@ -42,7 +41,6 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "downstream-remind": REPO_ROOT / "apps" / "downstream-remind" / "main.go",
     "pr-policy": REPO_ROOT / "apps" / "pr-policy" / "main.go",
     "human-approval": REPO_ROOT / "apps" / "human-approval" / "main.go",
-    "executors": REPO_ROOT / "apps" / "executors" / "main.go",
     "task-spec": REPO_ROOT / "apps" / "task-spec" / "main.go",
     "test-writer": REPO_ROOT / "apps" / "test-writer" / "main.go",
     "pr-auto-assign": REPO_ROOT / "apps" / "pr-auto-assign" / "main.go",
@@ -313,14 +311,6 @@ class CatalogValidationTests(unittest.TestCase):
                     "tracker.extract_refs",
                     {"text": "Fixes ENG-42", "options": {"teams": ["ENG"]}},
                 ),
-                "self-review": (
-                    "action.run",
-                    {
-                        "action": "run",
-                        "event": {"options": {"require_clean": True}},
-                        "diff_text": "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n+x = 1\n",
-                    },
-                ),
                 "agent-devcontainers-orchestrator": ("workspace.resolve_project_root", {"raw_path": "/projects/demo"}),
                 "auto-review": (
                     "reviewer.format_rollup_bypass_marker",
@@ -369,10 +359,6 @@ class CatalogValidationTests(unittest.TestCase):
                         },
                         "context": {"head_sha": "a" * 40},
                     },
-                ),
-                "executors": (
-                    "action.describe",
-                    {},
                 ),
                 "task-spec": (
                     "reviewer.evaluate",
@@ -579,7 +565,7 @@ class CatalogValidationTests(unittest.TestCase):
                 copy_root = _copy_repo(tmp)
                 app_json = copy_root / "apps" / "starter" / "app.json"
                 data = json.loads(app_json.read_text(encoding="utf-8"))
-                data[bad_key] = ["self-review"]
+                data[bad_key] = ["pr-auto-assign"]
                 app_json.write_bytes((json.dumps(data, indent=2) + "\n").encode("utf-8"))
                 with self.assertRaises(ValueError, msg=bad_key):
                     build_index.compile_index(copy_root)
@@ -646,13 +632,13 @@ class CatalogValidationTests(unittest.TestCase):
                     {
                         "name": "docs-only",
                         "when_all_files_match": ["*.md"],
-                        "apps": {"executors": {"enabled": False}},
+                        "apps": {"test-writer": {"enabled": False}},
                         "roles": {"reviewer": {"enabled": False}},
                     },
                     {
-                        "name": "extra-self-review",
+                        "name": "extra-downstream-remind",
                         "when_all_files_match": ["src/**"],
-                        "apps": {"self-review": {}},
+                        "apps": {"downstream-remind": {}},
                     },
                 ],
             }
@@ -672,7 +658,7 @@ class CatalogValidationTests(unittest.TestCase):
                     "human-approval",
                     "pr-auto-assign",
                     "github-issues",
-                    "self-review",
+                    "downstream-remind",
                 ],
             )
 
@@ -850,6 +836,30 @@ class CatalogValidationTests(unittest.TestCase):
                     if app_name == "executors" or hk.get("app") == "executors"
                 ]
                 self.assertEqual(executors_hooks, [], "tdd-executors must have no executors hook")
+
+    def test_slice_d_store_cleanup_and_docs(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        for removed in ("executors", "self-review"):
+            self.assertFalse((REPO_ROOT / "apps" / removed).exists(), f"apps/{removed} must be deleted")
+            self.assertNotIn(removed, index["apps"], f"{removed} must not appear in index.json")
+
+        pr_policy_agents = (REPO_ROOT / "apps" / "pr-policy" / "AGENTS.md").read_text(encoding="utf-8")
+        for token in ("merge_policy", "auto", "manual", "NEEDS_OWNER", "gate_merge"):
+            self.assertIn(token, pr_policy_agents)
+
+        tw_skill = REPO_ROOT / "apps" / "test-writer" / "SKILL.md"
+        self.assertTrue(tw_skill.is_file(), "apps/test-writer/SKILL.md must exist")
+        tw_skill_text = tw_skill.read_text(encoding="utf-8")
+        tw_agents_text = (REPO_ROOT / "apps" / "test-writer" / "AGENTS.md").read_text(encoding="utf-8")
+        for text in (tw_skill_text, tw_agents_text):
+            self.assertIn("Acceptance Criteria", text)
+            self.assertIn("implementer", text)
+            self.assertIn("orchestrator", text)
+
+        ag_agents = (REPO_ROOT / "apps" / "antigravity" / "bundle" / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        for verdict in ("NEEDS_OWNER", "CIRCUIT_BREAKER", "PR_TOO_LARGE", "BLOCKED_INFRA"):
+            self.assertIn(verdict, ag_agents)
+        self.assertIn("plain language", ag_agents.lower())
 
     def test_github_reviewers_preset_configures_ci_and_lint(self) -> None:
         preset = json.loads(

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -559,6 +561,74 @@ func TestReviewRequiredDecisionRespectsForgeApproveOnMerge(t *testing.T) {
 			t.Fatalf("expected CLEAN when review_decision=APPROVED, got %#v", res)
 		}
 	})
+}
+
+func TestCheckCleanWorktreeAction(t *testing.T) {
+	initRepo := func(t *testing.T) string {
+		t.Helper()
+		dir := t.TempDir()
+		run := func(args ...string) {
+			t.Helper()
+			cmd := exec.Command("git", args...)
+			cmd.Dir = dir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+			}
+		}
+		run("init")
+		run("config", "user.email", "test@example.com")
+		run("config", "user.name", "Test User")
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("hello\n"), 0o600); err != nil {
+			t.Fatalf("write README.md: %v", err)
+		}
+		run("add", "README.md")
+		run("commit", "-m", "initial")
+		return dir
+	}
+
+	cleanDir := initRepo(t)
+	dirtyDir := initRepo(t)
+	if err := os.WriteFile(filepath.Join(dirtyDir, "dirty.txt"), []byte("untracked\n"), 0o600); err != nil {
+		t.Fatalf("write dirty.txt: %v", err)
+	}
+
+	resps := runFrames(t,
+		map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "pr-policy"}},
+		map[string]any{"api_version": 1, "id": 2, "method": "action.describe", "params": map[string]any{}},
+		map[string]any{"api_version": 1, "id": 3, "method": "action.run", "params": map[string]any{"action": "check_clean_worktree", "event": map[string]any{"cwd": cleanDir}}},
+		map[string]any{"api_version": 1, "id": 4, "method": "action.run", "params": map[string]any{"action": "check_clean_worktree", "event": map[string]any{"cwd": dirtyDir}}},
+		map[string]any{"api_version": 1, "id": 5, "method": "action.run", "params": map[string]any{"action": "check_clean_worktree", "event": map[string]any{"cwd": dirtyDir, "options": map[string]any{"require_clean": false}}}},
+		map[string]any{"api_version": 1, "id": 6, "method": "action.run", "params": map[string]any{"action": "check_clean_worktree", "event": map[string]any{"cwd": cleanDir, "options": map[string]any{"require_clean": "yes"}}}},
+		map[string]any{"api_version": 1, "id": 7, "method": "shutdown", "params": map[string]any{}},
+	)
+	actions := resps[1]["result"].(map[string]any)["actions"].(map[string]any)
+	meta, ok := actions["check_clean_worktree"].(map[string]any)
+	if !ok || meta["read_only"] != true || meta["mutating"] != false {
+		t.Fatalf("expected read-only check_clean_worktree metadata, got %#v", actions["check_clean_worktree"])
+	}
+	cleanRes := resps[2]["result"].(map[string]any)
+	if cleanRes["decision"] != "continue" || cleanRes["clean"] != true {
+		t.Fatalf("expected clean continue result, got %#v", cleanRes)
+	}
+	dirtyRes := resps[3]["result"].(map[string]any)
+	if dirtyRes["decision"] != "tighten" || dirtyRes["clean"] != false {
+		t.Fatalf("expected dirty tighten result, got %#v", dirtyRes)
+	}
+	verdict := dirtyRes["verdict"].(map[string]any)
+	if verdict["status"] != "FIX_DIRTY_WORKTREE" {
+		t.Fatalf("expected FIX_DIRTY_WORKTREE verdict, got %#v", verdict)
+	}
+	entries, ok := dirtyRes["dirty_entries"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("expected non-empty dirty_entries, got %#v", dirtyRes["dirty_entries"])
+	}
+	skipRes := resps[4]["result"].(map[string]any)
+	if skipRes["decision"] != "continue" || skipRes["clean"] != true || skipRes["skipped"] != true {
+		t.Fatalf("expected skipped continue when require_clean=false, got %#v", skipRes)
+	}
+	if ok, _ := resps[5]["ok"].(bool); ok {
+		t.Fatalf("expected error on non-boolean require_clean, got %#v", resps[5])
+	}
 }
 
 func TestSDKAppContract(t *testing.T) {

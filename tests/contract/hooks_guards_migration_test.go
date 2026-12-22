@@ -64,7 +64,6 @@ func TestSliceB2HooksAndGuardsSDKMigration(t *testing.T) {
 		{name: "downstream-remind", wantProvides: []string{"hooks"}, wantActions: true},
 		{name: "local-checkout-sync", wantProvides: []string{"hooks"}, wantActions: true},
 		{name: "release-receipt-gate", wantProvides: []string{"hooks"}, wantActions: true},
-		{name: "self-review", wantProvides: []string{"hooks"}, wantActions: true},
 		{name: "starter", wantProvides: []string{"hooks"}, wantActions: true},
 		{name: "staging-workflow", wantProvides: []string{"guard", "hooks"}, wantGuard: true},
 	}
