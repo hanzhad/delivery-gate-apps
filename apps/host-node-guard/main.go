@@ -18,11 +18,18 @@ var (
 	hostExecTools      = toSet("bash", "run_command", "shell", "sh", "zsh", "terminal", "run_shell", "run_shell_command", "execute_command", "exec_command", "powershell", "pwsh", "cmd")
 	nestedShells       = toSet("sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd")
 	wrapperValFlags    = map[string]map[string]bool{
-		"env":   toSet("-u", "-C", "-S", "--unset", "--chdir"),
-		"sudo":  toSet("-u", "-g", "-C", "-D", "-R", "-T", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir", "--chroot", "--close-from", "--host", "--prompt", "--role", "--type", "--other-user"),
-		"xargs": toSet("-a", "-d", "-E", "-e", "-I", "-L", "-l", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars"),
-		"exec":  toSet("-a"),
-		"time":  toSet("-f", "-o", "--format", "--output"),
+		"sudo":    toSet("-u", "-g", "-C", "-D", "-R", "-T", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir", "--chroot", "--close-from", "--host", "--prompt", "--role", "--type", "--other-user"),
+		"xargs":   toSet("-a", "-d", "-E", "-e", "-I", "-L", "-l", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars"),
+		"exec":    toSet("-a"),
+		"time":    toSet("-f", "-o", "--format", "--output"),
+		"timeout": toSet("-k", "--kill-after", "-s", "--signal"),
+		"nice":    toSet("-n", "--adjustment"),
+		"setsid":  {},
+		"stdbuf":  toSet("-i", "--input", "-o", "--output", "-e", "--error"),
+		"ionice":  toSet("-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"),
+		"watch":   toSet("-n", "--interval"),
+		"doas":    toSet("-C", "-u"),
+		"strace":  toSet("-e", "-o", "-p", "-s", "-u", "-E", "-P", "-S", "-a", "-b", "-I", "-O"),
 	}
 )
 
@@ -111,7 +118,10 @@ func findGuardedInSeg(seg []string, binaries map[string]bool, depth int) string 
 	if depth > maxNestDepth || len(seg) == 0 {
 		return ""
 	}
-	cmdTok, rest := unwrapCommandSegment(seg)
+	cmdTok, rest, nestedCmd := unwrapCommandSegment(seg)
+	if nestedCmd != "" {
+		return findGuardedInCmd(nestedCmd, binaries, depth+1)
+	}
 	if cmdTok == "" {
 		return ""
 	}
@@ -132,7 +142,6 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 	var nested, curSeg []string
 	var curTok strings.Builder
 	hasTok, inSingle, inDouble := false, false, false
-
 	flushTok := func() {
 		if hasTok {
 			curSeg = append(curSeg, curTok.String())
@@ -143,11 +152,9 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 	flushSeg := func() {
 		flushTok()
 		if len(curSeg) > 0 {
-			segments = append(segments, curSeg)
-			curSeg = nil
+			segments, curSeg = append(segments, curSeg), nil
 		}
 	}
-
 	for i, n := 0, len(cmdLine); i < n; i++ {
 		ch := cmdLine[i]
 		if inSingle {
@@ -190,8 +197,8 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 			inDouble, hasTok = true, true
 		case '\\':
 			if i+1 < n && (cmdLine[i+1] == ' ' || cmdLine[i+1] == '"' || cmdLine[i+1] == '\'') {
-				curTok.WriteByte(cmdLine[i+1])
 				i++
+				curTok.WriteByte(cmdLine[i])
 			} else {
 				curTok.WriteByte(ch)
 			}
@@ -261,7 +268,7 @@ func extractBacktick(s string, start int) (string, int) {
 	return s[start:], len(s) - 1
 }
 
-func unwrapCommandSegment(seg []string) (string, []string) {
+func unwrapCommandSegment(seg []string) (string, []string, string) {
 	for i := 0; i < len(seg); {
 		tok := strings.TrimSpace(seg[i])
 		if tok == "" || isEnvAssignment(tok) {
@@ -269,18 +276,26 @@ func unwrapCommandSegment(seg []string) (string, []string) {
 			continue
 		}
 		base := normalizeBinaryName(tok)
-		if flags, ok := wrapperValFlags[base]; ok {
-			i = skipWrapperArgs(seg, i+1, flags, base == "env" || base == "sudo")
-			continue
-		}
-		if base == "nohup" {
-			i++
-			if i < len(seg) && strings.TrimSpace(seg[i]) == "--" {
+		switch base {
+		case "env":
+			next, splitCmd := parseEnvWrapper(seg, i+1)
+			if splitCmd != "" {
+				return "", nil, splitCmd
+			}
+			i = next
+		case "timeout":
+			if i = skipWrapperArgs(seg, i+1, wrapperValFlags["timeout"], false); i < len(seg) {
 				i++
 			}
-			continue
-		}
-		if base == "command" {
+		case "watch":
+			if i = skipWrapperArgs(seg, i+1, wrapperValFlags["watch"], false); i+1 == len(seg) {
+				return "", nil, seg[i]
+			}
+		case "nohup":
+			if i++; i < len(seg) && strings.TrimSpace(seg[i]) == "--" {
+				i++
+			}
+		case "command":
 			for i++; i < len(seg); i++ {
 				arg := strings.TrimSpace(seg[i])
 				if arg == "--" {
@@ -291,14 +306,49 @@ func unwrapCommandSegment(seg []string) (string, []string) {
 					break
 				}
 				if strings.ContainsAny(arg[1:], "vV") {
-					return "", nil
+					return "", nil, ""
 				}
 			}
+		default:
+			if flags, ok := wrapperValFlags[base]; ok {
+				i = skipWrapperArgs(seg, i+1, flags, base == "sudo")
+				continue
+			}
+			return tok, seg[i+1:], ""
+		}
+	}
+	return "", nil, ""
+}
+
+func parseEnvWrapper(seg []string, start int) (int, string) {
+	for i := start; i < len(seg); {
+		arg := strings.TrimSpace(seg[i])
+		if arg == "" || isEnvAssignment(arg) {
+			i++
 			continue
 		}
-		return tok, seg[i+1:]
+		if arg == "--" {
+			return i + 1, ""
+		}
+		if (arg == "-S" || arg == "--split-string") && i+1 < len(seg) {
+			return i + 2, seg[i+1]
+		}
+		if strings.HasPrefix(arg, "--split-string=") {
+			return i + 1, strings.TrimPrefix(arg, "--split-string=")
+		}
+		if strings.HasPrefix(arg, "-S") && len(arg) > 2 {
+			return i + 1, arg[2:]
+		}
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			return i, ""
+		}
+		if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
+			i += 2
+		} else {
+			i++
+		}
 	}
-	return "", nil
+	return len(seg), ""
 }
 
 func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv bool) int {
@@ -325,18 +375,14 @@ func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv 
 
 func extractShellPayload(shell string, args []string) string {
 	for i := 0; i < len(args); i++ {
-		arg := strings.TrimSpace(args[i])
-		low := strings.ToLower(arg)
-		switch shell {
-		case "cmd":
-			if (low == "/c" || low == "/k") && i+1 < len(args) {
-				return strings.Join(args[i+1:], " ")
-			}
-		case "pwsh", "powershell":
-			if (low == "-c" || low == "-command") && i+1 < len(args) {
-				return strings.Join(args[i+1:], " ")
-			}
-		default:
+		arg, low := strings.TrimSpace(args[i]), strings.ToLower(strings.TrimSpace(args[i]))
+		if shell == "cmd" && (low == "/c" || low == "/k") && i+1 < len(args) {
+			return strings.Join(args[i+1:], " ")
+		}
+		if (shell == "pwsh" || shell == "powershell") && (low == "-c" || low == "-command") && i+1 < len(args) {
+			return strings.Join(args[i+1:], " ")
+		}
+		if shell != "cmd" && shell != "pwsh" && shell != "powershell" {
 			if arg == "--" {
 				return ""
 			}
@@ -356,8 +402,7 @@ func isEnvAssignment(tok string) bool {
 	for i := 0; i < eq; i++ {
 		c := tok[i]
 		isAlpha := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
-		isDigit := c >= '0' && c <= '9'
-		if (i == 0 && !isAlpha) || (!isAlpha && !isDigit) {
+		if (i == 0 && !isAlpha) || (!isAlpha && (c < '0' || c > '9')) {
 			return false
 		}
 	}
@@ -425,10 +470,10 @@ func stringListOption(opts map[string]any, key string, fallback []string) []stri
 }
 
 func stringSlice(v any) []string {
-	switch s := v.(type) {
-	case []string:
+	if s, ok := v.([]string); ok {
 		return s
-	case []any:
+	}
+	if s, ok := v.([]any); ok {
 		out := make([]string, 0, len(s))
 		for _, item := range s {
 			if str, ok := item.(string); ok {

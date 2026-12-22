@@ -55,7 +55,15 @@
       "command",
       "nohup",
       "time",
-      "exec"
+      "exec",
+      "timeout",
+      "nice",
+      "setsid",
+      "stdbuf",
+      "ionice",
+      "watch",
+      "doas",
+      "strace"
     ],
     "needs_tickets": false
   },

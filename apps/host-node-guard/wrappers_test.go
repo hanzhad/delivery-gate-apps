@@ -146,3 +146,37 @@ func TestCommandLookupOnlyAllowed(t *testing.T) {
 		})
 	}
 }
+
+func TestAdditionalLaunchersAndEnvSplitString(t *testing.T) {
+	blocked := []struct {
+		name   string
+		cmd    string
+		tokens []string
+	}{
+		{name: "timeout_duration_node", cmd: "timeout 5 node a.js", tokens: []string{"timeout", "5", "node", "a.js"}},
+		{name: "timeout_flags_duration_npm", cmd: "timeout -k 2 -s TERM 10s npm test", tokens: []string{"timeout", "-k", "2", "-s", "TERM", "10s", "npm", "test"}},
+		{name: "nice_attached_n5_npm", cmd: "nice -n5 npm ci", tokens: []string{"nice", "-n5", "npm", "ci"}},
+		{name: "nice_separate_n_5_node", cmd: "nice -n 5 node server.js", tokens: []string{"nice", "-n", "5", "node", "server.js"}},
+		{name: "env_split_string_short", cmd: `env -S "node a.js"`, tokens: []string{"env", "-S", "node a.js"}},
+		{name: "env_split_string_long_eq", cmd: `env --split-string="FOO=1 npm ci"`, tokens: []string{"env", "--split-string=FOO=1 npm ci"}},
+		{name: "setsid_node", cmd: "setsid node a.js", tokens: []string{"setsid", "node", "a.js"}},
+		{name: "stdbuf_node", cmd: "stdbuf -oL node a.js", tokens: []string{"stdbuf", "-oL", "node", "a.js"}},
+		{name: "ionice_node", cmd: "ionice -c 3 node a.js", tokens: []string{"ionice", "-c", "3", "node", "a.js"}},
+		{name: "watch_npm_test", cmd: "watch npm test", tokens: []string{"watch", "npm", "test"}},
+		{name: "watch_quoted_cmd", cmd: `watch -n 2 "echo ok && npm test"`, tokens: []string{"watch", "-n", "2", "echo ok && npm test"}},
+		{name: "doas_node", cmd: "doas -u root node a.js", tokens: []string{"doas", "-u", "root", "node", "a.js"}},
+		{name: "strace_node", cmd: "strace -f -o /tmp/trace.log node a.js", tokens: []string{"strace", "-f", "-o", "/tmp/trace.log", "node", "a.js"}},
+	}
+
+	for _, tc := range blocked {
+		t.Run(tc.name, func(t *testing.T) {
+			res := evalGuard(t, map[string]any{
+				"tool_name": "Bash",
+				"tokens":    tc.tokens,
+				"args":      map[string]any{"command": tc.cmd},
+				"options":   map[string]any{"mode": "deny"},
+			})
+			assertDecisionAction(t, tc.name, res, "deny")
+		})
+	}
+}
