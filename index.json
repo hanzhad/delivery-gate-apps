@@ -5,6 +5,7 @@
   "default_presets": [
     "github-default"
   ],
+  "default_global_presets": [],
   "default_apps": [
     "engine-self-protection",
     "github",
@@ -1505,6 +1506,7 @@
         "forge",
         "devcontainer"
       ],
+      "default_global": false,
       "readme": "presets/agent-devcontainers-github/README.md",
       "requires_apps": [
         "agent-devcontainers-orchestrator",
@@ -1526,6 +1528,7 @@
         "reviewers",
         "gates"
       ],
+      "default_global": false,
       "readme": "presets/github-autoreview/README.md",
       "requires_apps": [
         "auto-review",
@@ -1544,6 +1547,7 @@
         "default",
         "gates"
       ],
+      "default_global": false,
       "readme": "presets/github-default/README.md",
       "requires_apps": [
         "github",
@@ -1563,6 +1567,7 @@
         "reviewers",
         "gates"
       ],
+      "default_global": false,
       "readme": "presets/github-reviewers/README.md",
       "requires_apps": [
         "check-run",
@@ -1581,6 +1586,7 @@
         "forge",
         "git-worktree"
       ],
+      "default_global": false,
       "readme": "presets/local-worktree-github/README.md",
       "requires_apps": [
         "local-worktree",
@@ -1603,6 +1609,7 @@
         "gates",
         "test-writer"
       ],
+      "default_global": false,
       "readme": "presets/strict-code-gates/README.md",
       "requires_apps": [
         "check-run",
@@ -1623,6 +1630,7 @@
         "reviewers",
         "hooks"
       ],
+      "default_global": false,
       "readme": "presets/tdd-executors/README.md",
       "requires_apps": [
         "test-writer",
