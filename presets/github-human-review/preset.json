@@ -3,11 +3,14 @@
   "tags": [
     "github",
     "human-approval",
-    "reviewers",
-    "gates"
+    "code-review",
+    "merge-checks"
   ],
   "presets": [
-    { "app": "official", "name": "github-default" }
+    {
+      "app": "official",
+      "name": "github-default"
+    }
   ],
   "apps": {
     "human-approval": {}

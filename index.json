@@ -32,18 +32,17 @@
       "required": false,
       "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
       "tags": [
-        "agent-devcontainers-orchestrator",
-        "workspace",
-        "devcontainer",
+        "containers",
+        "devcontainers",
         "isolation",
-        "guard"
+        "sandboxes"
       ],
       "readme": "apps/agent-devcontainers-orchestrator/README.md",
       "prerequisites": [
         "devcontainer-orchestrator running locally, in Docker, over WSL, or over SSH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/agent-devcontainers-orchestrator/app.json",
-      "manifest_sha256": "bb21d58c8930126f1b185016505de5661d3b29ac682d86dd31017454954ae87e",
+      "manifest_sha256": "4846eb81d632d19c21b145e666bf5b569583160444f918a853832cb211bcb44d",
       "files": {
         "AGENTS.md": "63df12f2ba9bb546a9b0333cca6ab05b596801eb5278dc8d771fa94592596a48",
         "SKILL.md": "9570ef2f22ae6e0caf91e93cc1419a379adea5b330d4ac1bff66b7fc32018c7b"
@@ -79,17 +78,16 @@
       "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
       "tags": [
         "antigravity",
-        "harness",
-        "plugin",
+        "ide-plugin",
         "mcp",
-        "guard"
+        "rules"
       ],
       "readme": "apps/antigravity/README.md",
       "prerequisites": [
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/antigravity/app.json",
-      "manifest_sha256": "d63d7277b6d6ed94948d12c7d3a45b55dcaac2dea5ce2d7395ccb8200018d8df",
+      "manifest_sha256": "8cb75123d632782885566d1c3606ca26f797b308309f2a0558a1484219ab66d2",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -126,18 +124,17 @@
       "required": false,
       "summary": "Evaluate automated pull request review verdicts from native GitHub pull request reviews and check runs.",
       "tags": [
-        "auto-review",
-        "reviewer",
+        "code-review",
         "automated-review",
-        "pr",
-        "gate"
+        "pull-requests",
+        "merge-checks"
       ],
       "readme": "apps/auto-review/README.md",
       "prerequisites": [
         "Automated review bot submitting native GitHub pull request reviews or trusted GitHub App check runs"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
-      "manifest_sha256": "f551d8dd7ca830234361d28839a7ce6e482010e511311f4bb5a71374089f5f13",
+      "manifest_sha256": "07d23d786404a1d3564126ba0e605b46f2e313f478b174894ece7f1143c1612f",
       "files": {
         "AGENTS.md": "789385894214c18edaa59c8b6ff4c3ec608a7855d3319188660ded6d03976814"
       },
@@ -171,18 +168,17 @@
       "required": false,
       "summary": "Park the active workspace when gate evaluation trips the circuit breaker.",
       "tags": [
-        "breaker-auto-park",
-        "hooks",
         "circuit-breaker",
-        "workspace",
-        "park"
+        "safety",
+        "automation",
+        "sandboxes"
       ],
       "readme": "apps/breaker-auto-park/README.md",
       "prerequisites": [
         "delivery-gate host supporting host.workspace_park"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/breaker-auto-park/app.json",
-      "manifest_sha256": "cfa3f5f110adbaacd70cba2ccd0b791c78adb63f515087063fec3da90e881f6f",
+      "manifest_sha256": "cc9a8cdc7878bd68e95975521ad984b9306160ab616690ac64de30b0e74ef676",
       "files": {
         "AGENTS.md": "a40be6e55a2f7cda1839430b85203b7912d13b5289d4a19f59171728eb484280"
       },
@@ -216,16 +212,15 @@
       "required": false,
       "summary": "Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters.",
       "tags": [
-        "check-run",
-        "reviewer",
         "ci",
-        "checks",
-        "lint"
+        "lint",
+        "status-checks",
+        "pull-requests"
       ],
       "readme": "apps/check-run/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
-      "manifest_sha256": "951d2a9d68fe3fe9d2b3c2042a97435d370611f38c978b49ddc4f2fd6303b3ae",
+      "manifest_sha256": "4b679fa2e65c8aafd3634978549e33d1bac54935d359b4063e6ec6d5ad914d28",
       "files": {
         "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
       },
@@ -273,8 +268,7 @@
       "summary": "Install Claude Code plugin hooks, MCP servers, and per-project rule projections for delivery-gate.",
       "tags": [
         "claude-code",
-        "harness",
-        "hooks",
+        "ide-plugin",
         "mcp",
         "rules"
       ],
@@ -283,7 +277,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/claude-code/app.json",
-      "manifest_sha256": "c5eb449b99cd30d07a3bec7965a62dcb524e66f4d204cbec7fb589a4780f9a0d",
+      "manifest_sha256": "e9328ed5e47edaada38853e04b14ec9af8fd767d7939b71650580d17985e891b",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -318,15 +312,15 @@
       "required": false,
       "summary": "Block mutating tool calls from coordinator sessions so only dedicated worker sessions modify code.",
       "tags": [
-        "guard",
-        "swarm",
-        "security",
-        "global"
+        "multi-agent",
+        "delegation",
+        "safety",
+        "host-security"
       ],
       "readme": "apps/coordinator-barrier/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/coordinator-barrier/app.json",
-      "manifest_sha256": "365b5c627090ed30f48809b2da862c88958bd03ca082b494937516337d3c6daf",
+      "manifest_sha256": "abf69bf2aca93093c72e5774be19602291b57f7b08f46aa3f285ab7e00cf3c97",
       "files": {
         "AGENTS.md": "5dddc39934001f5c24c46235ac55f62dcccabba6bb9e3dbd4c72027210ebfe80"
       },
@@ -349,8 +343,7 @@
       "summary": "Install Cursor hooks, MCP server definitions, and per-project .mdc rule projections for delivery-gate.",
       "tags": [
         "cursor",
-        "harness",
-        "hooks",
+        "ide-plugin",
         "mcp",
         "rules"
       ],
@@ -359,7 +352,7 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/cursor/app.json",
-      "manifest_sha256": "7e6a1df50c9eb764fec50d51877e35174786ae48f046186b2c1dbdf61dc0099b",
+      "manifest_sha256": "de353de65a41259acd4500cb5b8d5db2b03d831f91c02e52114f343849975c2d",
       "files": {},
       "artifacts": {
         "windows-amd64": {
@@ -395,16 +388,15 @@
       "required": false,
       "summary": "Enforce line and byte budgets across zero, test, and production diff buckets.",
       "tags": [
-        "diff-budget",
-        "reviewer",
-        "hooks",
-        "size",
-        "diff"
+        "diff-size",
+        "code-quality",
+        "pull-requests",
+        "limits"
       ],
       "readme": "apps/diff-budget/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/diff-budget/app.json",
-      "manifest_sha256": "975d1a6d26937e43dd38236807a80b7b8cae185ebc8e102a4297483050fcf26b",
+      "manifest_sha256": "9b7c5a027b76918c150895f18d8779a97800d7800ae75594ade999ffec79002a",
       "files": {
         "AGENTS.md": "ae2be699757cac79ed272408fa21a32b7205d34a0731968e88751b99515abe0d"
       },
@@ -452,15 +444,15 @@
       "required": false,
       "summary": "Emit an advisory reminder when changed files match configured glob patterns.",
       "tags": [
-        "downstream-remind",
-        "hooks",
-        "reminder",
-        "advisory"
+        "reminders",
+        "notifications",
+        "file-rules",
+        "workflow"
       ],
       "readme": "apps/downstream-remind/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/downstream-remind/app.json",
-      "manifest_sha256": "f7478b66c39e31cfba58a0e7796234e118a9859dee791766a83ad27dd9d8e154",
+      "manifest_sha256": "024e0c64b8500652f21f7894c7b24cf63cb4f2e4a0eac094afce130dbc9eec05",
       "files": {
         "AGENTS.md": "c180428ddae21ab199aa2c34b697743667274244a8d19547381a30feab71782a"
       },
@@ -494,15 +486,15 @@
       "required": true,
       "summary": "Protect delivery-gate configuration, state, harness paths, and administrative mutations from unauthorized agent changes.",
       "tags": [
-        "guard",
-        "security",
-        "global",
-        "system"
+        "self-protection",
+        "tamper-defense",
+        "host-security",
+        "integrity"
       ],
       "readme": "apps/engine-self-protection/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/engine-self-protection/app.json",
-      "manifest_sha256": "3d81ade289ad839800e7d274a84bbe313bf98bff8d864ad6c443b47860caa41e",
+      "manifest_sha256": "750c10378c901edc3f0272e46bc5eef6906875dd9e6f44a752366d8b279524fc",
       "files": {
         "AGENTS.md": "7288b9dc48da1c3b696b37e28ce0cac2a25eb01c48d34cbecc518d53e4cbe29e"
       },
@@ -523,15 +515,15 @@
       "required": false,
       "summary": "Author defect-falsifying millisecond zero-boot tests, boundary matrices, semantic snapshots, and contract-verified fakes.",
       "tags": [
-        "skill",
         "testing",
-        "fast-tests",
-        "global"
+        "unit-tests",
+        "snapshots",
+        "guidance"
       ],
       "readme": "apps/fast-tests/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/fast-tests/app.json",
-      "manifest_sha256": "a423aa5900a5760f80f31ce643bccd705ffb78988644c83e412acabfe3efcccd",
+      "manifest_sha256": "8314e92fcc570c79ca87107369dde227da34bcf20b4bc0dfde2bba4572fe9041",
       "files": {
         "SKILL.md": "9e9fc1467f6c635288fa7f565e7157ffab77c09b4df4cde11a51cbfe37ba6617",
         "references/fakes-and-e2e-cap.md": "59f6579559a6694499595d434a04bbaa75a876ac464dafc9444420cf0f668f76",
@@ -558,17 +550,16 @@
       "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
       "tags": [
         "github",
-        "pr",
-        "forge",
-        "guard",
-        "merge"
+        "pull-requests",
+        "merge-control",
+        "workflow-safety"
       ],
       "readme": "apps/github/README.md",
       "prerequisites": [
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "e0e330eec6254db04f9f956ec00bb0c05cf9ff49a3fab95eb7a454e75bcaca2e",
+      "manifest_sha256": "a2b5060ecf41718d882112187b0d9612b330d7f86c9f543fb76dae96ac7d6e3b",
       "files": {
         "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
       },
@@ -603,17 +594,17 @@
       "required": false,
       "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
       "tags": [
-        "github-issues",
-        "tracker",
+        "issue-tracking",
         "issues",
-        "tickets"
+        "tickets",
+        "planning"
       ],
       "readme": "apps/github-issues/README.md",
       "prerequisites": [
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github-issues/app.json",
-      "manifest_sha256": "56f8ee3cd0ff6fe88cc71049bc2801f7b5207d471556285edc42140103218143",
+      "manifest_sha256": "91b270c1454fa986cb5052a3d727b2a2ceef57c2d6073085aa1d8d57aeb40da0",
       "files": {
         "AGENTS.md": "5b9883e61f8bd9cee4e380fe1cfeca8c8414e9958de7c680c81a7edb4ee89097"
       },
@@ -650,15 +641,15 @@
       "required": false,
       "summary": "Block mutating agent actions on the host checkout outside an active isolated workspace slot.",
       "tags": [
-        "guard",
-        "workspace",
-        "security",
-        "global"
+        "checkout-safety",
+        "isolation",
+        "host-security",
+        "sandboxes"
       ],
       "readme": "apps/host-barrier/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-barrier/app.json",
-      "manifest_sha256": "835b62c01c6baa74b0407f0f8a6b99ef80f3f2d56b11c71c80b68f94cd3e43b6",
+      "manifest_sha256": "0be5b54af23752a25dcc1c9fe1b078452978c25e43fd0bcec6394b7facdb2dbd",
       "files": {
         "AGENTS.md": "35e290cff16db39ca04156b902f2bc57645e92c6f7b39c92cc597a42aa43080b"
       },
@@ -680,16 +671,15 @@
       "required": false,
       "summary": "Guard host execution of JavaScript and TypeScript runtimes while exempting isolated container MCP exec tools.",
       "tags": [
-        "guard",
-        "node",
         "javascript",
-        "security",
-        "global"
+        "typescript",
+        "node",
+        "host-security"
       ],
       "readme": "apps/host-node-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-node-guard/app.json",
-      "manifest_sha256": "0d1c3ded538df965dfe66e7c6e1b8fa4f422807fbfafda3203cf86ebc4a09352",
+      "manifest_sha256": "84c091aa00c8301fdafdb459999a4c722982b8a0e3d77e01ca34c948970cf8d0",
       "files": {
         "AGENTS.md": "0f834d6c0087d052f9d7bacc8c66dc432b897f3969ad96c661d4a977670c7d68"
       },
@@ -727,15 +717,15 @@
       "required": false,
       "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
       "tags": [
-        "guard",
-        "host-tools",
-        "security",
-        "global"
+        "system-tools",
+        "installers",
+        "privileges",
+        "host-security"
       ],
       "readme": "apps/host-tools-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-tools-guard/app.json",
-      "manifest_sha256": "9cddb69ea2075b6eedc0e5a607b8813b3fd5360434092d636222405a6ca384e8",
+      "manifest_sha256": "6dc3d1179c6e41386db98cbf124884e49b419f36dfe677a5076b0d1d01400739",
       "files": {
         "AGENTS.md": "0639b4fd324fae0b4f6cdf12e287d4184f95ddefc627a9b0f808980cb3e37353"
       },
@@ -757,16 +747,15 @@
       "required": false,
       "summary": "Require non-bot human pull request approvals on the current head commit.",
       "tags": [
-        "human-approval",
-        "reviewer",
+        "code-review",
         "approvals",
-        "pr",
-        "gate"
+        "pull-requests",
+        "sign-off"
       ],
       "readme": "apps/human-approval/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/human-approval/app.json",
-      "manifest_sha256": "93eaefe85c31c8d592fe9de05a1ac8faccc01bdac0169f81d4c1a5ce6b4a9b09",
+      "manifest_sha256": "76fa008e75b3de8611c202b3f6ea0516bbf5001c0afb17635c4d9b5ed4b36830",
       "files": {
         "AGENTS.md": "5b8d96eac9b94986971a63c60c0d8c2038a42dfabda03fdc9c1cbee710a677cb"
       },
@@ -802,17 +791,16 @@
       "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
       "tags": [
         "linear",
-        "tracker",
         "issues",
-        "graphql",
-        "tickets"
+        "tickets",
+        "planning"
       ],
       "readme": "apps/linear/README.md",
       "prerequisites": [
         "LINEAR_API_KEY environment variable"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/linear/app.json",
-      "manifest_sha256": "5eaab38e61cbe09333702265e7d054257aba2a8ef29e601a20f28057f46459fe",
+      "manifest_sha256": "e57b5d42b996e1861027dd8ce33c1448ebb6cbfded2af48c584b163c6cb4b960",
       "files": {
         "AGENTS.md": "20c913c07bec9c69b1f34b4364ad71297549adf4d0e54292a2bf5f2373fc528f"
       },
@@ -849,18 +837,17 @@
       "required": false,
       "summary": "Fast-forward a clean local checkout after a pull request merge.",
       "tags": [
-        "local-checkout-sync",
-        "hooks",
-        "merge",
         "git",
-        "sync"
+        "checkout",
+        "sync",
+        "post-merge"
       ],
       "readme": "apps/local-checkout-sync/README.md",
       "prerequisites": [
         "git installed on PATH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-checkout-sync/app.json",
-      "manifest_sha256": "315655f63a98f2f158dbb894dc6e9ca52fbc976b68df3e04c2f203339c655ec6",
+      "manifest_sha256": "02c3f6de8b249a1508bef3d2a4df1193e447a474d3fc964016bd0930d111587c",
       "files": {
         "AGENTS.md": "f9c049730bc7a3e3ce8d535d4ea166aaaf88e35940af5580eff132e09e05910f"
       },
@@ -895,18 +882,17 @@
       "required": false,
       "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
       "tags": [
-        "local-worktree",
-        "workspace",
         "git-worktree",
         "isolation",
-        "guard"
+        "local-dev",
+        "branches"
       ],
       "readme": "apps/local-worktree/README.md",
       "prerequisites": [
         "git >= 2.25"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/local-worktree/app.json",
-      "manifest_sha256": "b48de273ab3345c25fc75837a6b28a574994250fef96411b22d98966119cbe6a",
+      "manifest_sha256": "f6a288526c011d8b4bd2245f0943fd12733fcff34488d2f61df3c2fd804c5000",
       "files": {
         "AGENTS.md": "ad0de307d12f8f99e2f2e4e1f195466dae9933f2f759437f6ab81afafeb8f577",
         "SKILL.md": "54db3030afc64f51f9799e229a7070f96f398726e3393cc90507beb6182fd3d5"
@@ -942,16 +928,15 @@
       "required": false,
       "summary": "Check package installs against OSV advisories and public registry metadata without API keys.",
       "tags": [
-        "guard",
-        "security",
         "supply-chain",
-        "osv",
-        "global"
+        "dependencies",
+        "vulnerabilities",
+        "osv"
       ],
       "readme": "apps/osv-pkg-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/osv-pkg-guard/app.json",
-      "manifest_sha256": "5517f1f3d92b265c4fbd1162a02f9ee463cb8f9f9b425fa5d27f5a0d8b8e291f",
+      "manifest_sha256": "ba251e89ad2fae5d60b4301ebccd0b24abbd422ad0a82d901861d2fb1c0d2438",
       "files": {
         "AGENTS.md": "e4d106dffe1c6d3cdbba7cb46229593af90e6de01c9b01b42fd3d67e5afbe8e1"
       },
@@ -989,18 +974,17 @@
       "required": false,
       "summary": "Assign configured pull request assignees after pull request creation.",
       "tags": [
-        "pr-auto-assign",
-        "hooks",
-        "pr",
+        "pull-requests",
         "assignees",
-        "automation"
+        "automation",
+        "workflow"
       ],
       "readme": "apps/pr-auto-assign/README.md",
       "prerequisites": [
         "delivery-gate host supporting host.forge_assign"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-auto-assign/app.json",
-      "manifest_sha256": "142dc84d77924bc9b057438369c32bb66afa07394c1a5a97113562ea9c60aa05",
+      "manifest_sha256": "26666c4f17ecee4180f8a4069f15c5b7d33162e05b7f86a0128518fdcaf03408",
       "files": {
         "AGENTS.md": "0a5fe5f3309795e151aca279cad706b02c09369fb5e5767efe507decb6fa32f3"
       },
@@ -1035,16 +1019,15 @@
       "required": false,
       "summary": "Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers.",
       "tags": [
-        "pr-policy",
-        "reviewer",
-        "hooks",
-        "policy",
-        "circuit-breaker"
+        "merge-policy",
+        "protected-paths",
+        "circuit-breaker",
+        "governance"
       ],
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "e13de202b223c63c2fd81c5a8cf1110a29093a1ab1d172c2f64ee32fb4afad39",
+      "manifest_sha256": "d2f76daaeea25d279335aff9754231d3f6fb09d9d047ff8f21d4a24cbb713424",
       "files": {
         "AGENTS.md": "6ba9371c515571ab53abbd5c8258989a7307ef823aeab898f771fcf02b99065e"
       },
@@ -1087,15 +1070,15 @@
       "required": false,
       "summary": "Plan and deliver single-domain vertical pull request slices with ordered foundation landing and parallel disjoint execution.",
       "tags": [
-        "skill",
-        "pr-slicing",
+        "pull-requests",
         "vertical-slices",
-        "global"
+        "planning",
+        "guidance"
       ],
       "readme": "apps/pr-slicing/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-slicing/app.json",
-      "manifest_sha256": "07d068f21134c5f430bca82b7914cf3f85f3a87e7972edb33c1d0e015e74ff1b",
+      "manifest_sha256": "bcc06fc31806211b4a081585ccb6b44f5398e3579678f711502f114687166d4e",
       "files": {
         "AGENTS.md": "3d1a9d6b797b6290a2cd76978946c3654a3bbbe7b263d755d60885c374fb3219",
         "SKILL.md": "82fd78c43cd7f65afd1b915def2d037fbcfb4e7a700dd98c744331a8c6ae18f4"
@@ -1118,16 +1101,15 @@
       "required": false,
       "summary": "Verify a merge or gate receipt before releasing a workspace.",
       "tags": [
-        "release-receipt-gate",
-        "hooks",
-        "release",
-        "receipt",
-        "gate"
+        "releases",
+        "receipts",
+        "verification",
+        "sandboxes"
       ],
       "readme": "apps/release-receipt-gate/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/release-receipt-gate/app.json",
-      "manifest_sha256": "d0ba0693891b74d55fb98eb8c10863e9686022689bfb24da0322227cffb249b7",
+      "manifest_sha256": "e2862d50c86c9ddfc43de690a3f0f5c2e30272e341a16e3623248ec1548657c9",
       "files": {
         "AGENTS.md": "80af4d7a3d2b007d83092cb4a3854790079a4c8cad93513acde64d6ada4f4eb3"
       },
@@ -1161,15 +1143,15 @@
       "required": false,
       "summary": "Deny tool access to .env files, *.pem certificates, and *.key files while allowing env templates.",
       "tags": [
-        "guard",
         "secrets",
-        "security",
-        "global"
+        "credentials",
+        "privacy",
+        "host-security"
       ],
       "readme": "apps/secrets-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/secrets-guard/app.json",
-      "manifest_sha256": "49887e90137b991ce823b8da1a2bbb41a25d4e768ef4b3bba48cc6524ae0e065",
+      "manifest_sha256": "5a31a79be6a89eac3f2de0cfd8916c8a278de180ddf4e4fb53026ceba5fa1b07",
       "files": {
         "AGENTS.md": "f95b8e42d70c5ed281429809d35b42c4328b49612542a90be1a5487a08a824f0"
       },
@@ -1191,15 +1173,15 @@
       "required": false,
       "summary": "Author, refactor, and audit Antigravity skill bundles with strict verb routing, progressive disclosure, and compliance checks.",
       "tags": [
-        "skill",
         "authoring",
         "documentation",
-        "global"
+        "templates",
+        "guidance"
       ],
       "readme": "apps/skill-authoring/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/skill-authoring/app.json",
-      "manifest_sha256": "4cd3be27b1b613009056dba25e4fc5e73c05b46a5e1a177f4ac1ddf6679c851c",
+      "manifest_sha256": "c23fd2872d2f9bae457ac886669f6fcd7884779c780ba17a3c9a7320f62b4863",
       "files": {
         "SKILL.md": "b75e23a549236aadedc42692ef9ec521d6ca7b4373450132aa6db07960a6d762",
         "references/templates-and-checklist.md": "2621ea2392c6effe785e2c8d6deaa14d0d22cf6713ee1bd3021ee50906a6b0b8"
@@ -1222,18 +1204,17 @@
       "required": false,
       "summary": "Guard package installations using Socket.dev behavioral and malware PURL analysis.",
       "tags": [
-        "guard",
-        "packages",
         "supply-chain",
-        "security",
-        "global"
+        "dependencies",
+        "malware",
+        "socket"
       ],
       "readme": "apps/socket-pkg-guard/README.md",
       "prerequisites": [
         "SOCKET_API_KEY"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/socket-pkg-guard/app.json",
-      "manifest_sha256": "b6c5e2928279528521a4b7f9ea67574151c6469f2988bf4850bf1d7d37e192de",
+      "manifest_sha256": "ac9cb6b5e0c1143cd7c79c623fc476e9b9317a8fc265323d922f5618ce6aeded",
       "files": {
         "AGENTS.md": "bcd7e6d47358f56765041a2f9b0ffa8bc5b28a2f1aeb368a3cbd14ae2e1366ff"
       },
@@ -1271,15 +1252,15 @@
       "required": false,
       "summary": "Deny tool access to ~/.ssh and .ssh credential paths while allowing ssh CLI invocations.",
       "tags": [
-        "guard",
         "ssh",
-        "security",
-        "global"
+        "credentials",
+        "privacy",
+        "host-security"
       ],
       "readme": "apps/ssh-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ssh-guard/app.json",
-      "manifest_sha256": "6718c84572670da1edfbdf4efdcb90b4537cd4b294a423cc1146262f40d7e7cb",
+      "manifest_sha256": "3fcd4b0e531bb7b994512c15344a23e58d560ba465e5b4cda0d59be9162b0584",
       "files": {
         "AGENTS.md": "a62c9a2d11ababdd812a0c422a074622a57e278c09561941e95625c5b3b0faed"
       },
@@ -1302,18 +1283,17 @@
       "required": false,
       "summary": "Manage staging branch registration, rollup commit verification, and direct staging push guards.",
       "tags": [
-        "staging-workflow",
-        "hooks",
-        "guard",
         "staging",
-        "rollup"
+        "release-branches",
+        "rollup",
+        "git"
       ],
       "readme": "apps/staging-workflow/README.md",
       "prerequisites": [
         "delivery-gate state directory"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
-      "manifest_sha256": "d9f263e7f40e2ceeefca93a5350f1c6b61385b7f130f25d703c75fce6deb22be",
+      "manifest_sha256": "270f43f1e8ed1b578d70afed27c8260a327cc16321ff3ceee415159acbe1b3ad",
       "files": {
         "AGENTS.md": "27e31703a4de5fdec068e3cd0db3784a740f22ec42e47ee6aecb263e392cb055"
       },
@@ -1347,16 +1327,15 @@
       "required": false,
       "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
       "tags": [
-        "starter",
-        "hooks",
         "template",
         "example",
-        "diff"
+        "diff-checks",
+        "onboarding"
       ],
       "readme": "apps/starter/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/starter/app.json",
-      "manifest_sha256": "5bd9990c5595d69ab3b427a545b4746da11d768919d4a4356ccfc69f17464351",
+      "manifest_sha256": "90365c170b5a4fe519679a01a189aba1c434adf9d0a49cf9a963cab18b63740b",
       "files": {
         "AGENTS.md": "0575fc63a2e4c5efb1698afa872bd2c593c9ede1f00b2d88363fd169f6512a0b"
       },
@@ -1391,16 +1370,15 @@
       "required": false,
       "summary": "Validate problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.",
       "tags": [
-        "task-spec",
-        "reviewer",
-        "guard",
-        "spec",
-        "validation"
+        "specifications",
+        "acceptance-criteria",
+        "quality",
+        "planning"
       ],
       "readme": "apps/task-spec/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/task-spec/app.json",
-      "manifest_sha256": "1953a02dd180b84e53e69d6a8e310d4702339eeb01c60ee4b97332ff351d447e",
+      "manifest_sha256": "ec571b3313e164390e60cd3998db6d2336be05aebc925764c05a65d6728e2560",
       "files": {
         "AGENTS.md": "6ffc447ae4fcd20b41d8d5766621d7a72c25bc261cc53703bdf55ae7dd744453"
       },
@@ -1434,16 +1412,15 @@
       "required": false,
       "summary": "Audit existing test suites and CI pipelines to specify behavior-preserving overhauls across any stack.",
       "tags": [
-        "skill",
         "testing",
         "audit",
         "ci",
-        "global"
+        "guidance"
       ],
       "readme": "apps/test-audit/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-audit/app.json",
-      "manifest_sha256": "c4083899f7f049eb4bea6d01350fa6db6bc73833ec2286a215f8358fe1fe732d",
+      "manifest_sha256": "2ef3741e3e75285a48773cc5c1eae511efb19756805159f828e8067058a9a7ed",
       "files": {
         "SKILL.md": "f3ff19c8d486432d5305fa419af8018a69d8bce53136fb6986bd50f0927f1252",
         "references/db-and-ci-contracts.md": "1cfaa7f6971408b500d26b76fe84f66a93070429aec39c89cbc9c0bbd18f2e4c",
@@ -1469,18 +1446,17 @@
       "required": false,
       "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
       "tags": [
-        "test-writer",
+        "testing",
         "tdd",
-        "reviewer",
-        "hooks",
-        "assertions"
+        "assertions",
+        "pull-requests"
       ],
       "readme": "apps/test-writer/README.md",
       "prerequisites": [
         "delivery-gate host supporting reverse-RPC callbacks (host.forge_compare, host.workspace_commit_log, host.workspace_compare)"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/test-writer/app.json",
-      "manifest_sha256": "a302880b00846c04aef6c360b07a654ca32f0060da9cf15c668ddcb93670be53",
+      "manifest_sha256": "b72d7dad0f19aada128406680870f5dca7742df67d2b4a709bad3166e03a4b60",
       "files": {
         "AGENTS.md": "1cded43deec7c967a24ba076dace8e5dfea24d483a4792e4e10cd892bb318464",
         "SKILL.md": "1341f4d03b70c621fa58dc33823347755f2388e7f6d55d281e7862495d4b9f91"
@@ -1526,16 +1502,15 @@
       "required": false,
       "summary": "Enforce a three-zone compositional UI primitive DAG and DESIGN.md token locks in under 50 ms across four stacks.",
       "tags": [
-        "skill",
         "ui",
         "architecture",
         "design-system",
-        "global"
+        "guidance"
       ],
       "readme": "apps/ui-architecture/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-architecture/app.json",
-      "manifest_sha256": "6b0f7f78a7ec78d9281701b126b50056d34f381990ec33052a423b6e3ee9bf17",
+      "manifest_sha256": "2dd6afc4aee058d45fabe3492416f4bc89afd606e07af97f14e4c7e853c81425",
       "files": {
         "SKILL.md": "1c5f7655e2254a0f7009a2a4d86a8d404c1f333970a76657e4a50c6904ec2eea",
         "references/stack-zone-linters.md": "6f562fdb56e85d125ee0d6ae648c721b2f0deba6130f4c76656cbb7f898d4193"
@@ -1558,16 +1533,15 @@
       "required": false,
       "summary": "Orchestrate end-to-end UI/UX redesigns and multi-screen rebuilds from Stitch DESIGN.md to millisecond-verified code.",
       "tags": [
-        "skill",
         "ui",
-        "design",
+        "redesign",
         "delivery",
-        "global"
+        "guidance"
       ],
       "readme": "apps/ui-delivery/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ui-delivery/app.json",
-      "manifest_sha256": "9e4290ad5fcaeab45782766091fd879ca6212a76a2c707449e17a4739c6637e6",
+      "manifest_sha256": "da4f3dd206a6a5fe0d4ebd40575a54af06812e090eba239f93f6f00375f77e7d",
       "files": {
         "SKILL.md": "a5716eda51b53e98198147346558026e33e5441efdf66f0a8a48a0dbaa4ea6d2",
         "references/anti-slop-archetypes.md": "43dab284f6652a821d5633c7d644e1e823cf0743f5c77c43d674c94c12710cc5"
@@ -1590,16 +1564,15 @@
       "required": false,
       "summary": "Block untrusted repository clones, enforce quarantine execution boundaries, and provide a hardened clone wrapper.",
       "tags": [
-        "untrusted-repo-guard",
-        "guard",
-        "security",
-        "clone",
-        "quarantine"
+        "supply-chain",
+        "git-clone",
+        "quarantine",
+        "host-security"
       ],
       "readme": "apps/untrusted-repo-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/untrusted-repo-guard/app.json",
-      "manifest_sha256": "efa5ceb2c3f2a85786457ad9ee87cba3481cac72e06a4346ddd84bd9bac250ff",
+      "manifest_sha256": "cf3b6ba9f9f026cbd4567ba05f5f8ac417def7931b3050257d8e6adb5782552c",
       "files": {
         "AGENTS.md": "c72dcec93e05b63a4747850ce8213b0a3f29c53eac4cac6f9d1f03150ae7eb68"
       },
@@ -1629,13 +1602,12 @@
   "presets": {
     "agent-devcontainers-github": {
       "version": 4,
-      "summary": "Configure agent-devcontainers-orchestrator workspaces with GitHub forge and docs-only path relaxation.",
+      "summary": "Runs repository work inside isolated devcontainer slots and merges pull requests on GitHub.",
       "tags": [
-        "agent-devcontainers-orchestrator",
+        "containers",
+        "devcontainers",
         "github",
-        "workspace",
-        "forge",
-        "devcontainer"
+        "isolation"
       ],
       "default_global": false,
       "readme": "presets/agent-devcontainers-github/README.md",
@@ -1647,17 +1619,16 @@
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
-      "sha256": "68f2e3b4bbcdb054b840fc4f8937a64387b41dd8183b7f59f9a2bf6782bd1f9f"
+      "sha256": "36944d933bbab043771dc51d3bec0d997611b5b2b7d474012bd1a88c1b9c6d3e"
     },
     "base-security": {
       "version": 4,
-      "summary": "Provide default global host and supply-chain security guards for `delivery-gate`.",
+      "summary": "Provides the default global security baseline for your machine and package installs.",
       "tags": [
         "security",
-        "global",
-        "guard",
-        "default-global",
-        "supply-chain"
+        "baseline",
+        "supply-chain",
+        "host-security"
       ],
       "default_global": true,
       "readme": "presets/base-security/README.md",
@@ -1670,19 +1641,19 @@
         "host-node-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/base-security/preset.json",
-      "sha256": "b9ad052f6ff8e7e065739400fd5f5e1e7486574df5ec2a2a1fc743f08c85601f",
+      "sha256": "a38381c66e851a8bd1c1bc044ce67506c6d63eee045107b17e09c22b06351733",
       "optional_apps": [
         "socket-pkg-guard"
       ]
     },
     "github-auto-review": {
       "version": 4,
-      "summary": "Require automated review on GitHub pull requests without human approval.",
+      "summary": "Adds automated pull request review checks to the default GitHub merge gate.",
       "tags": [
         "github",
-        "auto-review",
-        "reviewers",
-        "gates"
+        "automated-review",
+        "code-review",
+        "merge-checks"
       ],
       "default_global": false,
       "readme": "presets/github-auto-review/README.md",
@@ -1693,17 +1664,16 @@
         "auto-review"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-auto-review/preset.json",
-      "sha256": "d196bf0940f329a805f889950386747b9ec37d156885f333b7bef7d44d127133"
+      "sha256": "030a7d964f9b98523d362326ff0a2ff9de01343dba55e71ec5269ff45688c408"
     },
     "github-default": {
       "version": 4,
-      "summary": "Configure minimal GitHub forge, check-run, and merge policy gates.",
+      "summary": "Sets up essential CI checks, lint checks, and merge policies for GitHub repositories.",
       "tags": [
         "github",
-        "check-run",
-        "pr-policy",
-        "default",
-        "gates"
+        "ci",
+        "merge-policy",
+        "starter"
       ],
       "default_global": false,
       "readme": "presets/github-default/README.md",
@@ -1713,16 +1683,16 @@
         "pr-policy"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-default/preset.json",
-      "sha256": "28e960e885ff13481954a3e1c93a152d0347cddb77c51ff41ffc3a38442f8782"
+      "sha256": "eda340fdb59b2ff57062dc58e5bb0624e53a547596ec8fc87dfae1c00113e2d6"
     },
     "github-human-review": {
       "version": 4,
-      "summary": "Require passing GitHub check runs, merge policy, and human approval.",
+      "summary": "Requires at least one human pull request approval in addition to default GitHub checks.",
       "tags": [
         "github",
         "human-approval",
-        "reviewers",
-        "gates"
+        "code-review",
+        "merge-checks"
       ],
       "default_global": false,
       "readme": "presets/github-human-review/README.md",
@@ -1733,20 +1703,17 @@
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-human-review/preset.json",
-      "sha256": "91101ac07695b16e22c8b19cfba8f1832c898c1bd633b5ac0924590639f26811"
+      "sha256": "54e4530100b4a1f8ac7b77595163670e6e243c5728bf1155cc2e3af67b82e4fd"
     },
     "github-strict": {
       "version": 4,
-      "summary": "Require GitHub defaults, pull request slicing, diff budgets, and test-writer validation.",
+      "summary": "Combines GitHub CI checks, small pull request slicing, diff limits, and test-first verification.",
       "tags": [
         "github",
         "strict",
         "ci",
-        "lint",
-        "pr-slicing",
-        "diff-budget",
-        "test-writer",
-        "gates"
+        "testing",
+        "diff-size"
       ],
       "default_global": false,
       "readme": "presets/github-strict/README.md",
@@ -1759,17 +1726,16 @@
         "test-writer"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-strict/preset.json",
-      "sha256": "7296e59b098ac9203198201bb65400a7b4745301fdbb4c69973d22c856c369ad"
+      "sha256": "7bbc664330dd0634d41e52317d07ee58a950e9c0ef2586fb1fb45e5bb54ae672"
     },
     "local-worktree-github": {
       "version": 4,
-      "summary": "Configure local-worktree workspaces with GitHub forge and docs-only path relaxation.",
+      "summary": "Runs repository work in isolated local git worktrees and merges pull requests on GitHub.",
       "tags": [
-        "local-worktree",
+        "git-worktree",
+        "local-dev",
         "github",
-        "workspace",
-        "forge",
-        "git-worktree"
+        "isolation"
       ],
       "default_global": false,
       "readme": "presets/local-worktree-github/README.md",
@@ -1781,16 +1747,16 @@
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
-      "sha256": "f9a98a3619108f8b5436d6e6322ef46f8e99482227f210a650b7d45c1aac5633"
+      "sha256": "a78f2e33857628efd4de21556a563147dcbae82ab00723b6ce4941f67c05b650"
     },
     "pr-slicing": {
       "version": 4,
-      "summary": "Compose single-domain pull request slicing guidance with automated vertical-slice volume enforcement.",
+      "summary": "Pairs single-domain pull request slicing guidance with automated diff-size limits.",
       "tags": [
-        "pr-slicing",
-        "diff-budget",
+        "pull-requests",
         "vertical-slices",
-        "review"
+        "diff-size",
+        "code-quality"
       ],
       "default_global": false,
       "readme": "presets/pr-slicing/README.md",
@@ -1799,7 +1765,7 @@
         "diff-budget"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/pr-slicing/preset.json",
-      "sha256": "76dc94092f65bb43dcf98af5f88465e2a9296c456cd6d69eb6c2e33a2254f0b0"
+      "sha256": "7108c737700f3967b9d596ad07b5b5aaff9e6f6d5814ca3bca08046aabe7787b"
     }
   }
 }

@@ -24,11 +24,10 @@
   },
   "summary": "Guard host execution of JavaScript and TypeScript runtimes while exempting isolated container MCP exec tools.",
   "tags": [
-    "guard",
-    "node",
     "javascript",
-    "security",
-    "global"
+    "typescript",
+    "node",
+    "host-security"
   ],
   "license": "MIT",
   "env_allowlist": [],

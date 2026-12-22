@@ -18,11 +18,10 @@
   },
   "summary": "Evaluate automated pull request review verdicts from native GitHub pull request reviews and check runs.",
   "tags": [
-    "auto-review",
-    "reviewer",
+    "code-review",
     "automated-review",
-    "pr",
-    "gate"
+    "pull-requests",
+    "merge-checks"
   ],
   "license": "MIT",
   "env_allowlist": [],

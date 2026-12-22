@@ -14,10 +14,9 @@
   "summary": "Validate Linear issue references and synchronize staging plan tickets via Linear GraphQL.",
   "tags": [
     "linear",
-    "tracker",
     "issues",
-    "graphql",
-    "tickets"
+    "tickets",
+    "planning"
   ],
   "license": "MIT",
   "env_allowlist": [

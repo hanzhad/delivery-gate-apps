@@ -1,14 +1,18 @@
 # test-audit
 
-Pure static skill defining forensic audit invariants for behavior-preserving test-suite and CI pipeline overhauls.
+Guidance skill for auditing existing test suites and CI pipelines before behavior-preserving cleanup.
 
-## Contents
+## Why It Helps
 
-- `SKILL.md`: Audit boundaries and runtime tier disposition table.
-- `references/db-and-ci-contracts.md`: Database isolation and CI pipeline contract checks.
-- `references/ledger-and-waves.md`: Audit ledger schema and staged overhaul waves.
+Finds slow, fragile, redundant, or vacuous tests and structures safe overhaul waves without losing coverage.
 
-## Installation
+## What It Includes
+
+- `SKILL.md`: audit boundaries and test-tier disposition table.
+- `references/db-and-ci-contracts.md`: database isolation and CI contract checks.
+- `references/ledger-and-waves.md`: audit ledger format and staged overhaul waves.
+
+## Install
 
 ```sh
 delivery-gate app install -g test-audit

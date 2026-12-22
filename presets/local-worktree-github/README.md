@@ -1,29 +1,23 @@
 # local-worktree-github
 
-Configure local-worktree workspaces with GitHub forge and docs-only path relaxation.
+Runs repository work in isolated local git worktrees and merges pull requests on GitHub.
 
-## When to Use
+## Why It Helps
 
-Use this preset when repositories run in local `git worktree` checkouts and merge pull requests on GitHub.
+Separates active edits from your main checkout without requiring containers. Documentation-only changes skip code checks automatically.
 
-## Required Apps
+## What It Installs
 
-- `local-worktree`
-- `github`
+- `local-worktree`: isolated git worktrees and checkout write guards.
+- `github`: GitHub pull request integration and workflow-file protection.
 
-## What It Configures
-
-- Enables `apps.local-worktree` (`workspace` and `guard`).
-- Enables `apps.github` (`forge` and `guard`) with `approve_on_merge` set to `true`.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, and `roles.tracker`.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "kind": "repo",
   "repo": "acme/demo",
   "default_branch": "main",

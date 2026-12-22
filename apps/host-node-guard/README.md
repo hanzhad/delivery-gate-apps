@@ -1,33 +1,19 @@
 # host-node-guard
 
-Executable global and project guard that controls host execution of JavaScript and TypeScript runtimes.
+Controls running Node.js, npm, npx, yarn, pnpm, bun, and deno directly on your host machine.
 
-## Behavior
+## Why It Helps
 
-- Guards `node`, `npm`, `npx`, `yarn`, `pnpm`, `bun`, and `deno` on host shell tools (`Bash`, `run_command`, `Shell`).
-- Inspects every unwrapped shell segment, including chained commands, `env` wrappers, Windows `.exe`/`.cmd`/`.bat`/`.ps1` shims, and quoted absolute paths.
-- Returns `ask` by default, or `deny` when configured with `mode: "deny"`.
-- Exempts container MCP execution tools (`exec`, `slot_exec`, any `mcp_*` tool, and wrapped `call_mcp_tool` calls to exempt tools) and ignores non-exec tools.
+Prompts or blocks host JavaScript and TypeScript runtime calls while allowing them inside isolated container slots.
 
-## Options
+## Common Options
 
-| Option | Type | Default | Description |
-|---|---|---|---|
-| `mode` | `"ask" \| "deny"` | `"ask"` | Decision returned when a guarded runtime runs on the host. |
-| `binaries` | `string[]` | `["node", "npm", "npx", "yarn", "pnpm", "bun", "deno"]` | Runtime binary names guarded on host shell tools. |
-| `exempt_tools` | `string[]` | `["exec", "slot_exec"]` | Additional tool names exempt from host runtime blocking. |
+- `mode`: `"ask"` (default) or `"deny"`.
+- `binaries`: list of runtime names guarded on the host.
+- `exempt_tools`: container execution tools exempt from host checks.
 
-## Configuration
+## Install
 
-Enable `host-node-guard` globally in `$DELIVERY_GATE_HOME/config.json` or per repository in `.delivery-gate/config.json`:
-
-```json
-{
-  "version": 4,
-  "apps": {
-    "host-node-guard": {
-      "mode": "ask"
-    }
-  }
-}
+```sh
+delivery-gate app install -g host-node-guard
 ```

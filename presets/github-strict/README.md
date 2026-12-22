@@ -1,27 +1,18 @@
 # github-strict
 
-Require GitHub defaults, pull request slicing, diff budgets, and test-writer validation.
+Combines GitHub CI checks, small pull request slicing, diff limits, and test-first verification.
 
-## When to Use
+## Why It Helps
 
-Use this preset when a repository requires strict CI, lint, slicing, size budget, merge policy, and test-writer gates before merge.
+Keeps pull requests focused, small, and tested before they reach review or merge.
 
-## Required Apps
+## What It Installs
 
-- `github`
-- `check-run`
-- `pr-policy`
-- `pr-slicing`
-- `diff-budget`
-- `test-writer`
+- Inherits `github-default` (`github`, `check-run`, `pr-policy`).
+- Inherits `pr-slicing` (`pr-slicing`, `diff-budget`).
+- `test-writer`: requires test-first commits and intact assertions.
 
-## What It Configures
-
-- Inherits `official/github-default` and `official/pr-slicing`.
-- Sets `apps.pr-policy.max_review_rejections` to `3`.
-- Enables `apps.test-writer` as a reviewer.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 

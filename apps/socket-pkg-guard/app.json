@@ -21,11 +21,10 @@
   },
   "summary": "Guard package installations using Socket.dev behavioral and malware PURL analysis.",
   "tags": [
-    "guard",
-    "packages",
     "supply-chain",
-    "security",
-    "global"
+    "dependencies",
+    "malware",
+    "socket"
   ],
   "license": "MIT",
   "env_allowlist": [

@@ -13,8 +13,7 @@
   "summary": "Install Claude Code plugin hooks, MCP servers, and per-project rule projections for delivery-gate.",
   "tags": [
     "claude-code",
-    "harness",
-    "hooks",
+    "ide-plugin",
     "mcp",
     "rules"
   ],

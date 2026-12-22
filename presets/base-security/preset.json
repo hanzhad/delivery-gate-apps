@@ -2,10 +2,9 @@
   "version": 4,
   "tags": [
     "security",
-    "global",
-    "guard",
-    "default-global",
-    "supply-chain"
+    "baseline",
+    "supply-chain",
+    "host-security"
   ],
   "apps": {
     "engine-self-protection": {},

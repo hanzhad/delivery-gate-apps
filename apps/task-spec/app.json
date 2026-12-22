@@ -11,11 +11,10 @@
   "counts_toward_breaker": false,
   "summary": "Validate problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.",
   "tags": [
-    "task-spec",
-    "reviewer",
-    "guard",
-    "spec",
-    "validation"
+    "specifications",
+    "acceptance-criteria",
+    "quality",
+    "planning"
   ],
   "license": "MIT",
   "env_allowlist": [],

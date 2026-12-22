@@ -1,48 +1,23 @@
 # linear
 
-`linear` implements `TrackerPort` for Linear issues using the Linear GraphQL API.
+Validates Linear issue references on pull requests and keeps staging plan tickets in sync.
 
-## Provides
+## Why It Helps
 
-- `tracker`: `tracker.health`, `tracker.extract_refs`, `tracker.validate_open`, `tracker.ensure_plan_tickets` (capability `plan_sync`).
+Links pull requests directly to Linear issues so teams can track delivery without manual updates.
 
 ## Prerequisites
 
-- Set `LINEAR_API_KEY` in `<repo>/.delivery-gate/.env` or the process environment.
-- Use Python 3.10+ (when running from source) or the standalone binary.
+- Set `LINEAR_API_KEY` in your repository credentials file or environment.
 
-## Options
+## Common Options
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `teams` | `string[]` | `["*"]` | Allowed Linear team key prefixes. |
-| `default_team` | `string` | first team | Team key used when creating new plan issues. |
-| `required` | `boolean` | `true` | Require at least one valid open Linear issue reference. |
+- `teams`: allowed Linear team key prefixes (default `["*"]`).
+- `default_team`: team key used when creating new plan tickets.
+- `required`: require at least one valid open Linear issue reference (default `true`).
 
-## Configuration Example
-
-```json
-{
-  "version": 3,
-  "kind": "repo",
-  "repo": "acme/demo",
-  "default_branch": "main",
-  "apps": {
-    "linear": {
-      "teams": ["ENG"],
-      "default_team": "ENG",
-      "required": true
-    }
-  }
-}
-```
-
-## Run Locally
-
-1. Start the stdio loop from the repository root.
+## Install
 
 ```sh
-python3 apps/linear/linear_app.py --stdio
+delivery-gate app install linear
 ```
-
-2. Send `initialize`, `tracker.*`, and `shutdown` NDJSON frames on `stdin`.

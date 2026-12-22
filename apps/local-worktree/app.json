@@ -10,11 +10,10 @@
   ],
   "summary": "Manage isolated git worktrees, session leases, filesystem tools, and checkout write guards.",
   "tags": [
-    "local-worktree",
-    "workspace",
     "git-worktree",
     "isolation",
-    "guard"
+    "local-dev",
+    "branches"
   ],
   "license": "MIT",
   "env_allowlist": [],

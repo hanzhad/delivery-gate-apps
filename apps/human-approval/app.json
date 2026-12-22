@@ -16,11 +16,10 @@
   },
   "summary": "Require non-bot human pull request approvals on the current head commit.",
   "tags": [
-    "human-approval",
-    "reviewer",
+    "code-review",
     "approvals",
-    "pr",
-    "gate"
+    "pull-requests",
+    "sign-off"
   ],
   "license": "MIT",
   "env_allowlist": [],

@@ -58,11 +58,10 @@
   },
   "summary": "Enforce [test-writer] commit separation, non-commented assertions, and post-test-writer integrity.",
   "tags": [
-    "test-writer",
+    "testing",
     "tdd",
-    "reviewer",
-    "hooks",
-    "assertions"
+    "assertions",
+    "pull-requests"
   ],
   "license": "MIT",
   "artifacts": {

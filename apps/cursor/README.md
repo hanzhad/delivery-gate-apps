@@ -1,28 +1,24 @@
 # cursor
 
-`cursor` installs `delivery-gate` hooks and MCP server entries into `~/.cursor/` and projects per-project `.mdc` rules.
+Installs `delivery-gate` hooks, MCP servers, and per-project `.mdc` rules for Cursor.
 
-## Provides
+## Why It Helps
 
-- `harness`: `harness.install`, `harness.check`, `harness.uninstall`, `harness.sync_rules`.
+Connects Cursor directly to your merge-gate policies and keeps project rules synchronized inside `.cursor/`.
+
+## What It Installs
+
+- MCP server entries (`delivery-gate-ro`, `delivery-gate-rw`) merged into `mcp.json`.
+- `preToolUse` and `stop` hooks merged into `hooks.json`.
+- Per-project `.mdc` rules and skills synced under `.cursor/`.
 
 ## Prerequisites
 
-- `delivery-gate` binary installed under `$DELIVERY_GATE_HOME/bin`.
-- Python 3.10+ (when running from source) or the standalone binary.
+- `delivery-gate` installed in `$DELIVERY_GATE_HOME/bin`.
 
-## Installed Files and Rule Projection
-
-- `mcp.json` (`delivery-gate-ro`, `delivery-gate-rw` merged into `mcpServers`)
-- `hooks.json` (`preToolUse` and `stop` hooks merged into `hooks`)
-- `harness.sync_rules` writes `<project>/.cursor/rules/dg-<app>.mdc` (`alwaysApply: true`) and `<project>/.cursor/skills/dg-<app>/SKILL.md` with `<!-- delivery-gate:managed app=<app> -->`, refusing symlinks and unmanaged files.
-
-## Run Locally
-
-1. Start the stdio harness loop from the repository root.
+## Install
 
 ```sh
-python3 apps/cursor/cursor_app.py --stdio
+delivery-gate app install -g cursor
+delivery-gate rules sync
 ```
-
-2. Send `initialize`, `harness.install`, `harness.check`, `harness.uninstall`, or `harness.sync_rules` NDJSON frames on `stdin`.

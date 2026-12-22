@@ -36,11 +36,10 @@
   },
   "summary": "Enforce line and byte budgets across zero, test, and production diff buckets.",
   "tags": [
-    "diff-budget",
-    "reviewer",
-    "hooks",
-    "size",
-    "diff"
+    "diff-size",
+    "code-quality",
+    "pull-requests",
+    "limits"
   ],
   "license": "MIT",
   "env_allowlist": [],

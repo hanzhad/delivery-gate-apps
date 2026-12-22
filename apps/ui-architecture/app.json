@@ -13,11 +13,10 @@
   ],
   "summary": "Enforce a three-zone compositional UI primitive DAG and DESIGN.md token locks in under 50 ms across four stacks.",
   "tags": [
-    "skill",
     "ui",
     "architecture",
     "design-system",
-    "global"
+    "guidance"
   ],
   "license": "MIT",
   "artifacts": {},

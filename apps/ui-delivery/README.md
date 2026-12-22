@@ -1,13 +1,17 @@
 # ui-delivery
 
-Pure static skill coordinating four-wave UI/UX redesigns and rebuilds from `DESIGN.md` staging to parity-verified code.
+Guidance skill for running structured UI/UX redesigns and multi-screen rebuilds from `DESIGN.md` to verified code.
 
-## Contents
+## Why It Helps
 
-- `SKILL.md`: Four-wave protocol and execution boundaries.
-- `references/anti-slop-archetypes.md`: Layout archetypes and parity verification rules.
+Breaks large visual rebuilds into predictable waves with clear layout archetypes and parity checks.
 
-## Installation
+## What It Includes
+
+- `SKILL.md`: four-wave delivery workflow and execution boundaries.
+- `references/anti-slop-archetypes.md`: layout archetypes and parity verification rules.
+
+## Install
 
 ```sh
 delivery-gate app install -g ui-delivery

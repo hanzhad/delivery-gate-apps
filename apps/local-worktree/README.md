@@ -1,42 +1,21 @@
 # local-worktree
 
-`local-worktree` implements `WorkspacePort` and checkout guard rules using `git worktree` and pure Python stdlib.
+Manages isolated local `git worktree` directories and protects your main checkout from direct edits.
 
-## Provides
+## Why It Helps
 
-- `workspace`: `workspace.resolve_project_root`, `workspace.writable_roots`, `workspace.acquire`, `workspace.resume`, `workspace.status`, `workspace.verify_session_lease`, `workspace.exec`, `workspace.fs_read`, `workspace.fs_grep`, `workspace.fs_glob`, `workspace.fs_diff`, `workspace.fs_write`, `workspace.fs_edit`, `workspace.park`, `workspace.release`.
-- `guard`: `guard.eval` (protects `local-leases` state files and blocks direct writes to the host checkout).
+Gives you isolated working directories on your own machine with no container runtime required.
 
 ## Prerequisites
 
-- `git >= 2.25` on `PATH`.
-- Python 3.10+ (when running from source) or the standalone binary.
+- `git` 2.25 or newer on `PATH`.
 
-## Options
+## Common Options
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `worktrees_dir` | `string` | `$PR_GATE_STATE_DIR/worktrees` | Directory that stores isolated worktrees. |
+- `worktrees_dir`: directory used to store isolated worktrees (default `$PR_GATE_STATE_DIR/worktrees`).
 
-## Configuration Example
-
-```json
-{
-  "version": 3,
-  "apps": {
-    "workspace": {
-      "app": "local-worktree"
-    }
-  }
-}
-```
-
-## Run Locally
-
-1. Start the stdio loop from the repository root.
+## Install
 
 ```sh
-python3 apps/local-worktree/local_worktree.py --stdio
+delivery-gate app install local-worktree
 ```
-
-2. Send `initialize`, `workspace.*`, `guard.eval`, and `shutdown` NDJSON frames on `stdin`.

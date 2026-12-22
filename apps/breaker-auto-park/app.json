@@ -9,11 +9,10 @@
   ],
   "summary": "Park the active workspace when gate evaluation trips the circuit breaker.",
   "tags": [
-    "breaker-auto-park",
-    "hooks",
     "circuit-breaker",
-    "workspace",
-    "park"
+    "safety",
+    "automation",
+    "sandboxes"
   ],
   "license": "MIT",
   "env_allowlist": [],

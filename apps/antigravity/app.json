@@ -15,10 +15,9 @@
   "summary": "Install the Antigravity plugin bundle, MCP server definitions, and standalone guard binary.",
   "tags": [
     "antigravity",
-    "harness",
-    "plugin",
+    "ide-plugin",
     "mcp",
-    "guard"
+    "rules"
   ],
   "license": "MIT",
   "env_allowlist": [

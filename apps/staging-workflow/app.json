@@ -10,11 +10,10 @@
   ],
   "summary": "Manage staging branch registration, rollup commit verification, and direct staging push guards.",
   "tags": [
-    "staging-workflow",
-    "hooks",
-    "guard",
     "staging",
-    "rollup"
+    "release-branches",
+    "rollup",
+    "git"
   ],
   "license": "MIT",
   "env_allowlist": [],

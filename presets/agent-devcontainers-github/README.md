@@ -1,29 +1,23 @@
 # agent-devcontainers-github
 
-Configure agent-devcontainers-orchestrator workspaces with GitHub forge and docs-only path relaxation.
+Runs repository work inside isolated devcontainer slots and merges pull requests on GitHub.
 
-## When to Use
+## Why It Helps
 
-Use this preset when repositories run inside `agent-devcontainers-orchestrator` container slots and merge pull requests on GitHub.
+Keeps edits, builds, and tests off your host machine while connecting pull request checks to GitHub. Documentation-only changes skip code checks automatically.
 
-## Required Apps
+## What It Installs
 
-- `agent-devcontainers-orchestrator`
-- `github`
+- `agent-devcontainers-orchestrator`: isolated container slots and command guards.
+- `github`: GitHub pull request integration and workflow-file protection.
 
-## What It Configures
-
-- Enables `apps.agent-devcontainers-orchestrator` (`workspace` and `guard`).
-- Enables `apps.github` (`forge` and `guard`) with `approve_on_merge` set to `true`.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` that disables `ci`, `lint`, `test-writer`, and `roles.tracker`.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "kind": "repo",
   "repo": "acme/demo",
   "default_branch": "main",

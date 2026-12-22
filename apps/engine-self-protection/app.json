@@ -14,10 +14,10 @@
   "required": true,
   "summary": "Protect delivery-gate configuration, state, harness paths, and administrative mutations from unauthorized agent changes.",
   "tags": [
-    "guard",
-    "security",
-    "global",
-    "system"
+    "self-protection",
+    "tamper-defense",
+    "host-security",
+    "integrity"
   ],
   "license": "MIT",
   "guard": {

@@ -13,11 +13,10 @@
   ],
   "summary": "Audit existing test suites and CI pipelines to specify behavior-preserving overhauls across any stack.",
   "tags": [
-    "skill",
     "testing",
     "audit",
     "ci",
-    "global"
+    "guidance"
   ],
   "license": "MIT",
   "artifacts": {},

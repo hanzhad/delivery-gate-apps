@@ -11,10 +11,9 @@
   "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
   "tags": [
     "github",
-    "pr",
-    "forge",
-    "guard",
-    "merge"
+    "pull-requests",
+    "merge-control",
+    "workflow-safety"
   ],
   "license": "MIT",
   "env_allowlist": [

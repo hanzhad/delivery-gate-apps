@@ -1,12 +1,16 @@
 # ssh-guard
 
-Declarative global and project guard that blocks tool access to `~/.ssh` and `.ssh` credential paths.
+Blocks tool access to local SSH credential directories and private keys while allowing normal `ssh` commands.
 
-## Behavior
+## Why It Helps
 
-- Denies tool arguments that reference `~/.ssh`, `.ssh`, `~/.ssh/...`, or `.ssh/...` paths.
-- Ignores plain `ssh user@host` CLI commands that do not reference `.ssh` paths.
-- Ships zero binaries and evaluates purely through `guard.ask_rules`.
+Protects your SSH keys from accidental reads or edits without breaking everyday remote connections.
+
+## How It Works
+
+- Blocks tool arguments targeting user or repository SSH credential folders.
+- Allows plain `ssh user@host` commands that do not inspect key files.
+- Runs as a declarative rule set with zero background processes or executable binaries.
 
 ## Configuration
 
@@ -14,7 +18,7 @@ Enable `ssh-guard` globally in `$DELIVERY_GATE_HOME/config.json` or per reposito
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "ssh-guard": {}
   }

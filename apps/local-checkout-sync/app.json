@@ -9,11 +9,10 @@
   ],
   "summary": "Fast-forward a clean local checkout after a pull request merge.",
   "tags": [
-    "local-checkout-sync",
-    "hooks",
-    "merge",
     "git",
-    "sync"
+    "checkout",
+    "sync",
+    "post-merge"
   ],
   "license": "MIT",
   "env_allowlist": [],

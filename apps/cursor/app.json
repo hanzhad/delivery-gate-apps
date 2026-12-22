@@ -13,8 +13,7 @@
   "summary": "Install Cursor hooks, MCP server definitions, and per-project .mdc rule projections for delivery-gate.",
   "tags": [
     "cursor",
-    "harness",
-    "hooks",
+    "ide-plugin",
     "mcp",
     "rules"
   ],

@@ -13,10 +13,10 @@
   ],
   "summary": "Plan and deliver single-domain vertical pull request slices with ordered foundation landing and parallel disjoint execution.",
   "tags": [
-    "skill",
-    "pr-slicing",
+    "pull-requests",
     "vertical-slices",
-    "global"
+    "planning",
+    "guidance"
   ],
   "license": "MIT",
   "artifacts": {},

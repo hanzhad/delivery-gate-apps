@@ -1,25 +1,17 @@
 # github-auto-review
 
-Require automated review on GitHub pull requests without human approval.
+Adds automated pull request review checks to the default GitHub merge gate.
 
-## When to Use
+## Why It Helps
 
-Use this preset when pull requests require `github-default` gates and `auto-review` without human approval.
+Lets trusted review bots approve pull requests without blocking on manual human sign-off. Low-risk documentation updates can pass when review checks are skipped.
 
-## Required Apps
+## What It Installs
 
-- `github`
-- `check-run`
-- `pr-policy`
-- `auto-review`
+- Inherits `github-default` (`github`, `check-run`, `pr-policy`).
+- `auto-review`: verifies automated review approvals or trusted check runs.
 
-## What It Configures
-
-- Inherits `official/github-default`.
-- Enables `apps.auto-review`.
-- Adds a `docs-only` path rule for `*.md`, `**/*.md`, and `docs/**` setting `apps.auto-review.allow_skipped_low_risk` to `true`.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 

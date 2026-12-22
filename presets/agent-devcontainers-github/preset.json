@@ -1,11 +1,10 @@
 {
   "version": 4,
   "tags": [
-    "agent-devcontainers-orchestrator",
+    "containers",
+    "devcontainers",
     "github",
-    "workspace",
-    "forge",
-    "devcontainer"
+    "isolation"
   ],
   "apps": {
     "agent-devcontainers-orchestrator": {},

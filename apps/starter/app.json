@@ -9,11 +9,10 @@
   ],
   "summary": "Provide a neutral hook template that echoes event metadata and checks diff lines for forbidden substrings.",
   "tags": [
-    "starter",
-    "hooks",
     "template",
     "example",
-    "diff"
+    "diff-checks",
+    "onboarding"
   ],
   "license": "MIT",
   "env_allowlist": [],
