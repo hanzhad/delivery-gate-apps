@@ -21,6 +21,7 @@ func withQuarantineLock(stateDir string, fn func() error) error {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil { _ = f.Close(); defer func() { _ = os.Remove(lockPath) }(); return fn() }
 		if !errors.Is(err, os.ErrExist) { return err }
+		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 30*time.Second { _ = os.Remove(lockPath); continue }
 		if time.Now().After(deadline) { return errors.New("quarantine lock timeout") }
 		time.Sleep(10 * time.Millisecond)
 	}

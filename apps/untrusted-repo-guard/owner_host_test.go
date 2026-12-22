@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestGuardBareTrustedOwnerBoundToDefaultHost(t *testing.T) {
@@ -265,5 +266,37 @@ func TestQuarantineConcurrentUpdatesPreserveAllEntries(t *testing.T) {
 	}
 	if len(doc.Entries) != n {
 		t.Fatalf("expected %d persisted quarantine entries, got %d", n, len(doc.Entries))
+	}
+}
+
+func TestQuarantineReclaimsStaleLockFile(t *testing.T) {
+	stateDir := t.TempDir()
+	lockDir := filepath.Join(stateDir, "untrusted-repo-guard")
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		t.Fatalf("mkdir lockDir: %v", err)
+	}
+	lockPath := filepath.Join(lockDir, "quarantine.json.lock")
+	if err := os.WriteFile(lockPath, nil, 0o600); err != nil {
+		t.Fatalf("write stale lock: %v", err)
+	}
+	oldTime := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(lockPath, oldTime, oldTime); err != nil {
+		t.Fatalf("chtimes stale lock: %v", err)
+	}
+
+	repoDir := filepath.Join(t.TempDir(), "stale-repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatalf("mkdir repoDir: %v", err)
+	}
+	res := scanResult{
+		Status:   "SUSPICIOUS",
+		Findings: []scanFinding{{Rule: "INSTALL_HOOKS", Path: "package.json", Message: "postinstall"}},
+	}
+	if err := quarantineTarget(stateDir, repoDir, repoDir, "https://evil.example/o/stale", res); err != nil {
+		t.Fatalf("expected stale lock to be reclaimed, got error: %v", err)
+	}
+	doc, exists, err := loadQuarantine(stateDir)
+	if err != nil || !exists || len(doc.Entries) != 1 {
+		t.Fatalf("expected 1 persisted entry after stale lock reclaim, got exists=%v err=%v len=%d", exists, err, len(doc.Entries))
 	}
 }
