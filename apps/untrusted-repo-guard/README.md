@@ -15,3 +15,5 @@ delivery-gate app run untrusted-repo-guard scan <dir> --quarantine
 delivery-gate app run untrusted-repo-guard quarantine-list
 delivery-gate app run untrusted-repo-guard unquarantine <dir> --confirm-owner
 ```
+
+Quarantine state updates synchronize through an OS-kernel exclusive file lock (`flock` on Unix, `LockFileEx` on Windows).
