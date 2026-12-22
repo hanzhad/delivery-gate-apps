@@ -38,26 +38,18 @@ func appServeOpts(a *untrustedRepoGuardApp) []sdk.ServeOption {
 	}
 }
 func newApp() *untrustedRepoGuardApp {
-	return &untrustedRepoGuardApp{defaultOpts: map[string]any{}, scanner: func(_ context.Context, _ string, _ map[string]any) (scanResult, error) {
-		return scanResult{Status: "CLEAN", Findings: []scanFinding{}}, nil
-	}}
+	return &untrustedRepoGuardApp{defaultOpts: map[string]any{}, scanner: func(_ context.Context, _ string, _ map[string]any) (scanResult, error) { return scanResult{Status: "CLEAN", Findings: []scanFinding{}}, nil }}
 }
-func (a *untrustedRepoGuardApp) setScanner(fn func(context.Context, string, map[string]any) (scanResult, error)) {
-	if fn != nil { a.scanner = fn }
-}
+func (a *untrustedRepoGuardApp) setScanner(fn func(context.Context, string, map[string]any) (scanResult, error)) { if fn != nil { a.scanner = fn } }
 func (a *untrustedRepoGuardApp) Initialize(_ context.Context, params map[string]any) error {
 	a.defaultOpts = map[string]any{}
 	maps.Copy(a.defaultOpts, asMap(asMap(params["config"])["options"]))
 	if sd := strings.TrimSpace(asStr(asMap(params["env"])["state_dir"])); sd != "" { a.stateDir = sd }
 	return nil
 }
-func (a *untrustedRepoGuardApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) {
-	return map[string]any{"ok": true, "app": "untrusted-repo-guard", "version": "0.1.0"}, nil
-}
+func (a *untrustedRepoGuardApp) Health(_ context.Context, _ map[string]any) (map[string]any, error) { return map[string]any{"ok": true, "app": "untrusted-repo-guard", "version": "0.1.0"}, nil }
 func (a *untrustedRepoGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.GuardResult, error) {
-	opts := map[string]any{}
-	maps.Copy(opts, a.defaultOpts)
-	maps.Copy(opts, asMap(params["options"]))
+	opts := map[string]any{}; maps.Copy(opts, a.defaultOpts); maps.Copy(opts, asMap(params["options"]))
 	return a.evalGuard(ctx, params, opts)
 }
 func (a *untrustedRepoGuardApp) resolveStateDir(event map[string]any) string {
@@ -65,26 +57,13 @@ func (a *untrustedRepoGuardApp) resolveStateDir(event map[string]any) string {
 	if home := strings.TrimSpace(os.Getenv("DELIVERY_GATE_HOME")); home != "" { return filepath.Join(home, "state") }
 	return ""
 }
-func asMap(v any) map[string]any {
-	if m, ok := v.(map[string]any); ok && m != nil { return m }
-	return map[string]any{}
-}
-func asStr(v any) string {
-	if s, ok := v.(string); ok { return s }
-	if v == nil { return "" }
-	return fmt.Sprint(v)
-}
+func asMap(v any) map[string]any { if m, ok := v.(map[string]any); ok && m != nil { return m }; return map[string]any{} }
+func asStr(v any) string { if s, ok := v.(string); ok { return s }; if v == nil { return "" }; return fmt.Sprint(v) }
 func asStrSlice(v any) []string {
 	if s, ok := v.([]string); ok { return append([]string(nil), s...) }
-	arr, _ := v.([]any)
-	out := make([]string, 0, len(arr))
-	for _, item := range arr {
-		if s := strings.TrimSpace(asStr(item)); s != "" { out = append(out, s) }
-	}
+	arr, _ := v.([]any); out := make([]string, 0, len(arr))
+	for _, item := range arr { if s := strings.TrimSpace(asStr(item)); s != "" { out = append(out, s) } }
 	return out
 }
-func boolOpt(opts map[string]any, key string, def bool) bool {
-	if b, ok := opts[key].(bool); ok { return b }
-	return def
-}
+func boolOpt(opts map[string]any, key string, def bool) bool { if b, ok := opts[key].(bool); ok { return b }; return def }
 func main() { a := newApp(); os.Exit(sdk.RunCLI(a, appMeta(), os.Args[1:], os.Stdin, os.Stdout, appServeOpts(a)...)) }

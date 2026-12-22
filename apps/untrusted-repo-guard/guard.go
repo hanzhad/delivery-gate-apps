@@ -11,7 +11,7 @@ const defaultGitHost = "git" + "hub.com"
 func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[string]any) (sdk.GuardResult, error) {
 	toolName, argsMap := strings.TrimSpace(asStr(params["tool_name"])), asMap(params["args"])
 	cwd := strings.TrimSpace(asStr(asMap(params["context"])["cwd"]))
-	segs := extractCommandSegments(params["args"], asStrSlice(params["tokens"]))
+	segs := expandNestedSegments(extractCommandSegments(params["args"], asStrSlice(params["tokens"])), 0)
 	for _, seg := range segs {
 		if isAppRunSubcmd(seg, "unquarantine") { return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil }
 	}
@@ -35,9 +35,7 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	}
 	if len(doc.Entries) == 0 { return sdk.GuardResult{}, false }
 	allInspect := len(segs) > 0
-	for _, seg := range segs {
-		if !isAppRunSubcmd(seg, "scan") && !isAppRunSubcmd(seg, "quarantine-list") { allInspect = false; break }
-	}
+	for _, seg := range segs { if !isAppRunSubcmd(seg, "scan") && !isAppRunSubcmd(seg, "quarantine-list") { allInspect = false; break } }
 	if allInspect { return sdk.GuardResult{}, false }
 	match := func(p string) (sdk.GuardResult, bool) {
 		c := canonicalPath(p)
@@ -51,8 +49,7 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	if res, hit := match(cwd); hit { return res, true }
 	curDir := cwd
 	for _, rawSeg := range segs {
-		seg := stripCmdPrefix(rawSeg)
-		if len(seg) >= 2 {
+		if seg := stripCmdPrefix(rawSeg); len(seg) >= 2 {
 			if cmd := normCmd(seg[0]); cmd == "cd" || cmd == "pushd" || cmd == "set-location" {
 				curDir = resolveAgainst(curDir, seg[1])
 				if res, hit := match(curDir); hit { return res, true }
@@ -65,6 +62,45 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 		}
 	}
 	return sdk.GuardResult{}, false
+}
+func expandNestedSegments(segs [][]string, depth int) [][]string {
+	if depth >= 5 || len(segs) == 0 { return segs }
+	out := make([][]string, 0, len(segs))
+	for _, seg := range segs {
+		out = append(out, seg)
+		for _, sub := range extractSubPayloads(strings.Join(seg, " ")) { out = append(out, expandNestedSegments(splitShellSegments(sub), depth+1)...) }
+		s := stripCmdPrefix(seg)
+		if len(s) < 2 { continue }
+		switch normCmd(s[0]) {
+		case "eval":
+			out = append(out, expandNestedSegments(splitShellSegments(strings.Join(s[1:], " ")), depth+1)...)
+		case "sh", "bash", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd":
+			for i := 1; i+1 < len(s); i++ {
+				fl := strings.ToLower(s[i])
+				if fl == "-c" || fl == "/c" || fl == "-command" || (strings.HasPrefix(fl, "-") && !strings.HasPrefix(fl, "--") && strings.HasSuffix(fl, "c")) {
+					out = append(out, expandNestedSegments(splitShellSegments(s[i+1]), depth+1)...)
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+func extractSubPayloads(s string) []string {
+	var out []string
+	for i := 0; i < len(s); i++ {
+		if s[i] == '`' {
+			if j := strings.IndexByte(s[i+1:], '`'); j > 0 { out = append(out, s[i+1:i+1+j]); i += j + 1 }
+		} else if s[i] == '$' && i+1 < len(s) && s[i+1] == '(' {
+			depth, start := 1, i+2
+			for j := start; j < len(s); j++ {
+				if s[j] == '(' { depth++ } else if s[j] == ')' {
+					if depth--; depth == 0 { out = append(out, s[start:j]); i = j; break }
+				}
+			}
+		}
+	}
+	return out
 }
 func stripCmdPrefix(seg []string) []string {
 	for len(seg) > 0 {
@@ -82,10 +118,7 @@ func stripCmdPrefix(seg []string) []string {
 	}
 	return seg
 }
-func isEnvAssign(tok string) bool {
-	k, _, ok := strings.Cut(tok, "=")
-	return ok && k != "" && !strings.HasPrefix(k, "-") && !strings.ContainsAny(k, "/\\")
-}
+func isEnvAssign(tok string) bool { k, _, ok := strings.Cut(tok, "="); return ok && k != "" && !strings.HasPrefix(k, "-") && !strings.ContainsAny(k, "/\\") }
 func isAppRunSubcmd(seg []string, sub string) bool {
 	seg = stripCmdPrefix(seg)
 	if len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
@@ -94,8 +127,7 @@ func isAppRunSubcmd(seg []string, sub string) bool {
 	return len(pos) >= 4 && pos[0] == "app" && pos[1] == "run" && pos[2] == "untrusted-repo-guard" && pos[3] == sub
 }
 func extractCloneFromSegment(seg []string) (string, string, bool) {
-	seg = stripCmdPrefix(seg)
-	if len(seg) < 2 { return "", "", false }
+	if seg = stripCmdPrefix(seg); len(seg) < 2 { return "", "", false }
 	i, defHost := 1, ""
 	switch normCmd(seg[0]) {
 	case "git":
@@ -193,11 +225,5 @@ func normCmd(tok string) string {
 	for _, ext := range []string{".exe", ".cmd", ".bat", ".ps1"} { low = strings.TrimSuffix(low, ext) }
 	return low
 }
-func resolveAgainst(base, p string) string {
-	if filepath.IsAbs(p) || base == "" { return p }
-	return filepath.Join(base, p)
-}
-func firstNonEmpty(vals ...string) string {
-	for _, v := range vals { if s := strings.TrimSpace(v); s != "" { return s } }
-	return ""
-}
+func resolveAgainst(base, p string) string { if filepath.IsAbs(p) || base == "" { return p }; return filepath.Join(base, p) }
+func firstNonEmpty(vals ...string) string { for _, v := range vals { if s := strings.TrimSpace(v); s != "" { return s } }; return "" }

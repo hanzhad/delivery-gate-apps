@@ -68,11 +68,7 @@ func canonicalPath(p string) string {
 	if p = strings.TrimSpace(p); p == "" { return "" }
 	abs, err := filepath.Abs(p)
 	if err != nil { abs = filepath.Clean(p) }
-	if r, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = r
-	} else if r, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil {
-		abs = filepath.Join(r, filepath.Base(abs))
-	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil { abs = r } else if r, err := filepath.EvalSymlinks(filepath.Dir(abs)); err == nil { abs = filepath.Join(r, filepath.Base(abs)) }
 	if abs = filepath.Clean(abs); runtime.GOOS == "windows" { return strings.ToLower(abs) }
 	return abs
 }
@@ -81,10 +77,7 @@ func isWithinRoot(target, root string) bool {
 	return target != "" && root != "" && (target == root || strings.HasPrefix(target, strings.TrimSuffix(root, sep)+sep))
 }
 func sortedQuarantineEntries(doc quarantineDoc) []quarantineEntry {
-	keys := make([]string, 0, len(doc.Entries))
-	for k := range doc.Entries { keys = append(keys, k) }
-	sort.Strings(keys)
-	out := make([]quarantineEntry, 0, len(keys))
-	for _, k := range keys { out = append(out, doc.Entries[k]) }
+	keys := make([]string, 0, len(doc.Entries)); for k := range doc.Entries { keys = append(keys, k) }
+	sort.Strings(keys); out := make([]quarantineEntry, 0, len(keys)); for _, k := range keys { out = append(out, doc.Entries[k]) }
 	return out
 }

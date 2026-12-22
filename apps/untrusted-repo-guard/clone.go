@@ -51,11 +51,7 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	_ = os.Chmod(stageDir, 0o700)
 	cctx, cancel := context.WithTimeout(ctx, timeoutOpt(opts, "clone_timeout_sec", 120))
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "git",
-		"-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null",
-		"-c", "core.fsmonitor=false", "-c", "core.sshCommand=false", "-c", "core.symlinks=false",
-		"clone", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-		"-c", "core.sshCommand=false", "--no-recurse-submodules", "--", urlStr, stageDir)
+	cmd := exec.CommandContext(cctx, "git", "-c", "protocol.ext.allow=never", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.sshCommand=false", "-c", "core.symlinks=false", "clone", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.sshCommand=false", "--no-recurse-submodules", "--", urlStr, stageDir)
 	cmd.Env = sanitizedGitEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -115,12 +111,7 @@ func validateCloneInputs(urlStr, dest string) error {
 }
 func sanitizedGitEnv() []string {
 	env := []string{"GIT_TERMINAL_PROMPT=0", "GIT_LFS_SKIP_SMUDGE=1", "SSH_AUTH_SOCK="}
-	for _, kv := range [][2]string{
-		{"PATH", os.Getenv("PATH")}, {"HOME", os.Getenv("HOME")}, {"USERPROFILE", os.Getenv("USERPROFILE")},
-		{"TEMP", os.Getenv("TEMP")}, {"TMP", os.Getenv("TMP")}, {"TMPDIR", os.Getenv("TMPDIR")},
-		{"SYSTEMROOT", os.Getenv("SYSTEMROOT")}, {"WINDIR", os.Getenv("WINDIR")}, {"COMSPEC", os.Getenv("COMSPEC")},
-		{"PATHEXT", os.Getenv("PATHEXT")}, {"APPDATA", os.Getenv("APPDATA")}, {"LOCALAPPDATA", os.Getenv("LOCALAPPDATA")},
-	} { if kv[1] != "" { env = append(env, kv[0]+"="+kv[1]) } }
+	for _, kv := range [][2]string{{"PATH", os.Getenv("PATH")}, {"HOME", os.Getenv("HOME")}, {"USERPROFILE", os.Getenv("USERPROFILE")}, {"TEMP", os.Getenv("TEMP")}, {"TMP", os.Getenv("TMP")}, {"TMPDIR", os.Getenv("TMPDIR")}, {"SYSTEMROOT", os.Getenv("SYSTEMROOT")}, {"WINDIR", os.Getenv("WINDIR")}, {"COMSPEC", os.Getenv("COMSPEC")}, {"PATHEXT", os.Getenv("PATHEXT")}, {"APPDATA", os.Getenv("APPDATA")}, {"LOCALAPPDATA", os.Getenv("LOCALAPPDATA")}} { if kv[1] != "" { env = append(env, kv[0]+"="+kv[1]) } }
 	return env
 }
 func timeoutOpt(opts map[string]any, key string, defSec int) time.Duration {
