@@ -319,3 +319,39 @@ func TestActionScanLockfileFailsClosedOnMissingOrEmpty(t *testing.T) {
 		})
 	}
 }
+
+func TestActionCheckFailsClosedWhenNoPackagesSubmitted(t *testing.T) {
+	t.Setenv("SOCKET_API_KEY", testSocketKey)
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		writeNDJSON(t, w, map[string]any{"name": "ok", "alerts": []any{}})
+	}))
+	defer srv.Close()
+
+	app, stateDir := newTestApp(t, srv.URL)
+
+	cases := []struct {
+		name string
+		args []string
+		opts map[string]any
+	}{
+		{name: "no_args", args: nil, opts: nil},
+		{name: "only_allowlisted_purl", args: []string{"pkg:npm/esbuild"}, opts: map[string]any{"allowlisted_purls": []any{"pkg:npm/esbuild"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := callActionRaw(t, app, stateDir, "check", tc.args, t.TempDir(), tc.opts)
+			if ok, _ := resp["ok"].(bool); ok {
+				t.Fatalf("%s: expected error response, got %#v", tc.name, resp)
+			}
+			errObj, _ := resp["error"].(map[string]any)
+			if errObj["code"] != "BLOCKED_INFRA" {
+				t.Fatalf("%s: error.code = %v, want BLOCKED_INFRA", tc.name, errObj["code"])
+			}
+		})
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("expected 0 HTTP calls when no packages submitted, got %d", calls.Load())
+	}
+}

@@ -87,7 +87,9 @@ func (a *socketPkgGuardApp) handleActionRun(ctx context.Context, params map[stri
 	if apiKey == "" { return nil, sdk.NewError("BLOCKED_INFRA", "SOCKET_API_KEY not configured", map[string]any{"missing_env": []string{"SOCKET_API_KEY"}}) }
 	qCtx, cancel := context.WithTimeout(ctx, 30*time.Second); defer cancel()
 	if action == "check" {
-		recs, err := querySocketPURLs(qCtx, a.client, a.baseURL, apiKey, filterAllowlisted(args, opts.AllowlistedPURLs))
+		purls := filterAllowlisted(args, opts.AllowlistedPURLs)
+		if len(purls) == 0 { return nil, sdk.ErrBlockedInfra("no packages submitted to Socket for check") }
+		recs, err := querySocketPURLs(qCtx, a.client, a.baseURL, apiKey, purls)
 		if err != nil { return nil, sdk.ErrBlockedInfra(err.Error()) }
 		return actionVerdict(recs, opts), nil
 	}
