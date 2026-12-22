@@ -53,6 +53,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "release-receipt-gate": REPO_ROOT / "apps" / "release-receipt-gate" / "main.go",
     "breaker-auto-park": REPO_ROOT / "apps" / "breaker-auto-park" / "main.go",
     "staging-workflow": REPO_ROOT / "apps" / "staging-workflow" / "main.go",
+    "host-node-guard": REPO_ROOT / "apps" / "host-node-guard" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -127,7 +128,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 24)
+        self.assertEqual(len(APP_ENTRYPOINTS), 25)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -427,6 +428,14 @@ class CatalogValidationTests(unittest.TestCase):
                 "cursor": (
                     "harness.status",
                     {"target_dir": str(tmp_path / "missing-cursor"), "delivery_gate_bin": "delivery-gate"},
+                ),
+                "host-node-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "Bash",
+                        "tokens": ["node", "--version"],
+                        "args": {"command": "node --version"},
+                    },
                 ),
             }
             for name, entry in APP_ENTRYPOINTS.items():
