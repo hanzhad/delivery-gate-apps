@@ -129,7 +129,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 28)
+        self.assertEqual(len(APP_ENTRYPOINTS), 26)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
