@@ -321,7 +321,7 @@ func parsePyprojectTOML(raw []byte) []pkgSpec {
 	inProject, inDeps := false, false
 	var pkgs []pkgSpec
 	addQuoted := func(s string) {
-		for _, m := range tokRe.FindAllStringSubmatch(s, -1) {
+		for _, m := range quotedStrRe.FindAllStringSubmatch(s, -1) {
 			if item, _, _ := strings.Cut(firstStr(m[1], m[2]), ";"); item != "" {
 				if p, ok := parsePkgSpec("PyPI", item); ok {
 					pkgs = append(pkgs, p)

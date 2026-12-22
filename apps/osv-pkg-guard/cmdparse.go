@@ -16,10 +16,11 @@ type parsedCommand struct {
 }
 
 var (
-	segSplitRe = regexp.MustCompile(`&&|\|\||[;\n|]`)
-	tokRe      = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|(\S+)`)
-	exactVerRe = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`)
-	mgrSpecs   = strings.Split("npm,pnpm|npm|--registry --tag --filter|--prefix -C --cwd|install i add|install i ci|;yarn|npm|--registry --tag --filter|--prefix -C --cwd|add|install|bare;bun|npm|--registry --tag --filter|--prefix -C --cwd|add|install i|;npx,bunx|npm|-p --package --prefix -c||||single;pip,pip3|PyPI|-c --constraint -t --target -i --index-url --extra-index-url --python||install||pip;uv|PyPI|--group --python|--directory -C --project|add|sync|;uvx|PyPI|--from --with --python -p||||single;poetry|PyPI|--group -G|--directory -C|add|install|;cargo|crates.io|--features -F --version --target --profile --root --path --git|--manifest-path|add install|build fetch update|;composer|Packagist||-d --working-dir|require|install|;go|Go|||get install||", ";")
+	segSplitRe  = regexp.MustCompile(`&&|\|\||[;\n|]`)
+	tokRe       = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|(\S+)`)
+	quotedStrRe = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+	exactVerRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`)
+	mgrSpecs    = strings.Split("npm,pnpm|npm|--registry --tag --filter|--prefix -C --cwd|install i add|install i ci|;yarn|npm|--registry --tag --filter|--prefix -C --cwd|add|install|bare;bun|npm|--registry --tag --filter|--prefix -C --cwd|add|install i|;npx,bunx|npm|-p --package --prefix -c||||single;pip,pip3|PyPI|-c --constraint -t --target -i --index-url --extra-index-url --python||install||pip;uv|PyPI|--group --python|--directory -C --project|add|sync|;uvx|PyPI|--from --with --python -p||||single;poetry|PyPI|--group -G|--directory -C|add|install|;cargo|crates.io|--features -F --version --target --profile --root --path --git|--manifest-path|add install|build fetch update|;composer|Packagist||-d --working-dir|require|install|;go|Go|||get install||", ";")
 )
 
 func inFields(list, target string) bool { return strings.Contains(" "+list+" ", " "+target+" ") }
@@ -79,7 +80,7 @@ func parseCommand(params map[string]any) parsedCommand {
 				res.TargetDirs = append(res.TargetDirs, d)
 			}
 			res.WholeProject = res.WholeProject || whole
-			if whole && eco != "" && !seenEco[eco] {
+			if whole && eco != "" && len(files) == 0 && !seenEco[eco] {
 				seenEco[eco], res.Ecosystems = true, append(res.Ecosystems, eco)
 			}
 			res.ExplicitFiles = append(res.ExplicitFiles, files...)

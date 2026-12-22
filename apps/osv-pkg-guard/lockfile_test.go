@@ -331,6 +331,20 @@ dependencies = [
 			},
 		},
 		{
+			name:      "pyproject_toml_single_line",
+			ecosystem: "PyPI",
+			filename:  "pyproject.toml",
+			content: `[project]
+name = "demo"
+version = "0.1.0"
+dependencies = ["requests==2.32.3", "pydantic>=2.7.0"]
+`,
+			want: []pkgSpec{
+				{Ecosystem: "PyPI", Name: "requests", Version: "2.32.3"},
+				{Ecosystem: "PyPI", Name: "pydantic"},
+			},
+		},
+		{
 			name:      "cargo_toml",
 			ecosystem: "crates.io",
 			filename:  "Cargo.toml",
@@ -691,4 +705,100 @@ func TestActionRun_ScanLockfile(t *testing.T) {
 			t.Fatalf("expected error.code=%s, got %#v", sdk.ErrCodeBlockedInfra, resp)
 		}
 	})
+}
+
+func TestWholeProjectCache_DoesNotBypassSinglePkgRegistryChecks(t *testing.T) {
+	dir := t.TempDir()
+	stateDir := t.TempDir()
+	writeTempFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"packages":{"node_modules/hook-pkg":{"version":"1.0.0"}}}`)
+
+	npmRegSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"name":      "hook-pkg",
+			"dist-tags": map[string]any{"latest": "1.0.0"},
+			"time":      map[string]any{"created": "2020-01-01T00:00:00Z", "1.0.0": "2020-01-01T00:00:00Z"},
+			"versions": map[string]any{
+				"1.0.0": map[string]any{
+					"version": "1.0.0",
+					"scripts": map[string]any{"postinstall": "node install.js"},
+				},
+			},
+		})
+	}))
+	t.Cleanup(npmRegSrv.Close)
+
+	ep, _, _ := newCleanTestServers(t)
+	ep.NPMRegistryURL = npmRegSrv.URL
+	app := newOSVPkgGuardApp(ep)
+
+	resp1 := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"tokens":    []any{"npm", "install"},
+		"args":      map[string]any{"command": "npm install"},
+		"context":   map[string]any{"cwd": dir, "state_dir": stateDir},
+		"options":   map[string]any{"cache_ttl_sec": 900},
+	})
+	if action, reason := extractGuardDecision(t, resp1); action != "allow" {
+		t.Fatalf("whole-project npm install: expected allow, got %q (reason=%q)", action, reason)
+	}
+
+	resp2 := callAppRPC(t, app, 2, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"tokens":    []any{"npm", "install", "hook-pkg@1.0.0"},
+		"args":      map[string]any{"command": "npm install hook-pkg@1.0.0"},
+		"context":   map[string]any{"cwd": dir, "state_dir": stateDir},
+		"options":   map[string]any{"cache_ttl_sec": 900},
+	})
+	if action, reason := extractGuardDecision(t, resp2); action != "ask" {
+		t.Fatalf("single-pkg npm install after whole-project cache: expected ask for postinstall script, got %q (reason=%q)", action, reason)
+	}
+}
+
+func TestChainedWholeProject_ExplicitFileAndEcosystemDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	writeTempFile(t, dir, "requirements.txt", "requests==2.32.3\n")
+	writeTempFile(t, dir, "package-lock.json", `{"lockfileVersion":3,"packages":{"node_modules/evil-npm":{"version":"1.0.0"}}}`)
+
+	osvSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Queries []struct {
+				Package struct {
+					Name      string `json:"name"`
+					Ecosystem string `json:"ecosystem"`
+				} `json:"package"`
+			} `json:"queries"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		results := make([]map[string]any, len(body.Queries))
+		for i, q := range body.Queries {
+			if q.Package.Ecosystem == "npm" && q.Package.Name == "evil-npm" {
+				results[i] = map[string]any{"vulns": []map[string]any{{"id": "MAL-2025-9999"}}}
+			} else {
+				results[i] = map[string]any{}
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
+	}))
+	t.Cleanup(osvSrv.Close)
+
+	ep, _, _ := newCleanTestServers(t)
+	ep.OSVBaseURL = osvSrv.URL
+	app := newOSVPkgGuardApp(ep)
+
+	resp := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"tokens":    []any{"pip", "install", "-r", "requirements.txt"},
+		"args":      map[string]any{"command": "pip install -r requirements.txt && npm install"},
+		"context":   map[string]any{"cwd": dir, "state_dir": t.TempDir()},
+		"options":   map[string]any{},
+	})
+	action, reason := extractGuardDecision(t, resp)
+	if action != "deny" {
+		t.Fatalf("chained pip -r && npm install: expected deny, got %q (reason=%q)", action, reason)
+	}
+	if !strings.Contains(reason, "MAL-2025-9999") {
+		t.Fatalf("chained pip -r && npm install: expected reason to mention MAL-2025-9999, got %q", reason)
+	}
 }

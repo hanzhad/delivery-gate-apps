@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-func cacheKey(pkgs []pkgSpec, o guardOptions) string {
+func cacheKey(pkgs []pkgSpec, o guardOptions, osvOnly bool) string {
 	parts := make([]string, len(pkgs))
 	for i, p := range pkgs {
 		parts[i] = p.Ecosystem + ":" + p.Name + "@" + p.Version
 	}
 	sort.Strings(parts)
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%v|%v|%v|%d|%d|%v", parts, o.b("block_critical_cves", true), o.b("check_install_scripts", true), o.i("min_package_age_days", 14), o.i("min_weekly_downloads", 1000), o["allowlisted_packages"])))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%v|%v|%v|%v|%d|%d|%v", osvOnly, parts, o.b("block_critical_cves", true), o.b("check_install_scripts", true), o.i("min_package_age_days", 14), o.i("min_weekly_downloads", 1000), o["allowlisted_packages"])))
 	return hex.EncodeToString(sum[:])
 }
 func readCleanCache(stateDir, key string, ttlSec int) bool {

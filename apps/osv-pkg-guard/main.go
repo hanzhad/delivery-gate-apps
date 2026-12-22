@@ -80,7 +80,7 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 	if maxP := o.i("max_inline_packages", 1000); len(parsed.Packages) > maxP {
 		return sdk.GuardAskResult(fmt.Sprintf("package count (%d) exceeds max_inline_packages (%d)", len(parsed.Packages), maxP)), nil
 	}
-	ttl, key := o.i("cache_ttl_sec", 900), cacheKey(parsed.Packages, o)
+	ttl, key := o.i("cache_ttl_sec", 900), cacheKey(parsed.Packages, o, osvOnly)
 	if readCleanCache(stateDir, key, ttl) {
 		return sdk.GuardAllowResult("cached clean OSV and registry verification"), nil
 	}
@@ -119,7 +119,8 @@ func resolveWholeProject(parsed parsedCommand, cwd string) ([]pkgSpec, error) {
 			}
 			out = append(out, pkgs...)
 		}
-	} else if targetDir != "" {
+	}
+	if targetDir != "" {
 		for _, eco := range parsed.Ecosystems {
 			pkgs, _, err := discoverProjectPackages(targetDir, eco)
 			if err != nil {
