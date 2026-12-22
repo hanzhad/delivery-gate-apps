@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "name": "host-node-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "option_weakening": {
+    "mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "binaries": "subset_of_base",
+    "exempt_tools": "subset_of_base"
+  },
+  "summary": "Guard host execution of JavaScript and TypeScript runtimes while exempting isolated container MCP exec tools.",
+  "tags": [
+    "guard",
+    "node",
+    "javascript",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_commands": [
+      "node",
+      "npm",
+      "npx",
+      "yarn",
+      "pnpm",
+      "bun",
+      "deno",
+      "sh",
+      "bash",
+      "zsh",
+      "dash",
+      "pwsh",
+      "powershell",
+      "cmd",
+      "sudo",
+      "xargs",
+      "env",
+      "command",
+      "nohup",
+      "time",
+      "exec",
+      "timeout",
+      "nice",
+      "setsid",
+      "stdbuf",
+      "ionice",
+      "watch",
+      "doas",
+      "strace"
+    ],
+    "needs_tickets": false
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-node-guard-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-node-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-node-guard-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-node-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-node-guard-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-node-guard"
+    }
+  },
+  "agent": {
+    "when_to_use": "Enable host-node-guard globally or per project to require owner confirmation or block host execution of node, npm, npx, yarn, pnpm, bun, and deno while allowing isolated container MCP exec tools.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask",
+          "description": "Guard decision returned when a configured runtime runs on the host."
+        },
+        "binaries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "node",
+            "npm",
+            "npx",
+            "yarn",
+            "pnpm",
+            "bun",
+            "deno"
+          ],
+          "description": "Runtime executable names guarded on host shell tools."
+        },
+        "exempt_tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "exec",
+            "slot_exec"
+          ],
+          "description": "Container execution tool names exempt from host runtime blocking."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "host-node-guard": {
+          "mode": "ask"
+        }
+      }
+    }
+  }
+}
