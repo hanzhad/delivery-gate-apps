@@ -15,21 +15,21 @@ const maxNestDepth = 8
 var (
 	defaultBinaries    = []string{"node", "npm", "npx", "yarn", "pnpm", "bun", "deno"}
 	defaultExemptTools = []string{"exec", "slot_exec"}
-	hostExecTools      = toSet("bash", "run_command", "shell", "sh", "zsh", "terminal", "run_shell", "run_shell_command", "execute_command", "exec_command", "powershell", "pwsh", "cmd")
-	nestedShells       = toSet("sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd")
+	hostExecTools      = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
+	nestedShells       = toSet("sh bash zsh dash pwsh powershell cmd")
 	wrapperValFlags    = map[string]map[string]bool{
-		"sudo":    toSet("-u", "-g", "-C", "-D", "-R", "-T", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir", "--chroot", "--close-from", "--host", "--prompt", "--role", "--type", "--other-user"),
-		"xargs":   toSet("-a", "-d", "-E", "-e", "-I", "-L", "-l", "-n", "-P", "-s", "--arg-file", "--delimiter", "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars"),
+		"sudo":    toSet("-u -g -C -D -R -T -h -p -r -t -U --user --group --chdir --chroot --close-from --host --prompt --role --type --other-user"),
+		"xargs":   toSet("-a -d -E -e -I -L -l -n -P -s --arg-file --delimiter --eof --replace --max-lines --max-args --max-procs --max-chars"),
 		"exec":    toSet("-a"),
-		"time":    toSet("-f", "-o", "--format", "--output"),
-		"timeout": toSet("-k", "--kill-after", "-s", "--signal"),
-		"nice":    toSet("-n", "--adjustment"),
+		"time":    toSet("-f -o --format --output"),
+		"timeout": toSet("-k --kill-after -s --signal"),
+		"nice":    toSet("-n --adjustment"),
 		"setsid":  {},
-		"stdbuf":  toSet("-i", "--input", "-o", "--output", "-e", "--error"),
-		"ionice":  toSet("-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"),
-		"watch":   toSet("-n", "--interval"),
-		"doas":    toSet("-C", "-u"),
-		"strace":  toSet("-e", "-o", "-p", "-s", "-u", "-E", "-P", "-S", "-a", "-b", "-I", "-O"),
+		"stdbuf":  toSet("-i --input -o --output -e --error"),
+		"ionice":  toSet("-c --class -n --classdata -p --pid -P --pgid -u --uid"),
+		"watch":   toSet("-n --interval"),
+		"doas":    toSet("-C -u"),
+		"strace":  toSet("-e -o -p -s -u -E -P -S -a -b -I -O"),
 	}
 )
 
@@ -227,28 +227,21 @@ func extractCmdSubst(s string, start int) (string, int) {
 		ch := s[i]
 		if inSingle {
 			inSingle = ch != '\''
-			continue
-		}
-		if inDouble {
+		} else if inDouble {
 			if ch == '\\' && i+1 < len(s) {
 				i++
 			} else if ch == '"' {
 				inDouble = false
 			}
-			continue
-		}
-		switch ch {
-		case '\'':
+		} else if ch == '\'' {
 			inSingle = true
-		case '"':
+		} else if ch == '"' {
 			inDouble = true
-		case '\\':
-			if i+1 < len(s) {
-				i++
-			}
-		case '(':
+		} else if ch == '\\' && i+1 < len(s) {
+			i++
+		} else if ch == '(' {
 			depth++
-		case ')':
+		} else if ch == ')' {
 			if depth--; depth == 0 {
 				return s[start:i], i
 			}
@@ -325,24 +318,17 @@ func parseEnvWrapper(seg []string, start int) (int, string) {
 		arg := strings.TrimSpace(seg[i])
 		if arg == "" || isEnvAssignment(arg) {
 			i++
-			continue
-		}
-		if arg == "--" {
+		} else if arg == "--" {
 			return i + 1, ""
-		}
-		if (arg == "-S" || arg == "--split-string") && i+1 < len(seg) {
+		} else if (arg == "-S" || arg == "--split-string") && i+1 < len(seg) {
 			return i + 2, seg[i+1]
-		}
-		if strings.HasPrefix(arg, "--split-string=") {
+		} else if strings.HasPrefix(arg, "--split-string=") {
 			return i + 1, strings.TrimPrefix(arg, "--split-string=")
-		}
-		if strings.HasPrefix(arg, "-S") && len(arg) > 2 {
+		} else if strings.HasPrefix(arg, "-S") && len(arg) > 2 {
 			return i + 1, arg[2:]
-		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
+		} else if !strings.HasPrefix(arg, "-") || arg == "-" {
 			return i, ""
-		}
-		if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
+		} else if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
 			i += 2
 		} else {
 			i++
@@ -356,15 +342,11 @@ func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv 
 		arg := strings.TrimSpace(seg[i])
 		if arg == "" || (skipEnv && isEnvAssignment(arg)) {
 			i++
-			continue
-		}
-		if arg == "--" {
+		} else if arg == "--" {
 			return i + 1
-		}
-		if !strings.HasPrefix(arg, "-") || arg == "-" {
+		} else if !strings.HasPrefix(arg, "-") || arg == "-" {
 			return i
-		}
-		if valFlags[arg] {
+		} else if valFlags[arg] {
 			i += 2
 		} else {
 			i++
@@ -423,10 +405,11 @@ func normalizeBinaryName(token string) string {
 	return t
 }
 
-func toSet(items ...string) map[string]bool {
-	out := make(map[string]bool, len(items))
-	for _, item := range items {
-		out[item] = true
+func toSet(words string) map[string]bool {
+	fields := strings.Fields(words)
+	out := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		out[f] = true
 	}
 	return out
 }
