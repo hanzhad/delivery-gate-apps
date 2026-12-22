@@ -1000,7 +1000,7 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/osv-pkg-guard/app.json",
       "manifest_sha256": "3b6cc1bbdcbe00e15859fdc8fe742f1c32d62cb8418ba3fe92fa35360c308132",
       "files": {
-        "AGENTS.md": "e618bb4048c04083d6cc622f1c7b083c29abd4b9e59ae8e5ca749098f46d7aee"
+        "AGENTS.md": "e4d106dffe1c6d3cdbba7cb46229593af90e6de01c9b01b42fd3d67e5afbe8e1"
       },
       "artifacts": {
         "windows-amd64": {

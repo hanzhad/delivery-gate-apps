@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -37,10 +38,18 @@ func (o guardOptions) i(k string, def int) int {
 	return def
 }
 func newOSVPkgGuardApp(ep apiEndpoints) *osvPkgGuardApp {
-	return &osvPkgGuardApp{sdk.AppMeta{Name: "osv-pkg-guard", Version: "0.1.0", Actions: map[string]any{"check": map[string]any{"summary": "Check package specs against OSV and registry metadata."}}}, apiEndpoints{firstStr(ep.OSVBaseURL, "https://api.osv.dev"), firstStr(ep.NPMRegistryURL, "https://registry.npmjs.org"), firstStr(ep.NPMDownloadsURL, "https://api.npmjs.org"), firstStr(ep.PyPIBaseURL, "https://pypi.org")}, &http.Client{}}
+	actions := map[string]any{"check": map[string]any{"summary": "Check package specs against OSV and registry metadata."}, "scan-lockfile": map[string]any{"summary": "Scan a lockfile against OSV advisories."}}
+	return &osvPkgGuardApp{sdk.AppMeta{Name: "osv-pkg-guard", Version: "0.1.0", Actions: actions}, apiEndpoints{firstStr(ep.OSVBaseURL, "https://api.osv.dev"), firstStr(ep.NPMRegistryURL, "https://registry.npmjs.org"), firstStr(ep.NPMDownloadsURL, "https://api.npmjs.org"), firstStr(ep.PyPIBaseURL, "https://pypi.org")}, &http.Client{}}
 }
 func decide(action, reason string) sdk.GuardResult {
 	return map[string]sdk.GuardResult{"deny": sdk.GuardDenyResult(reason), "allow": sdk.GuardAllowResult(reason), "ask": sdk.GuardAskResult(reason)}[firstStr(action, "ask")]
+}
+func outcomeFromVerdict(verdict, reason string) sdk.HookOutcome {
+	return map[string]sdk.HookOutcome{
+		"deny":  {Decision: "block", Reason: reason, Extra: map[string]any{"ok": false, "verdict": "FINDINGS"}},
+		"ask":   {Decision: "warn", Reason: reason, Extra: map[string]any{"ok": true, "verdict": "WARN"}},
+		"allow": {Decision: "continue", Reason: reason, Extra: map[string]any{"ok": true, "verdict": "OK"}},
+	}[verdict]
 }
 func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.GuardResult, error) {
 	parsed := parseCommand(params)
@@ -49,7 +58,7 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 	}
 	opts, _ := params["options"].(map[string]any)
 	ctxMap, _ := params["context"].(map[string]any)
-	o, tn, stateDir := guardOptions(opts), strings.ToLower(strings.TrimSpace(strVal(params["tool_name"]))), strVal(ctxMap["state_dir"])
+	o, tn, stateDir, osvOnly := guardOptions(opts), strings.ToLower(strings.TrimSpace(strVal(params["tool_name"]))), strVal(ctxMap["state_dir"]), false
 	if len(parsed.Packages) == 0 && parsed.WholeProject {
 		inC := tn == "exec" || tn == "slot_exec" || strings.HasPrefix(tn, "mcp_")
 		for _, d := range parsed.TargetDirs {
@@ -60,17 +69,24 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 		if inC {
 			return decide(o.s("on_container_lockfile", "ask"), "whole-project install inside container cannot be verified from host; confirm to proceed"), nil
 		}
-		return decide(o.s("missing_lockfile_action", "ask"), "whole-project lockfile scan not available inline; confirm to proceed"), nil
-	} else if maxP := o.i("max_inline_packages", 1000); len(parsed.Packages) > maxP {
+		discovered, err := resolveWholeProject(parsed, strings.TrimSpace(strVal(ctxMap["cwd"])))
+		if err != nil {
+			return sdk.GuardAskResult(fmt.Sprintf("failed to parse lockfile: %v", err)), nil
+		} else if len(discovered) == 0 {
+			return decide(o.s("missing_lockfile_action", "ask"), "whole-project lockfile scan not available inline; confirm to proceed"), nil
+		}
+		parsed.Packages, osvOnly = discovered, true
+	}
+	if maxP := o.i("max_inline_packages", 1000); len(parsed.Packages) > maxP {
 		return sdk.GuardAskResult(fmt.Sprintf("package count (%d) exceeds max_inline_packages (%d)", len(parsed.Packages), maxP)), nil
 	}
-	ttl, key := o.i("cache_ttl_sec", 900), cacheKey(parsed.Packages, o)
+	ttl, key := o.i("cache_ttl_sec", 900), cacheKey(parsed.Packages, o, osvOnly)
 	if readCleanCache(stateDir, key, ttl) {
 		return sdk.GuardAllowResult("cached clean OSV and registry verification"), nil
 	}
 	evalCtx, cancel := context.WithTimeout(ctx, time.Duration(max(500, min(3000, o.i("inline_timeout_ms", 1800))))*time.Millisecond)
 	defer cancel()
-	action, reason, err := a.verifyPackages(evalCtx, parsed.Packages, o)
+	action, reason, err := a.verify(evalCtx, parsed.Packages, o, osvOnly)
 	if err != nil {
 		var ne net.Error
 		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
@@ -82,17 +98,52 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 	}
 	return decide(action, reason), nil
 }
-func (a *osvPkgGuardApp) verifyPackages(ctx context.Context, pkgs []pkgSpec, o guardOptions) (string, string, error) {
-	resolved, regWarn := append([]pkgSpec(nil), pkgs...), ""
-	for i, p := range resolved {
-		allowed := false
-		for _, al := range toSlice(o["allowlisted_packages"]) {
-			allowed = allowed || strings.EqualFold(strings.TrimSpace(strVal(al)), p.Ecosystem+":"+p.Name)
-		}
-		if ver, warn, err := a.checkRegistry(ctx, p, o, !allowed); err != nil {
-			return "", "", err
+func resolveWholeProject(parsed parsedCommand, cwd string) ([]pkgSpec, error) {
+	targetDir := cwd
+	if len(parsed.TargetDirs) > 0 {
+		if d := parsed.TargetDirs[len(parsed.TargetDirs)-1]; filepath.IsAbs(d) || cwd == "" {
+			targetDir = d
 		} else {
-			resolved[i].Version, regWarn = ver, firstStr(regWarn, warn)
+			targetDir = filepath.Join(cwd, d)
+		}
+	}
+	var out []pkgSpec
+	if len(parsed.ExplicitFiles) > 0 {
+		for _, f := range parsed.ExplicitFiles {
+			if !filepath.IsAbs(f) && targetDir != "" {
+				f = filepath.Join(targetDir, f)
+			}
+			pkgs, err := parseLockfile(f)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, pkgs...)
+		}
+	}
+	if targetDir != "" {
+		for _, eco := range parsed.Ecosystems {
+			pkgs, _, err := discoverProjectPackages(targetDir, eco)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, pkgs...)
+		}
+	}
+	return dedupPkgs(out), nil
+}
+func (a *osvPkgGuardApp) verify(ctx context.Context, pkgs []pkgSpec, o guardOptions, osvOnly bool) (string, string, error) {
+	resolved, regWarn := append([]pkgSpec(nil), pkgs...), ""
+	if !osvOnly {
+		for i, p := range resolved {
+			allowed := false
+			for _, al := range toSlice(o["allowlisted_packages"]) {
+				allowed = allowed || strings.EqualFold(strings.TrimSpace(strVal(al)), p.Ecosystem+":"+p.Name)
+			}
+			if ver, warn, err := a.checkRegistry(ctx, p, o, !allowed); err != nil {
+				return "", "", err
+			} else {
+				resolved[i].Version, regWarn = ver, firstStr(regWarn, warn)
+			}
 		}
 	}
 	findings, err := a.queryOSV(ctx, resolved, o.b("block_critical_cves", true))
@@ -112,30 +163,45 @@ func (a *osvPkgGuardApp) verifyPackages(ctx context.Context, pkgs []pkgSpec, o g
 	return "allow", "clean OSV and registry check", nil
 }
 func (a *osvPkgGuardApp) RunAction(ctx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
-	if act := strings.TrimSpace(action); act != "" && act != "check" {
-		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", act), nil)
+	act, opts := strings.TrimSpace(action), map[string]any{}
+	if o, ok := params["options"].(map[string]any); ok {
+		opts = o
 	}
-	var pkgs []pkgSpec
-	for _, item := range toSlice(params["args"]) {
-		if p, ok := parseActionPkgSpec(strVal(item)); ok {
-			pkgs = append(pkgs, p)
+	var (
+		pkgs    []pkgSpec
+		osvOnly bool
+	)
+	if act == "scan-lockfile" {
+		args := toSlice(params["args"])
+		if len(args) == 0 || strings.TrimSpace(strVal(args[0])) == "" {
+			return sdk.HookOutcome{}, sdk.ErrInvalidParams("missing lockfile path")
 		}
-	}
-	if len(pkgs) == 0 {
-		return sdk.HookOutcome{}, sdk.ErrInvalidParams("missing <ecosystem>:<package>")
+		var err error
+		if pkgs, err = parseLockfile(strings.TrimSpace(strVal(args[0]))); err != nil {
+			return sdk.HookOutcome{}, sdk.ErrInvalidParams(fmt.Sprintf("parse lockfile: %v", err))
+		} else if len(pkgs) == 0 {
+			return outcomeFromVerdict("allow", "no packages found in lockfile"), nil
+		}
+		osvOnly = true
+	} else if act != "" && act != "check" {
+		return sdk.HookOutcome{}, sdk.NewError("UNKNOWN_ACTION", fmt.Sprintf("unknown action: %q", act), nil)
+	} else {
+		for _, item := range toSlice(params["args"]) {
+			if p, ok := parseActionPkgSpec(strVal(item)); ok {
+				pkgs = append(pkgs, p)
+			}
+		}
+		if len(pkgs) == 0 {
+			return sdk.HookOutcome{}, sdk.ErrInvalidParams("missing <ecosystem>:<package>")
+		}
 	}
 	actCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	opts, _ := params["options"].(map[string]any)
-	verdict, reason, err := a.verifyPackages(actCtx, pkgs, guardOptions(opts))
+	verdict, reason, err := a.verify(actCtx, pkgs, guardOptions(opts), osvOnly)
 	if err != nil {
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(fmt.Sprintf("package verification failed: %v", err))
 	}
-	return map[string]sdk.HookOutcome{
-		"deny":  {Decision: "block", Reason: reason, Extra: map[string]any{"ok": false, "verdict": "FINDINGS"}},
-		"ask":   {Decision: "warn", Reason: reason, Extra: map[string]any{"ok": true, "verdict": "WARN"}},
-		"allow": {Decision: "continue", Reason: reason, Extra: map[string]any{"ok": true, "verdict": "OK"}},
-	}[verdict], nil
+	return outcomeFromVerdict(verdict, reason), nil
 }
 func main() {
 	app := newOSVPkgGuardApp(apiEndpoints{})
