@@ -69,3 +69,12 @@ func sortedQuarantineEntries(doc quarantineDoc) []quarantineEntry {
 	sort.Strings(keys); out := make([]quarantineEntry, 0, len(keys)); for _, k := range keys { out = append(out, doc.Entries[k]) }
 	return out
 }
+func removeQuarantineEntry(stateDir, target string) (bool, error) {
+	canon, removed := canonicalPath(target), false
+	err := withQuarantineLock(stateDir, func() error {
+		doc, _, err := loadQuarantine(stateDir); if err != nil { return err }
+		for k := range doc.Entries { if canonicalPath(k) == canon { delete(doc.Entries, k); removed = true } }
+		return saveQuarantine(stateDir, doc)
+	})
+	return removed, err
+}

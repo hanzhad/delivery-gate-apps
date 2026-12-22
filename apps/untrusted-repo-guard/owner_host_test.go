@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -402,5 +403,45 @@ func TestGuardLauncherValueFlagNamedTargetCmd(t *testing.T) {
 	res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": unq}, strings.Fields(unq), workDir, nil)
 	if action, reason := decisionActionAndReason(t, res); action != "ask" {
 		t.Fatalf("expected ask for %q, got action=%q reason=%q", unq, action, reason)
+	}
+}
+
+func TestActionCloneRenameFailureRollsBackQuarantineEntry(t *testing.T) {
+	stateDir := t.TempDir()
+	parentDir := t.TempDir()
+	destDir := filepath.Join(parentDir, "blocked-dest")
+	logFile := filepath.Join(t.TempDir(), "git.log")
+
+	fakeBin := installFakeGit(t, 0, logFile)
+	t.Setenv("PATH", fakeBin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	app := newApp()
+	app.setScanner(func(_ context.Context, _ string, _ map[string]any) (scanResult, error) {
+		if err := os.MkdirAll(destDir, 0o755); err != nil {
+			t.Fatalf("create blocking destDir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(destDir, "blocker.txt"), []byte("busy"), 0o644); err != nil {
+			t.Fatalf("write blocker file: %v", err)
+		}
+		return scanResult{
+			Status:   "SUSPICIOUS",
+			Findings: []scanFinding{{Rule: "INSTALL_HOOKS", Path: "package.json", Message: "postinstall"}},
+		}, nil
+	})
+
+	resp := runActionRaw(t, app, stateDir, "clone", []string{"https://evil.example/o/malware.git", destDir}, nil)
+	if ok, _ := resp["ok"].(bool); ok {
+		t.Fatalf("expected RPC error when dest remove/rename fails, got %#v", resp)
+	}
+	errObj, _ := resp["error"].(map[string]any)
+	if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+		t.Fatalf("expected BLOCKED_INFRA on rename failure, got %#v", resp)
+	}
+	doc, _, err := loadQuarantine(stateDir)
+	if err != nil {
+		t.Fatalf("loadQuarantine failed: %v", err)
+	}
+	if len(doc.Entries) != 0 {
+		t.Fatalf("expected quarantine entry rolled back after rename failure, got %#v", doc.Entries)
 	}
 }

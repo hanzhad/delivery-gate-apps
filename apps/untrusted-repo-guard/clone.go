@@ -51,8 +51,14 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	out, err := finalizeScan(stateDir, stageDir, dest, urlStr, res, boolOpt(opts, "quarantine_on_suspicious", true))
 	if err != nil { return sdk.HookOutcome{}, err }
-	_ = os.Remove(dest)
-	if err := os.Rename(stageDir, dest); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
+		if q, _ := out.Extra["quarantined"].(bool); q { _, _ = removeQuarantineEntry(stateDir, dest) }
+		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
+	}
+	if err := os.Rename(stageDir, dest); err != nil {
+		if q, _ := out.Extra["quarantined"].(bool); q { _, _ = removeQuarantineEntry(stateDir, dest) }
+		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
+	}
 	cleanupStage = false
 	return out, nil
 }
@@ -73,12 +79,8 @@ func (a *untrustedRepoGuardApp) runUnquarantine(stateDir string, params map[stri
 	target, confirm := parseTargetAndFlag(asStrSlice(params["args"]), asMap(params["params"]), "--confirm-owner", "confirm_owner")
 	if !confirm { return sdk.HookOutcome{}, sdk.ErrPermissionDenied("unquarantine requires --confirm-owner") }
 	if target == "" { return sdk.HookOutcome{}, sdk.ErrInvalidParams("unquarantine requires a target path") }
-	canon, removed := canonicalPath(target), false
-	if err := withQuarantineLock(stateDir, func() error {
-		doc, _, err := loadQuarantine(stateDir); if err != nil { return err }
-		for k := range doc.Entries { if canonicalPath(k) == canon { delete(doc.Entries, k); removed = true } }
-		return saveQuarantine(stateDir, doc)
-	}); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	removed, err := removeQuarantineEntry(stateDir, target)
+	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"ok": true, "path": target, "removed": removed}}, nil
 }
 func parseTargetAndFlag(args []string, pMap map[string]any, cliFlag, paramKey string) (string, bool) {
