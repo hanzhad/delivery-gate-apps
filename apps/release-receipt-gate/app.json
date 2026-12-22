@@ -9,11 +9,10 @@
   ],
   "summary": "Verify a merge or gate receipt before releasing a workspace.",
   "tags": [
-    "release-receipt-gate",
-    "hooks",
-    "release",
-    "receipt",
-    "gate"
+    "releases",
+    "receipts",
+    "verification",
+    "sandboxes"
   ],
   "license": "MIT",
   "env_allowlist": [],

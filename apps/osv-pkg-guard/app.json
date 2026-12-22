@@ -14,11 +14,10 @@
   ],
   "summary": "Check package installs against OSV advisories and public registry metadata without API keys.",
   "tags": [
-    "guard",
-    "security",
     "supply-chain",
-    "osv",
-    "global"
+    "dependencies",
+    "vulnerabilities",
+    "osv"
   ],
   "license": "MIT",
   "env_allowlist": [],

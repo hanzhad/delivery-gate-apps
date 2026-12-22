@@ -1,44 +1,19 @@
 # breaker-auto-park
 
-`breaker-auto-park` parks the active workspace through `host.workspace_park` when `gate_evaluate` returns `CIRCUIT_BREAKER`.
+Parks the active workspace automatically when a merge gate trips the circuit breaker.
 
-## Provides
+## Why It Helps
 
-- `hooks`: `action.describe` and `action.run` (`park_on_breaker`).
-
-## Prerequisites
-
-- A `delivery-gate` host supporting `host.workspace_park`.
-
-## Actions
-
-| Action | Read-Only | Mutating | Description |
-| :--- | :--- | :--- | :--- |
-| `park_on_breaker` | `false` | `true` | Park the active workspace when gate evaluation returns `CIRCUIT_BREAKER`. |
+Freezes work in place after repeated review rejections so you can inspect the state before making more changes.
 
 ## Behavior
 
-- Skip parking and return `continue` when `read_only` is true, `workspace_id` is empty, or the verdict status is not `CIRCUIT_BREAKER`.
-- Call `host.workspace_park` with `workspace_id`, `reason`, and optional `holder`.
-- Return `continue` with a warning if `host.workspace_park` fails so the `CIRCUIT_BREAKER` verdict remains unchanged.
+- Runs after gate evaluation.
+- Skips parking in read-only mode or when no workspace is active.
+- Logs a warning without altering the circuit breaker verdict if parking fails.
 
-## Configuration Example
+## Install
 
-```json
-{
-  "version": 3,
-  "apps": {
-    "breaker-auto-park": {
-      "hooks": [
-        {
-          "id": "breaker-auto-park",
-          "stage": "gate_evaluate",
-          "when": "after",
-          "mode": "sync",
-          "action": "park_on_breaker"
-        }
-      ]
-    }
-  }
-}
+```sh
+delivery-gate app install breaker-auto-park
 ```

@@ -1,12 +1,16 @@
 # engine-self-protection
 
-Required global declarative guard that enforces the delivery-gate perimeter.
+Protects `delivery-gate` binaries, configuration files, lockfiles, and state directories from unauthorized edits.
 
-## Behavior
+## Why It Helps
 
-- Activates the declarative `engine_perimeter` barrier with zero executable code.
-- Protects `$DELIVERY_GATE_HOME`, `$PR_GATE_STATE_DIR`, `.delivery-gate/`, and configured harness protected paths.
-- Requires owner confirmation on administrative `delivery-gate` CLI mutations and configuration MCP tools.
+Prevents accidental or unauthorized tampering with the rules and tools that enforce your merge gates.
+
+## What It Protects
+
+- `$DELIVERY_GATE_HOME`, `$PR_GATE_STATE_DIR`, and `.delivery-gate/`.
+- Configured IDE plugin paths and administrative `delivery-gate` commands.
+- Runs as a declarative barrier with zero executable binaries.
 
 ## Configuration
 
@@ -14,7 +18,7 @@ Enable `engine-self-protection` globally in `$DELIVERY_GATE_HOME/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "engine-self-protection": {
       "enabled": true

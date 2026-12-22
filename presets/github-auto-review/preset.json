@@ -2,12 +2,15 @@
   "version": 4,
   "tags": [
     "github",
-    "auto-review",
-    "reviewers",
-    "gates"
+    "automated-review",
+    "code-review",
+    "merge-checks"
   ],
   "presets": [
-    { "app": "official", "name": "github-default" }
+    {
+      "app": "official",
+      "name": "github-default"
+    }
   ],
   "apps": {
     "auto-review": {}

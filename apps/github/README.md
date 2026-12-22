@@ -1,48 +1,23 @@
 # github
 
-`github` implements `ForgePort` and `gh` CLI `guard` rules.
+Connects `delivery-gate` to GitHub pull requests and enforces safety rules for the `gh` CLI.
 
-## Provides
+## Why It Helps
 
-- `forge`: `forge.fetch_pr_snapshot`, `forge.find_open_prs_by_head`, `forge.compare_commits`, `forge.ensure_remote_branch`, `forge.create_pr`, `forge.assign_pr`, `forge.post_comment`, `forge.current_actor`, `forge.approve_pr`, `forge.squash_merge`.
-- `guard`: `guard.eval` (`gh` CLI guard policy and `.github/workflows/**` protection).
+Handles pull request inspection, creation, comments, and controlled merges while protecting workflow files and blocking unsafe `gh` commands.
 
 ## Prerequisites
 
-- Install and authenticate the `gh` CLI (`gh auth status`).
-- Use Python 3.10+ (when running from source) or the standalone binary.
+- Authenticated GitHub CLI (`gh auth status`).
 
-## Options
+## Common Options
 
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `approve_on_merge` | `boolean` | `false` | Approve pull requests automatically before merge when required. |
-| `protect_workflows` | `boolean` | `false` | Protect `.github/workflows/**` with owner confirmation. |
-| `gh_guard` | `object` | `{...}` | Override verdicts (`allow`, `ask`, `deny`) for `gh` subcommands. |
+- `approve_on_merge`: approve pull requests automatically before merge when required (default `false`).
+- `protect_workflows`: require owner confirmation for changes under `.github/workflows/**` (default `false`).
+- `gh_guard`: override `allow`, `ask`, or `deny` decisions for specific `gh` subcommands.
 
-## Configuration Example
-
-```json
-{
-  "version": 3,
-  "kind": "repo",
-  "repo": "acme/demo",
-  "default_branch": "main",
-  "apps": {
-    "github": {
-      "approve_on_merge": true,
-      "protect_workflows": true
-    }
-  }
-}
-```
-
-## Run Locally
-
-1. Start the stdio loop from the repository root.
+## Install
 
 ```sh
-python3 apps/github/github_app.py --stdio
+delivery-gate app install github
 ```
-
-2. Send `initialize`, `forge.*`, `guard.eval`, and `shutdown` NDJSON frames on `stdin`.

@@ -13,10 +13,10 @@
   ],
   "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
   "tags": [
-    "guard",
-    "host-tools",
-    "security",
-    "global"
+    "system-tools",
+    "installers",
+    "privileges",
+    "host-security"
   ],
   "license": "MIT",
   "guard": {

@@ -4,15 +4,18 @@
     "github",
     "strict",
     "ci",
-    "lint",
-    "pr-slicing",
-    "diff-budget",
-    "test-writer",
-    "gates"
+    "testing",
+    "diff-size"
   ],
   "presets": [
-    { "app": "official", "name": "github-default" },
-    { "app": "official", "name": "pr-slicing" }
+    {
+      "app": "official",
+      "name": "github-default"
+    },
+    {
+      "app": "official",
+      "name": "pr-slicing"
+    }
   ],
   "apps": {
     "pr-policy": {

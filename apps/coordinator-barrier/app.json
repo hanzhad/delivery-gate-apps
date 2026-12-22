@@ -13,10 +13,10 @@
   ],
   "summary": "Block mutating tool calls from coordinator sessions so only dedicated worker sessions modify code.",
   "tags": [
-    "guard",
-    "swarm",
-    "security",
-    "global"
+    "multi-agent",
+    "delegation",
+    "safety",
+    "host-security"
   ],
   "license": "MIT",
   "guard": {

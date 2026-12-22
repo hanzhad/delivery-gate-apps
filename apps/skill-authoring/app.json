@@ -13,10 +13,10 @@
   ],
   "summary": "Author, refactor, and audit Antigravity skill bundles with strict verb routing, progressive disclosure, and compliance checks.",
   "tags": [
-    "skill",
     "authoring",
     "documentation",
-    "global"
+    "templates",
+    "guidance"
   ],
   "license": "MIT",
   "artifacts": {},

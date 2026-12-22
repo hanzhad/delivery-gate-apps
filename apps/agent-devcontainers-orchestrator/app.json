@@ -10,11 +10,10 @@
   ],
   "summary": "Manage isolated devcontainer-orchestrator slots, lease tokens, filesystem operations, and slot command guards.",
   "tags": [
-    "agent-devcontainers-orchestrator",
-    "workspace",
-    "devcontainer",
+    "containers",
+    "devcontainers",
     "isolation",
-    "guard"
+    "sandboxes"
   ],
   "license": "MIT",
   "env_allowlist": [],

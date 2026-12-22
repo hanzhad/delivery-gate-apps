@@ -1,50 +1,22 @@
 # local-checkout-sync
 
-`local-checkout-sync` fast-forwards a clean local checkout to the remote base branch after a pull request merge.
+Fast-forwards a clean local repository checkout to the base branch after a pull request merges.
 
-## Provides
+## Why It Helps
 
-- `hooks`: `action.describe` and `action.run` (`sync`).
-
-## Prerequisites
-
-- `git` available on `PATH`.
-
-## Actions
-
-| Action | Read-Only | Mutating | Description |
-| :--- | :--- | :--- | :--- |
-| `sync` | `false` | `true` | Fast-forward a clean local checkout after merge. |
-
-## Options
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `remote` | `string` | `"origin"` | Git remote name to fetch from. |
+Keeps your local default branch up to date automatically without risking uncommitted work.
 
 ## Behavior
 
-- Skip synchronization and return `continue` when `read_only` is true.
-- Return `continue` with a warning when the checkout is dirty, diverged, or on a different branch.
-- Never fail or tighten the merge verdict when local synchronization cannot proceed.
+- Skips synchronization in read-only mode.
+- Logs a warning and leaves your checkout untouched if it is dirty, diverged, or on another branch.
 
-## Configuration Example
+## Common Options
 
-```json
-{
-  "version": 3,
-  "apps": {
-    "local-checkout-sync": {
-      "hooks": [
-        {
-          "id": "local-checkout-sync",
-          "stage": "merge",
-          "when": "after",
-          "mode": "sync",
-          "action": "sync"
-        }
-      ]
-    }
-  }
-}
+- `remote`: Git remote name to fetch from (default `"origin"`).
+
+## Install
+
+```sh
+delivery-gate app install local-checkout-sync
 ```

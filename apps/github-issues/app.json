@@ -13,10 +13,10 @@
   ],
   "summary": "Validate GitHub Issues references and synchronize staging plan tickets via the gh CLI.",
   "tags": [
-    "github-issues",
-    "tracker",
+    "github",
     "issues",
-    "tickets"
+    "tickets",
+    "planning"
   ],
   "license": "MIT",
   "env_allowlist": [

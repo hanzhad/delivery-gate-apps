@@ -13,10 +13,10 @@
   ],
   "summary": "Deny tool access to .env files, *.pem certificates, and *.key files while allowing env templates.",
   "tags": [
-    "guard",
     "secrets",
-    "security",
-    "global"
+    "credentials",
+    "privacy",
+    "host-security"
   ],
   "license": "MIT",
   "guard": {

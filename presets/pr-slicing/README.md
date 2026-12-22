@@ -1,22 +1,17 @@
 # pr-slicing
 
-Compose single-domain pull request slicing guidance with automated vertical-slice volume enforcement.
+Pairs single-domain pull request slicing guidance with automated diff-size limits.
 
-## When to Use
+## Why It Helps
 
-Use this preset when a repository wants agents to plan one-domain vertical slices and enforce line and byte budgets on every pull request.
+Helps teams split large features into smaller, easier-to-review pull requests and enforces size limits automatically.
 
-## Required Apps
+## What It Installs
 
-- `pr-slicing`
-- `diff-budget`
+- `pr-slicing`: guidance for single-domain, foundation-first pull requests.
+- `diff-budget`: line and byte limits for production, test, and generated files.
 
-## What It Configures
-
-- Enables `apps.pr-slicing` to provide single-domain slicing rules and workflow guidance.
-- Enables `apps.diff-budget` to enforce production, test, and zero-bucket diff size limits.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 
@@ -31,7 +26,3 @@ Add this preset to `.delivery-gate/config.json`:
   ]
 }
 ```
-
-## Follow-up Migration
-
-Downstream presets that enable standalone `diff-budget` (such as `delivery-gate-personal-presets/preset-strict`) can replace standalone `diff-budget` with `{ "app": "official", "name": "pr-slicing" }` in `presets[]` to adopt single-domain slicing guidance alongside `diff-budget` enforcement.

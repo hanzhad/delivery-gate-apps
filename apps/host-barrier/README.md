@@ -1,20 +1,23 @@
 # host-barrier
 
-Declarative global and project guard that blocks mutating agent actions on the host checkout.
+Blocks direct file edits and mutating shell commands on your host repository checkout.
 
-## Behavior
+## Why It Helps
 
-- Activates the declarative `host_checkout_write` barrier with zero executable code.
-- Restricts file edits and mutating shell commands to active leased workspace slots or writable roots.
-- Ships zero binaries and runs with zero subprocess overhead.
+Ensures changes happen only inside isolated workspace slots or approved writable directories.
+
+## How It Works
+
+- Declarative barrier with zero background processes or executable binaries.
+- Enforces the host checkout boundary globally or per repository.
 
 ## Configuration
 
-Enable `host-barrier` globally in `$DELIVERY_GATE_HOME/config.json` or per repository in `.delivery-gate/config.json`:
+Enable `host-barrier` in `$DELIVERY_GATE_HOME/config.json` or `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "host-barrier": {}
   }

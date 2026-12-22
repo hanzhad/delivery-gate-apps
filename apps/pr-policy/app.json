@@ -40,11 +40,10 @@
   },
   "summary": "Enforce merge policy, protected paths and branches, owner labels, manual directives, and review rejection circuit breakers.",
   "tags": [
-    "pr-policy",
-    "reviewer",
-    "hooks",
-    "policy",
-    "circuit-breaker"
+    "merge-policy",
+    "protected-paths",
+    "circuit-breaker",
+    "governance"
   ],
   "license": "MIT",
   "env_allowlist": [],

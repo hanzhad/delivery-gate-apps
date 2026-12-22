@@ -1,30 +1,24 @@
 # github-default
 
-Configure minimal GitHub forge, check-run, and merge policy gates.
+Sets up essential CI checks, lint checks, and merge policies for GitHub repositories.
 
-## When to Use
+## Why It Helps
 
-Use this preset as a minimal default for repositories on GitHub that require CI checks, lint checks, and merge policy enforcement.
+Prevents broken builds or policy violations from merging while keeping setup minimal.
 
-## Required Apps
+## What It Installs
 
-- `github`
-- `check-run`
-- `pr-policy`
+- `github`: GitHub pull request integration and CLI safety rules.
+- `check-run`: requires passing CI and lint checks.
+- `pr-policy`: enforces merge policies, protected paths, and review rejection limits.
 
-## What It Configures
-
-- Enables `apps.github` (`forge` and `guard`).
-- Enables `apps.ci` (`check-run` with `require_ci: true`) and `apps.lint` (`check-run` with `require_lint: true`).
-- Enables `apps.pr-policy` with `merge_policy: "auto"`.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "kind": "repo",
   "repo": "acme/demo",
   "default_branch": "main",

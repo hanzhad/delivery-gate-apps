@@ -1,29 +1,24 @@
 # claude-code
 
-`claude-code` installs `delivery-gate` plugin hooks and MCP servers into `~/.claude/` and projects per-project rules.
+Installs `delivery-gate` hooks, MCP servers, and per-project rules for Claude Code.
 
-## Provides
+## Why It Helps
 
-- `harness`: `harness.install`, `harness.check`, `harness.uninstall`, `harness.sync_rules`.
+Connects Claude Code directly to your merge-gate policies and keeps project rules synchronized inside `.claude/`.
+
+## What It Installs
+
+- Plugin manifest and MCP server definitions (`delivery-gate-ro`, `delivery-gate-rw`).
+- Merged `PreToolUse` and `Stop` hooks in `settings.json`.
+- Per-project rules and skills synced under `.claude/`.
 
 ## Prerequisites
 
-- `delivery-gate` binary installed under `$DELIVERY_GATE_HOME/bin`.
-- Python 3.10+ (when running from source) or the standalone binary.
+- `delivery-gate` installed in `$DELIVERY_GATE_HOME/bin`.
 
-## Installed Files and Rule Projection
-
-- `plugins/delivery-gate/.claude-plugin/plugin.json`
-- `plugins/delivery-gate/.mcp.json` (`delivery-gate-ro`, `delivery-gate-rw`)
-- Merged `PreToolUse` and `Stop` hooks in `settings.json`
-- `harness.sync_rules` writes `<project>/.claude/rules/dg-<app>.md` and `<project>/.claude/skills/dg-<app>/SKILL.md` with `<!-- delivery-gate:managed app=<app> -->`, refusing symlinks and unmanaged files.
-
-## Run Locally
-
-1. Start the stdio harness loop from the repository root.
+## Install
 
 ```sh
-python3 apps/claude-code/claude_code_app.py --stdio
+delivery-gate app install -g claude-code
+delivery-gate rules sync
 ```
-
-2. Send `initialize`, `harness.install`, `harness.check`, `harness.uninstall`, or `harness.sync_rules` NDJSON frames on `stdin`.

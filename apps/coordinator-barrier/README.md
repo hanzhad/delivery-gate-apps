@@ -1,20 +1,23 @@
 # coordinator-barrier
 
-Declarative global and project guard that blocks mutating tool calls from coordinator sessions.
+Blocks direct file-editing and mutating tool calls inside coordinator sessions.
 
-## Behavior
+## Why It Helps
 
-- Activates the declarative `coordinator_mutating_tools` barrier with zero executable code.
-- Prevents coordinator sessions from executing mutating tools directly and enforces worker delegation.
-- Ships zero binaries and runs with zero subprocess overhead.
+Keeps high-level coordinators focused on planning and delegation while dedicated worker sessions make code changes.
+
+## How It Works
+
+- Declarative barrier with zero background processes or executable binaries.
+- Activates the coordinator-mutation boundary globally or per repository.
 
 ## Configuration
 
-Enable `coordinator-barrier` globally in `$DELIVERY_GATE_HOME/config.json` or per repository in `.delivery-gate/config.json`:
+Enable `coordinator-barrier` in `$DELIVERY_GATE_HOME/config.json` or `.delivery-gate/config.json`:
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "coordinator-barrier": {}
   }

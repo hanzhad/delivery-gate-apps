@@ -1,11 +1,10 @@
 {
   "version": 4,
   "tags": [
-    "local-worktree",
+    "git-worktree",
+    "local-dev",
     "github",
-    "workspace",
-    "forge",
-    "git-worktree"
+    "isolation"
   ],
   "apps": {
     "local-worktree": {},

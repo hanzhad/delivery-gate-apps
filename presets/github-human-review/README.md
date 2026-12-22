@@ -1,24 +1,17 @@
 # github-human-review
 
-Require passing GitHub check runs, merge policy, and human approval.
+Requires at least one human pull request approval in addition to default GitHub checks.
 
-## When to Use
+## Why It Helps
 
-Use this preset when pull requests require `github-default` gates and at least one human approval.
+Ensures a person reviews the latest commit before changes merge into your default branch.
 
-## Required Apps
+## What It Installs
 
-- `github`
-- `check-run`
-- `pr-policy`
-- `human-approval`
+- Inherits `github-default` (`github`, `check-run`, `pr-policy`).
+- `human-approval`: counts approving reviews from non-bot users on the current commit.
 
-## What It Configures
-
-- Inherits `official/github-default`.
-- Enables `apps.human-approval`.
-
-## Example Configuration
+## Configuration
 
 Add this preset to `.delivery-gate/config.json`:
 

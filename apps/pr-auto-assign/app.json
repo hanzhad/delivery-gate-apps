@@ -9,11 +9,10 @@
   ],
   "summary": "Assign configured pull request assignees after pull request creation.",
   "tags": [
-    "pr-auto-assign",
-    "hooks",
-    "pr",
+    "pull-requests",
     "assignees",
-    "automation"
+    "automation",
+    "workflow"
   ],
   "license": "MIT",
   "env_allowlist": [],

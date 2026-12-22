@@ -13,10 +13,10 @@
   ],
   "summary": "Deny tool access to ~/.ssh and .ssh credential paths while allowing ssh CLI invocations.",
   "tags": [
-    "guard",
     "ssh",
-    "security",
-    "global"
+    "credentials",
+    "privacy",
+    "host-security"
   ],
   "license": "MIT",
   "guard": {

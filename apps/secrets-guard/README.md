@@ -1,12 +1,16 @@
 # secrets-guard
 
-Declarative global and project guard that blocks tool access to `.env`, `*.pem`, and `*.key` secret files.
+Blocks tool access to local secret files, private keys, and certificates while allowing safe template files.
 
-## Behavior
+## Why It Helps
 
-- Denies tool arguments that reference `.env`, non-template `.env.*`, `*.pem`, or `*.key` files.
-- Allows `.env.example`, `.env.sample`, and `.env.template` files.
-- Ships zero binaries and evaluates purely through RE2-compatible `guard.ask_rules`.
+Reduces the risk of accidentally reading, leaking, or modifying sensitive credentials during automated work.
+
+## How It Works
+
+- Blocks references to environment secret files, certificate files, and private key files.
+- Allows example, sample, and template files.
+- Runs as a declarative rule set with zero background processes or executable binaries.
 
 ## Configuration
 
@@ -14,7 +18,7 @@ Enable `secrets-guard` globally in `$DELIVERY_GATE_HOME/config.json` or per repo
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "secrets-guard": {}
   }

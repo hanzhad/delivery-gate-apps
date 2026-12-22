@@ -1,47 +1,20 @@
 # human-approval
 
-`human-approval` implements `ReviewerPort` by counting latest non-bot human pull request reviews.
+Requires approving GitHub reviews from real team members on the latest pull request commit.
 
-## Provides
+## Why It Helps
 
-- `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker`.
+Guarantees human sign-off before changes merge by excluding bot accounts and outdated approvals.
 
-## Prerequisites
+## Common Options
 
-- Python 3.10+ (when running from source) or the standalone binary.
+- `min_approvals`: minimum number of approving human reviewers (default `1`).
+- `ignore_bots`: ignore bot accounts (default `true`).
+- `exclude_logins`: additional usernames excluded from approval counts.
+- `exclude_body_markers`: review text markers that disqualify automated reviews.
 
-## Options
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `min_approvals` | `integer` | `1` | Minimum distinct approving human reviewers. |
-| `ignore_bots` | `boolean` | `true` | Ignore reviews with `is_bot` or `[bot]` suffix. |
-| `exclude_logins` | `string[]` | `[]` | Additional logins excluded from approval counts. |
-| `exclude_body_markers` | `string[]` | `[]` | Body substrings that disqualify automated reviews. |
-
-## Configuration Example
-
-```json
-{
-  "version": 3,
-  "apps": {
-    "human-approval": {
-      "min_approvals": 1,
-      "ignore_bots": true,
-      "exclude_body_markers": [
-        "<!-- bot-review:"
-      ]
-    }
-  }
-}
-```
-
-## Run Locally
-
-1. Start the stdio loop from the repository root.
+## Install
 
 ```sh
-python3 apps/human-approval/human_approval.py --stdio
+delivery-gate app install human-approval
 ```
-
-2. Send `initialize`, `reviewer.*`, and `shutdown` NDJSON frames on `stdin`.

@@ -13,11 +13,10 @@
   ],
   "summary": "Block untrusted repository clones, enforce quarantine execution boundaries, and provide a hardened clone wrapper.",
   "tags": [
-    "untrusted-repo-guard",
-    "guard",
-    "security",
-    "clone",
-    "quarantine"
+    "supply-chain",
+    "git-clone",
+    "quarantine",
+    "host-security"
   ],
   "license": "MIT",
   "action_timeout_sec": 180,

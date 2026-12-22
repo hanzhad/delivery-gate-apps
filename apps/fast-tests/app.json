@@ -13,10 +13,10 @@
   ],
   "summary": "Author defect-falsifying millisecond zero-boot tests, boundary matrices, semantic snapshots, and contract-verified fakes.",
   "tags": [
-    "skill",
     "testing",
-    "fast-tests",
-    "global"
+    "unit-tests",
+    "snapshots",
+    "guidance"
   ],
   "license": "MIT",
   "artifacts": {},

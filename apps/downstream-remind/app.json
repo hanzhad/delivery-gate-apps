@@ -9,10 +9,10 @@
   ],
   "summary": "Emit an advisory reminder when changed files match configured glob patterns.",
   "tags": [
-    "downstream-remind",
-    "hooks",
-    "reminder",
-    "advisory"
+    "reminders",
+    "notifications",
+    "file-rules",
+    "workflow"
   ],
   "license": "MIT",
   "env_allowlist": [],

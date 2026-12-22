@@ -13,10 +13,10 @@
   ],
   "summary": "Block mutating agent actions on the host checkout outside an active isolated workspace slot.",
   "tags": [
-    "guard",
-    "workspace",
-    "security",
-    "global"
+    "checkout-safety",
+    "isolation",
+    "host-security",
+    "sandboxes"
   ],
   "license": "MIT",
   "guard": {

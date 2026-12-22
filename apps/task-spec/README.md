@@ -1,51 +1,20 @@
 # task-spec
 
-`task-spec` validates problem, boundaries, and acceptance criteria sections in tickets, subagent prompts, and pull requests.
+Checks that tickets, task briefs, and pull requests include problem, boundaries, and acceptance criteria sections.
 
-## Provides
+## Why It Helps
 
-- `reviewer`: `reviewer.health`, `reviewer.evaluate`, `reviewer.format_rollup_bypass_marker`.
-- `guard`: `guard.eval`.
+Ensures every change starts with clear scope and measurable completion criteria before work begins or merges.
 
-## Prerequisites
+## Common Options
 
-- Python 3.10+ (when running from source) or the standalone binary.
+- `required_sections`: section names to require (default `["problem", "boundaries", "acceptance_criteria"]`).
+- `inherit_from_epic`: inherit missing `problem` and `boundaries` from a parent epic (default `true`).
+- `enforce_boardless_subagents`: validate task briefs when no issue tracker is configured (default `true`).
+- `require_pr_spec_when_boardless`: validate pull request descriptions when no issue tracker is configured (default `true`).
 
-## Options
-
-| Option | Type | Default | Description |
-| :--- | :--- | :--- | :--- |
-| `required_sections` | `string[]` | `["problem", "boundaries", "acceptance_criteria"]` | Required section identifiers or heading names. |
-| `inherit_from_epic` | `boolean` | `true` | Inherit missing `problem` and `boundaries` sections from the parent epic body. |
-| `enforce_boardless_subagents` | `boolean` | `true` | Validate subagent prompts and add-task briefs when no tracker is active. |
-| `require_pr_spec_when_boardless` | `boolean` | `true` | Validate the pull request body when no tracker is active. |
-
-## Configuration Example
-
-```json
-{
-  "version": 3,
-  "apps": {
-    "task-spec": {
-      "required_sections": [
-        "problem",
-        "boundaries",
-        "acceptance_criteria"
-      ],
-      "inherit_from_epic": true,
-      "enforce_boardless_subagents": true,
-      "require_pr_spec_when_boardless": true
-    }
-  }
-}
-```
-
-## Run Locally
-
-1. Start the stdio loop from the repository root.
+## Install
 
 ```sh
-python3 apps/task-spec/task_spec_app.py --stdio
+delivery-gate app install task-spec
 ```
-
-2. Send `initialize`, `reviewer.*`, `guard.eval`, and `shutdown` NDJSON frames on `stdin`.

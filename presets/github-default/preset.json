@@ -2,10 +2,9 @@
   "version": 4,
   "tags": [
     "github",
-    "check-run",
-    "pr-policy",
-    "default",
-    "gates"
+    "ci",
+    "merge-policy",
+    "starter"
   ],
   "apps": {
     "github": {},

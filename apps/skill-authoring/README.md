@@ -1,13 +1,17 @@
 # skill-authoring
 
-Pure static skill for authoring, splitting, and auditing Antigravity skill bundles with strict verb routing and progressive disclosure.
+Guidance skill for creating, splitting, and reviewing skill bundles with clear routing and progressive disclosure.
 
-## Contents
+## Why It Helps
 
-- `SKILL.md`: Placement decision table, frontmatter routing locks, and authoring workflow.
-- `references/templates-and-checklist.md`: Skill templates and compliance checklist.
+Keeps skill documentation concise, easy to trigger accurately, and compliant with repository standards.
 
-## Installation
+## What It Includes
+
+- `SKILL.md`: placement decision table, frontmatter routing rules, and authoring workflow.
+- `references/templates-and-checklist.md`: ready-to-use templates and compliance checklist.
+
+## Install
 
 ```sh
 delivery-gate app install -g skill-authoring

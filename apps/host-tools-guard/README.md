@@ -1,12 +1,15 @@
 # host-tools-guard
 
-Declarative global and project guard that requires owner confirmation for `sudo`, `winget`, and `choco` commands.
+Asks for confirmation before running `sudo`, `winget`, or `choco` commands on the host.
 
-## Behavior
+## Why It Helps
 
-- Prompts with `action: "ask"` on unwrapped `exec_tools` commands that invoke `sudo`, `winget`, or `choco`.
-- Sets `exec_only: true` so non-exec tools and file reads are unaffected.
-- Ships zero binaries and evaluates purely through RE2-compatible `guard.ask_rules`.
+Prevents unexpected system-level package installs or privilege escalations without interrupting normal file reads or editing.
+
+## How It Works
+
+- Declarative rule set with zero background processes or executable binaries.
+- Checks only shell execution commands.
 
 ## Configuration
 
@@ -14,7 +17,7 @@ Enable `host-tools-guard` globally in `$DELIVERY_GATE_HOME/config.json` or per r
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "apps": {
     "host-tools-guard": {}
   }

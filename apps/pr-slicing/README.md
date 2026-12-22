@@ -1,13 +1,17 @@
 # pr-slicing
 
-Pure static skill for planning and delivering single-domain vertical pull request slices.
+Guidance skill for splitting multi-domain work into small, single-domain vertical pull requests.
 
-## Contents
+## Why It Helps
 
-- `SKILL.md`: Domain slicing decision table, foundation-first ordering workflow, slice plan template, and failure prevention checks.
-- `AGENTS.md`: Always-on rules for one-domain pull requests, foundation landing, and disjoint parallel execution.
+Keeps pull requests focused, orders foundation changes first, and avoids merge conflicts during parallel work.
 
-## Installation
+## What It Includes
+
+- `SKILL.md`: slicing decision table, foundation-first ordering, and slice plan template.
+- `AGENTS.md`: rules for single-domain pull requests and disjoint parallel execution.
+
+## Install
 
 ```sh
 delivery-gate app install -g pr-slicing

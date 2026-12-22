@@ -32,11 +32,10 @@
   },
   "summary": "Evaluate pull request check-run conclusions, CI/lint requirements, and commit status filters.",
   "tags": [
-    "check-run",
-    "reviewer",
     "ci",
-    "checks",
-    "lint"
+    "lint",
+    "status-checks",
+    "pull-requests"
   ],
   "license": "MIT",
   "env_allowlist": [],
