@@ -660,3 +660,55 @@ func TestAcquirePreservesDevcontainerMetadata(t *testing.T) {
 		t.Errorf("devcontainer_sha256 = %#v, want %q", res["devcontainer_sha256"], wantSHA)
 	}
 }
+
+func TestStatusWithWorkspaceIDUsesSingleUnscopedCall(t *testing.T) {
+	var calls []recordedIPC
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, pl := decodeIPC(t, cmd, stdin)
+		calls = append(calls, recordedIPC{cmd: cmd, method: method, payload: pl})
+		if method != "status" {
+			t.Fatalf("unexpected ipc method %q", method)
+		}
+		if len(pl) != 0 {
+			return 0, ipcOK(map[string]any{"slots": []any{}}), "", nil
+		}
+		return 0, ipcOK(map[string]any{
+			"slots": []any{
+				map[string]any{
+					"slot_id":        "slot-xrepo-1",
+					"holder":         "root-1",
+					"session_sha256": "deadbeef",
+					"branch":         "fix/185-ado-skill-guard-sync",
+					"state":          "active",
+					"repo":           "hanzhad/delivery-gate-apps",
+				},
+			},
+		}), "", nil
+	})
+	initApp(t, app, map[string]any{"options": map[string]any{"transport": "docker"}}, map[string]any{})
+
+	res, perr := rpc(t, app, "workspace.status", map[string]any{
+		"project_root": "hanzhad/delivery-gate",
+		"workspace_id": "slot-xrepo-1",
+	})
+	if perr != nil {
+		t.Fatalf("workspace.status failed: %v", perr)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 status IPC call, got %d: %#v", len(calls), calls)
+	}
+	if len(calls[0].payload) != 0 {
+		t.Fatalf("expected empty {} status payload, got %#v", calls[0].payload)
+	}
+	leases, ok := res["workspaces"].([]any)
+	if !ok || len(leases) != 1 {
+		t.Fatalf("expected 1 matching lease, got %#v", res["workspaces"])
+	}
+	lease := leases[0].(map[string]any)
+	if lease["branch"] != "fix/185-ado-skill-guard-sync" {
+		t.Errorf("branch = %#v, want %q", lease["branch"], "fix/185-ado-skill-guard-sync")
+	}
+	if lease["repo"] != "hanzhad/delivery-gate-apps" {
+		t.Errorf("repo = %#v, want %q", lease["repo"], "hanzhad/delivery-gate-apps")
+	}
+}

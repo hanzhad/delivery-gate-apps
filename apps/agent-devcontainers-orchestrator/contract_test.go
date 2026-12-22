@@ -265,3 +265,41 @@ func TestLiveBinaryContractHeadless(t *testing.T) {
 		t.Fatalf("expected error field in IPC response, got %#v", resp)
 	}
 }
+
+func TestSkillAndAgentsDocsSyncWithCurrentADOCLI(t *testing.T) {
+	agentsRaw, err := os.ReadFile("AGENTS.md")
+	if err != nil {
+		t.Fatalf("read AGENTS.md: %v", err)
+	}
+	agents := string(agentsRaw)
+	for _, want := range []string{
+		"ado project_clone",
+		"ado auth-unlock --key",
+		".devcontainer/agent-devcontainer/profile.json",
+	} {
+		if !strings.Contains(agents, want) {
+			t.Errorf("AGENTS.md must contain %q", want)
+		}
+	}
+	for _, forbidden := range []string{
+		"ado project clone",
+		"profiles.json",
+		"devcontainer-orchestrator auth-unlock",
+	} {
+		if strings.Contains(agents, forbidden) {
+			t.Errorf("AGENTS.md must not contain stale token %q", forbidden)
+		}
+	}
+
+	skillRaw, err := os.ReadFile("SKILL.md")
+	if err != nil {
+		t.Fatalf("read SKILL.md: %v", err)
+	}
+	skill := string(skillRaw)
+	if !strings.Contains(skill, "ado auth-unlock --key") {
+		t.Errorf("SKILL.md must contain %q", "ado auth-unlock --key")
+	}
+	if strings.Contains(skill, "devcontainer-orchestrator auth-unlock") {
+		t.Errorf("SKILL.md must not contain stale token %q", "devcontainer-orchestrator auth-unlock")
+	}
+}
