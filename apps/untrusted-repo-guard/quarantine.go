@@ -1,15 +1,5 @@
 package main
-import (
-	"encoding/json"
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime"
-	"sort"
-	"strings"
-	"time"
-)
+import ("encoding/json"; "errors"; "io/fs"; "os"; "path/filepath"; "runtime"; "sort"; "strings"; "time")
 type quarantineEntry struct { Path string `json:"path"`; URL string `json:"url,omitempty"`; QuarantinedAt string `json:"quarantined_at"`; Status string `json:"status"`; FindingCount int `json:"finding_count"`; TopRules []string `json:"top_rules"` }
 type quarantineDoc struct { Schema int `json:"schema"`; Entries map[string]quarantineEntry `json:"entries"` }
 func withQuarantineLock(stateDir string, fn func() error) error {

@@ -1,14 +1,6 @@
 // Package main implements the delivery-gate untrusted-repo-guard app.
 package main
-import (
-	"context"
-	"fmt"
-	"maps"
-	"os"
-	"path/filepath"
-	"strings"
-	"github.com/hanzhad/delivery-gate/sdk"
-)
+import ("context"; "fmt"; "maps"; "os"; "path/filepath"; "strings"; "github.com/hanzhad/delivery-gate/sdk")
 type scanFinding struct { Rule string `json:"rule"`; Path string `json:"path,omitempty"`; Line int `json:"line,omitempty"`; Message string `json:"message,omitempty"` }
 type scanResult struct { Status string `json:"status"`; Findings []scanFinding `json:"findings"` }
 type untrustedRepoGuardApp struct { stateDir string; defaultOpts map[string]any; scanner func(context.Context, string, map[string]any) (scanResult, error) }

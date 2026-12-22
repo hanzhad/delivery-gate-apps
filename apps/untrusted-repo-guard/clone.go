@@ -1,16 +1,5 @@
 package main
-import (
-	"bytes"
-	"context"
-	"fmt"
-	"maps"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"time"
-	"github.com/hanzhad/delivery-gate/sdk"
-)
+import ("bytes"; "context"; "fmt"; "maps"; "os"; "os/exec"; "path/filepath"; "strings"; "time"; "github.com/hanzhad/delivery-gate/sdk")
 func (a *untrustedRepoGuardApp) handleActionRun(ctx context.Context, params map[string]any) (any, error) {
 	action, event := strings.TrimSpace(asStr(params["action"])), asMap(params["event"])
 	opts := map[string]any{}

@@ -1,12 +1,5 @@
 package main
-import (
-	"context"
-	"fmt"
-	"net/url"
-	"path/filepath"
-	"strings"
-	"github.com/hanzhad/delivery-gate/sdk"
-)
+import ("context"; "fmt"; "net/url"; "path/filepath"; "strings"; "github.com/hanzhad/delivery-gate/sdk")
 const defaultGitHost = "git" + "hub.com"
 var launcherValFlags = map[string]map[string]bool{"env": {"-u": true, "-C": true, "--unset": true, "--chdir": true}, "sudo": {"-u": true, "-g": true, "-h": true, "-p": true, "-r": true, "-t": true, "-T": true, "-C": true}, "timeout": {"-k": true, "-s": true, "--kill-after": true, "--signal": true}, "nice": {"-n": true, "--adjustment": true}, "stdbuf": {"-i": true, "-o": true, "-e": true}, "ionice": {"-c": true, "-n": true}, "doas": {"-u": true, "-C": true}, "xargs": {"-a": true, "-d": true, "-E": true, "-I": true, "-L": true, "-n": true, "-P": true, "-s": true}}
 func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[string]any) (sdk.GuardResult, error) {
@@ -222,7 +215,7 @@ func splitShellSegments(s string) [][]string {
 		}
 		switch r {
 		case '\'', '"': quote = r
-		case ';', '\n': flush(true)
+		case ';', '\n', '(', ')', '{', '}': flush(true)
 		case '&', '|': flush(true); if i+1 < len(runes) && runes[i+1] == r { i++ }
 		case ' ', '\t', '\r': flush(false)
 		default: buf.WriteRune(r)

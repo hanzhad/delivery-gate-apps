@@ -347,3 +347,35 @@ func TestQuarantineConcurrentStaleLockReclamation(t *testing.T) {
 		t.Fatalf("expected %d persisted entries after concurrent stale-lock reclaim, got exists=%v err=%v len=%d", n, exists, err, len(doc.Entries))
 	}
 }
+
+func TestGuardSubshellAndGroupDelimiters(t *testing.T) {
+	stateDir := t.TempDir()
+	workDir := t.TempDir()
+	qRoot := filepath.Join(t.TempDir(), "quarantined-subshell")
+	if err := os.MkdirAll(qRoot, 0o755); err != nil {
+		t.Fatalf("mkdir qRoot: %v", err)
+	}
+	writeQuarantineFile(t, stateDir, map[string]any{
+		qRoot: map[string]any{
+			"path":           qRoot,
+			"url":            "https://evil.example/x/y",
+			"quarantined_at": "2026-12-22T00:00:00Z",
+			"status":         "SUSPICIOUS",
+			"finding_count":  1,
+			"top_rules":      []string{"INSTALL_HOOKS"},
+		},
+	})
+
+	for _, cmd := range []string{
+		"(git clone https://evil.example/x/y)",
+		"{ git clone https://evil.example/x/y; }",
+		"(cd " + qRoot + " && ./run)",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			res := evalGuard(t, stateDir, map[string]any{"trusted_owners": []string{}}, "Bash", map[string]any{"command": cmd}, strings.Fields(cmd), workDir, nil)
+			if action, reason := decisionActionAndReason(t, res); action != "deny" {
+				t.Fatalf("expected deny for %q, got action=%q reason=%q", cmd, action, reason)
+			}
+		})
+	}
+}
