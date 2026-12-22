@@ -561,7 +561,7 @@ class ReleasePlanTests(unittest.TestCase):
                 "ui-delivery",
             },
         )
-        self.assertEqual(len(go_apps), 25)
+        self.assertEqual(len(go_apps), 26)
 
 
 if __name__ == "__main__":

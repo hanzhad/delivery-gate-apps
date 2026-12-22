@@ -56,6 +56,7 @@ var expectedCatalogApps = []string{
 	"test-writer",
 	"ui-architecture",
 	"ui-delivery",
+	"untrusted-repo-guard",
 }
 
 var declarativeGuardApps = map[string]bool{
