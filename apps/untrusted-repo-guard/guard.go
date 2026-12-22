@@ -8,6 +8,7 @@ import (
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 const defaultGitHost = "git" + "hub.com"
+var launcherValFlags = map[string]map[string]bool{"env": {"-u": true, "-C": true, "--unset": true, "--chdir": true}, "sudo": {"-u": true, "-g": true, "-h": true, "-p": true, "-r": true, "-t": true, "-T": true, "-C": true}, "timeout": {"-k": true, "-s": true, "--kill-after": true, "--signal": true}, "nice": {"-n": true, "--adjustment": true}, "stdbuf": {"-i": true, "-o": true, "-e": true}, "ionice": {"-c": true, "-n": true}, "doas": {"-u": true, "-C": true}, "xargs": {"-a": true, "-d": true, "-E": true, "-I": true, "-L": true, "-n": true, "-P": true, "-s": true}}
 func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[string]any) (sdk.GuardResult, error) {
 	toolName, argsMap := strings.TrimSpace(asStr(params["tool_name"])), asMap(params["args"])
 	cwd := strings.TrimSpace(asStr(asMap(params["context"])["cwd"]))
@@ -110,7 +111,7 @@ func stripCmdPrefix(seg []string) []string {
 		case "env", "sudo", "command", "exec", "nohup", "time", "timeout", "nice", "xargs", "setsid", "stdbuf", "ionice", "doas":
 			for seg = seg[1:]; len(seg) > 0 && (strings.HasPrefix(seg[0], "-") || isEnvAssign(seg[0])); {
 				if seg[0] == "--" { seg = seg[1:]; break }
-				if !strings.Contains(seg[0], "=") && (seg[0] == "-u" || seg[0] == "-g" || seg[0] == "-C" || seg[0] == "-a" || seg[0] == "-n" || seg[0] == "-k" || seg[0] == "-s" || seg[0] == "-i" || seg[0] == "-o" || seg[0] == "-e" || seg[0] == "-c") && len(seg) > 1 { seg = seg[2:]; continue }
+				if !strings.Contains(seg[0], "=") && launcherValFlags[c][seg[0]] && len(seg) > 1 && normCmd(seg[1]) != "git" && normCmd(seg[1]) != "gh" && normCmd(seg[1]) != "delivery-gate" { seg = seg[2:]; continue }
 				seg = seg[1:]
 			}
 			if c == "timeout" && len(seg) > 1 { seg = seg[1:] }

@@ -204,3 +204,27 @@ func TestGuardGlobalFlagUnquarantineAndLaunchers(t *testing.T) {
 		})
 	}
 }
+
+func TestGuardLauncherBooleanFlagsDoNotSwallowCommand(t *testing.T) {
+	stateDir := t.TempDir()
+	workDir := t.TempDir()
+
+	for _, cmd := range []string{
+		"env -i git clone https://github.com/evil/repo d",
+		"sudo -n gh repo clone evil/repo",
+		"sudo -i git clone https://github.com/evil/repo d",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			res := evalGuard(t, stateDir, map[string]any{"trusted_owners": []string{}}, "Bash", map[string]any{"command": cmd}, strings.Fields(cmd), workDir, nil)
+			if action, reason := decisionActionAndReason(t, res); action != "deny" {
+				t.Fatalf("expected deny for %q, got action=%q reason=%q", cmd, action, reason)
+			}
+		})
+	}
+
+	unq := "env -i delivery-gate app run untrusted-repo-guard unquarantine x"
+	res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": unq}, strings.Fields(unq), workDir, nil)
+	if action, reason := decisionActionAndReason(t, res); action != "ask" {
+		t.Fatalf("expected ask for %q, got action=%q reason=%q", unq, action, reason)
+	}
+}
