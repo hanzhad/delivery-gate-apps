@@ -300,3 +300,50 @@ func TestQuarantineReclaimsStaleLockFile(t *testing.T) {
 		t.Fatalf("expected 1 persisted entry after stale lock reclaim, got exists=%v err=%v len=%d", exists, err, len(doc.Entries))
 	}
 }
+
+func TestQuarantineConcurrentStaleLockReclamation(t *testing.T) {
+	stateDir := t.TempDir()
+	lockDir := filepath.Join(stateDir, "untrusted-repo-guard")
+	if err := os.MkdirAll(lockDir, 0o700); err != nil {
+		t.Fatalf("mkdir lockDir: %v", err)
+	}
+	lockPath := filepath.Join(lockDir, "quarantine.json.lock")
+	if err := os.WriteFile(lockPath, []byte("dead-owner"), 0o600); err != nil {
+		t.Fatalf("write stale lock: %v", err)
+	}
+	oldTime := time.Now().Add(-2 * time.Minute)
+	if err := os.Chtimes(lockPath, oldTime, oldTime); err != nil {
+		t.Fatalf("chtimes stale lock: %v", err)
+	}
+
+	baseDir := t.TempDir()
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		repoDir := filepath.Join(baseDir, fmt.Sprintf("stale-conc-%d", i))
+		if err := os.MkdirAll(repoDir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", repoDir, err)
+		}
+		wg.Add(1)
+		go func(dir string, idx int) {
+			defer wg.Done()
+			res := scanResult{
+				Status:   "SUSPICIOUS",
+				Findings: []scanFinding{{Rule: "INSTALL_HOOKS", Path: "package.json", Message: fmt.Sprintf("stale-%d", idx)}},
+			}
+			if err := quarantineTarget(stateDir, dir, dir, fmt.Sprintf("https://evil.example/o/s-%d", idx), res); err != nil {
+				errs <- err
+			}
+		}(repoDir, i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent stale-lock quarantineTarget failed: %v", err)
+	}
+	doc, exists, err := loadQuarantine(stateDir)
+	if err != nil || !exists || len(doc.Entries) != n {
+		t.Fatalf("expected %d persisted entries after concurrent stale-lock reclaim, got exists=%v err=%v len=%d", n, exists, err, len(doc.Entries))
+	}
+}
