@@ -105,14 +105,21 @@ func extractSubPayloads(s string) []string {
 func stripCmdPrefix(seg []string) []string {
 	for len(seg) > 0 {
 		if isEnvAssign(seg[0]) { seg = seg[1:]; continue }
-		switch normCmd(seg[0]) {
-		case "env", "sudo", "command", "exec", "nohup":
+		c := normCmd(seg[0])
+		switch c {
+		case "env", "sudo", "command", "exec", "nohup", "time", "timeout", "nice", "xargs", "setsid", "stdbuf", "ionice", "doas":
 			for seg = seg[1:]; len(seg) > 0 && (strings.HasPrefix(seg[0], "-") || isEnvAssign(seg[0])); {
 				if seg[0] == "--" { seg = seg[1:]; break }
-				if !strings.Contains(seg[0], "=") && (seg[0] == "-u" || seg[0] == "-g" || seg[0] == "-C" || seg[0] == "-a") && len(seg) > 1 { seg = seg[2:]; continue }
+				if !strings.Contains(seg[0], "=") && (seg[0] == "-u" || seg[0] == "-g" || seg[0] == "-C" || seg[0] == "-a" || seg[0] == "-n" || seg[0] == "-k" || seg[0] == "-s" || seg[0] == "-i" || seg[0] == "-o" || seg[0] == "-e" || seg[0] == "-c") && len(seg) > 1 { seg = seg[2:]; continue }
 				seg = seg[1:]
 			}
+			if c == "timeout" && len(seg) > 1 { seg = seg[1:] }
 			continue
+		}
+		if c != "git" && c != "gh" && c != "delivery-gate" && c != "echo" && c != "printf" && c != "grep" && c != "rg" {
+			for i := 1; i < len(seg); i++ {
+				if nc := normCmd(seg[i]); nc == "git" || nc == "gh" || nc == "delivery-gate" { return seg[i:] }
+			}
 		}
 		break
 	}
@@ -120,11 +127,9 @@ func stripCmdPrefix(seg []string) []string {
 }
 func isEnvAssign(tok string) bool { k, _, ok := strings.Cut(tok, "="); return ok && k != "" && !strings.HasPrefix(k, "-") && !strings.ContainsAny(k, "/\\") }
 func isAppRunSubcmd(seg []string, sub string) bool {
-	seg = stripCmdPrefix(seg)
-	if len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
-	var pos []string
-	for _, tok := range seg[1:] { if !strings.HasPrefix(tok, "-") { pos = append(pos, tok) } }
-	return len(pos) >= 4 && pos[0] == "app" && pos[1] == "run" && pos[2] == "untrusted-repo-guard" && pos[3] == sub
+	if seg = stripCmdPrefix(seg); len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
+	for i := 1; i+3 < len(seg); i++ { if seg[i] == "app" && seg[i+1] == "run" && seg[i+2] == "untrusted-repo-guard" && seg[i+3] == sub { return true } }
+	return false
 }
 func extractCloneFromSegment(seg []string) (string, string, bool) {
 	if seg = stripCmdPrefix(seg); len(seg) < 2 { return "", "", false }
