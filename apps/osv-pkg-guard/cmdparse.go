@@ -8,9 +8,11 @@ import (
 
 type pkgSpec struct{ Ecosystem, Name, Version string }
 type parsedCommand struct {
-	Packages     []pkgSpec
-	WholeProject bool
-	TargetDirs   []string
+	Packages      []pkgSpec
+	WholeProject  bool
+	TargetDirs    []string
+	Ecosystems    []string
+	ExplicitFiles []string
 }
 
 var (
@@ -54,7 +56,7 @@ func parseCommand(params map[string]any) parsedCommand {
 		}
 	}
 	var res parsedCommand
-	seen, curDir := map[pkgSpec]bool{}, ""
+	seen, seenEco, curDir := map[pkgSpec]bool{}, map[string]bool{}, ""
 	for _, seg := range segs {
 		for len(seg) > 0 && ((strings.Contains(seg[0], "=") && !strings.HasPrefix(seg[0], "-") && !strings.HasPrefix(seg[0], "/")) || inFields("env sudo command", normCmd(seg[0]))) {
 			b := normCmd(seg[0])
@@ -72,11 +74,15 @@ func parseCommand(params map[string]any) parsedCommand {
 		}
 		if cmd := normCmd(seg[0]); cmd == "cd" && len(seg) >= 2 {
 			curDir, res.TargetDirs = seg[1], append(res.TargetDirs, seg[1])
-		} else if pkgs, whole, dir := parseSegment(cmd, seg[1:]); whole || len(pkgs) > 0 || dir != "" {
+		} else if pkgs, whole, dir, eco, files := parseSegment(cmd, seg[1:]); whole || len(pkgs) > 0 || dir != "" {
 			if d := firstStr(dir, curDir); d != "" {
 				res.TargetDirs = append(res.TargetDirs, d)
 			}
 			res.WholeProject = res.WholeProject || whole
+			if whole && eco != "" && !seenEco[eco] {
+				seenEco[eco], res.Ecosystems = true, append(res.Ecosystems, eco)
+			}
+			res.ExplicitFiles = append(res.ExplicitFiles, files...)
 			for _, p := range pkgs {
 				if !seen[p] {
 					seen[p], res.Packages = true, append(res.Packages, p)
@@ -86,17 +92,17 @@ func parseCommand(params map[string]any) parsedCommand {
 	}
 	return res
 }
-func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
+func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string, string, []string) {
 	if inFields("python python3 py", cmd) {
 		for i, a := range args {
 			if a == "-m" && i+1 < len(args) && normCmd(args[i+1]) == "pip" {
 				return parseSegment("pip", args[i+2:])
 			} else if !strings.HasPrefix(a, "-") {
-				return nil, false, ""
+				return nil, false, "", "", nil
 			}
 		}
 	} else if cmd == "go" && len(args) >= 2 && args[0] == "mod" && inFields("tidy download", args[1]) {
-		return nil, true, ""
+		return nil, true, "", "Go", nil
 	}
 	var r []string
 	for _, line := range mgrSpecs {
@@ -105,17 +111,21 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
 		}
 	}
 	if len(r) < 7 {
-		return nil, false, ""
+		return nil, false, "", "", nil
 	}
-	var pos []string
+	var pos, files []string
 	dir, pipWhole := "", false
 	for i := 0; i < len(args) && args[i] != "--"; i++ {
 		if !strings.HasPrefix(args[i], "-") {
 			pos = append(pos, args[i])
 		} else if k, v, hasEq := strings.Cut(args[i], "="); (r[6] == "pip" && inFields("-r --requirement -e --editable", k)) || inFields(r[2], k) || inFields(r[3], k) {
-			pipWhole = pipWhole || (r[6] == "pip" && inFields("-r --requirement -e --editable", k))
+			isReq := r[6] == "pip" && inFields("-r --requirement", k)
+			pipWhole = pipWhole || isReq || (r[6] == "pip" && inFields("-e --editable", k))
 			if !hasEq && i+1 < len(args) {
 				i, v = i+1, args[i+1]
+			}
+			if isReq && v != "" {
+				files = append(files, v)
 			}
 			if inFields(r[3], k) {
 				dir = v
@@ -126,16 +136,16 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
 		dir = path.Dir(strings.ReplaceAll(dir, "\\", "/"))
 	}
 	if cmd == "uv" && len(pos) > 0 && pos[0] == "pip" {
-		pkgs, whole, _ := parseSegment("pip", args[1:])
-		return pkgs, whole, dir
+		pkgs, whole, _, eco, f := parseSegment("pip", args[1:])
+		return pkgs, whole, dir, eco, f
 	} else if r[6] == "single" && len(pos) > 0 {
 		if p, ok := parsePkgSpec(r[1], pos[0]); ok {
-			return []pkgSpec{p}, false, dir
+			return []pkgSpec{p}, false, dir, r[1], nil
 		}
 	} else if len(pos) == 0 {
-		return nil, r[6] == "bare", dir
+		return nil, r[6] == "bare", dir, r[1], nil
 	} else if inFields(r[5], pos[0]) && (len(pos) == 1 || !inFields(r[4], pos[0])) {
-		return nil, true, dir
+		return nil, true, dir, r[1], files
 	} else if inFields(r[4], pos[0]) {
 		var pkgs []pkgSpec
 		for _, t := range pos[1:] {
@@ -145,9 +155,9 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string) {
 				pkgs = append(pkgs, p)
 			}
 		}
-		return pkgs, len(pkgs) == 0 && (pipWhole || inFields(r[5], pos[0])), dir
+		return pkgs, len(pkgs) == 0 && (pipWhole || inFields(r[5], pos[0])), dir, r[1], files
 	}
-	return nil, false, dir
+	return nil, false, dir, r[1], nil
 }
 func parsePkgSpec(eco, raw string) (pkgSpec, bool) {
 	s := strings.TrimSpace(raw)
