@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "name": "pr-slicing",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "skill",
+  "provides": [
+    "skill"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "summary": "Plan and deliver single-domain vertical pull request slices with ordered foundation landing and parallel disjoint execution.",
+  "tags": [
+    "skill",
+    "pr-slicing",
+    "vertical-slices",
+    "global"
+  ],
+  "license": "MIT",
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Use when splitting a multi-domain feature, refactor, or oversized pull request into single-domain vertical slices.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "pr-slicing": {}
+      }
+    }
+  }
+}
