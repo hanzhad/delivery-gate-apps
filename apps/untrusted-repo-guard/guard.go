@@ -104,7 +104,7 @@ func stripCmdPrefix(seg []string) []string {
 		case "env", "sudo", "command", "exec", "nohup", "time", "timeout", "nice", "xargs", "setsid", "stdbuf", "ionice", "doas":
 			for seg = seg[1:]; len(seg) > 0 && (strings.HasPrefix(seg[0], "-") || isEnvAssign(seg[0])); {
 				if seg[0] == "--" { seg = seg[1:]; break }
-				if !strings.Contains(seg[0], "=") && launcherValFlags[c][seg[0]] && len(seg) > 1 && normCmd(seg[1]) != "git" && normCmd(seg[1]) != "gh" && normCmd(seg[1]) != "delivery-gate" { seg = seg[2:]; continue }
+				if !strings.Contains(seg[0], "=") && launcherValFlags[c][seg[0]] && len(seg) > 1 { seg = seg[2:]; continue }
 				seg = seg[1:]
 			}
 			if c == "timeout" && len(seg) > 1 { seg = seg[1:] }
