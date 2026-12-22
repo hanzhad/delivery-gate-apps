@@ -181,7 +181,7 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 	initApp(t, app, map[string]any{"repo": repo, "options": map[string]any{"transport": "local"}}, map[string]any{"state_dir": stateDir})
 
 	stRes, perr := rpc(t, app, "workspace.status", map[string]any{
-		"project_root": repo, "workspace_id": "slot-9", "session_id": "worker-9",
+		"project_root": repo, "workspace_id": "", "session_id": "worker-9",
 	})
 	if perr != nil {
 		t.Fatalf("status error: %v", perr)
@@ -195,18 +195,18 @@ func TestTokenlessStatusLogCompareRelease(t *testing.T) {
 		t.Fatalf("unexpected status ipc payload: %#v", last.payload)
 	}
 
-	// Fallback to unscoped status {} when project-scoped status returns no matching slot.
+	// Single unscoped status {} call when workspace_id is provided.
 	emptyProjectStatus = true
 	before := len(calls)
-	stFallback, perr := rpc(t, app, "workspace.status", map[string]any{
+	stByID, perr := rpc(t, app, "workspace.status", map[string]any{
 		"project_root": repo, "workspace_id": "slot-9",
 	})
 	emptyProjectStatus = false
-	if perr != nil || len(stFallback["workspaces"].([]any)) != 1 {
-		t.Fatalf("fallback status failed: %#v err=%v", stFallback, perr)
+	if perr != nil || len(stByID["workspaces"].([]any)) != 1 {
+		t.Fatalf("workspace_id status failed: %#v err=%v", stByID, perr)
 	}
-	if len(calls)-before != 2 || len(calls[len(calls)-1].payload) != 0 {
-		t.Fatalf("expected 2 status calls with empty fallback payload, got %#v", calls[before:])
+	if len(calls)-before != 1 || len(calls[len(calls)-1].payload) != 0 {
+		t.Fatalf("expected 1 unscoped status call with empty payload, got %#v", calls[before:])
 	}
 
 	logRes, perr := rpc(t, app, "workspace.commit_log", map[string]any{
@@ -658,5 +658,57 @@ func TestAcquirePreservesDevcontainerMetadata(t *testing.T) {
 	}
 	if res["devcontainer_sha256"] != wantSHA {
 		t.Errorf("devcontainer_sha256 = %#v, want %q", res["devcontainer_sha256"], wantSHA)
+	}
+}
+
+func TestStatusWithWorkspaceIDUsesSingleUnscopedCall(t *testing.T) {
+	var calls []recordedIPC
+	_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+		method, pl := decodeIPC(t, cmd, stdin)
+		calls = append(calls, recordedIPC{cmd: cmd, method: method, payload: pl})
+		if method != "status" {
+			t.Fatalf("unexpected ipc method %q", method)
+		}
+		if len(pl) != 0 {
+			return 0, ipcOK(map[string]any{"slots": []any{}}), "", nil
+		}
+		return 0, ipcOK(map[string]any{
+			"slots": []any{
+				map[string]any{
+					"slot_id":        "slot-xrepo-1",
+					"holder":         "root-1",
+					"session_sha256": "deadbeef",
+					"branch":         "fix/185-ado-skill-guard-sync",
+					"state":          "active",
+					"repo":           "hanzhad/delivery-gate-apps",
+				},
+			},
+		}), "", nil
+	})
+	initApp(t, app, map[string]any{"options": map[string]any{"transport": "docker"}}, map[string]any{})
+
+	res, perr := rpc(t, app, "workspace.status", map[string]any{
+		"project_root": "hanzhad/delivery-gate",
+		"workspace_id": "slot-xrepo-1",
+	})
+	if perr != nil {
+		t.Fatalf("workspace.status failed: %v", perr)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("expected 1 status IPC call, got %d: %#v", len(calls), calls)
+	}
+	if len(calls[0].payload) != 0 {
+		t.Fatalf("expected empty {} status payload, got %#v", calls[0].payload)
+	}
+	leases, ok := res["workspaces"].([]any)
+	if !ok || len(leases) != 1 {
+		t.Fatalf("expected 1 matching lease, got %#v", res["workspaces"])
+	}
+	lease := leases[0].(map[string]any)
+	if lease["branch"] != "fix/185-ado-skill-guard-sync" {
+		t.Errorf("branch = %#v, want %q", lease["branch"], "fix/185-ado-skill-guard-sync")
+	}
+	if lease["repo"] != "hanzhad/delivery-gate-apps" {
+		t.Errorf("repo = %#v, want %q", lease["repo"], "hanzhad/delivery-gate-apps")
 	}
 }

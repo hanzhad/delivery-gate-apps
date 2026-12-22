@@ -20,6 +20,10 @@ func TestGuardCLIOperatorSubcommandsBlocked(t *testing.T) {
 		"devcontainer-orchestrator quota list",
 		"ado rescue purge slot-1",
 		"ado reap",
+		"ado core down",
+		"ado core update",
+		"ado quiesce --mode rpc",
+		"devcontainer-orchestrator quiesce",
 	} {
 		res := Eval(map[string]any{
 			"tool_name": "run_command",

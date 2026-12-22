@@ -24,7 +24,7 @@ var (
 	mcpSessionTools      = setOf("exec", "write", "edit", "put", "read", "grep", "glob", "diff", "slot_exec", "slot_write", "slot_edit", "slot_put", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_status")
 	coordMutTools        = setOf("slot_write", "slot_edit", "slot_put", "write", "edit", "put")
 	slotExecTools        = setOf("slot_exec", "exec")
-	cliOperatorBlocked   = setOf("auth-unlock", "auth-lock", "auth-status", "daemon", "pause", "quota", "rescue", "reap", "gc")
+	cliOperatorBlocked   = setOf("auth-unlock", "auth-lock", "auth-status", "core", "quiesce", "daemon", "pause", "quota", "rescue", "reap", "gc")
 	cliSessionBound      = setOf("acquire", "resume", "status", "park", "release", "exec", "read", "write", "edit", "put", "grep", "glob", "diff")
 	mutatingCmds         = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp")
 	mutatingGit          = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")

@@ -220,16 +220,15 @@ func (a *adoApp) Status(_ context.Context, p map[string]any) ([]sdk.WorkspaceLea
 		return nil, err
 	}
 	wid := strVal(p["workspace_id"])
-	d, err := a.client.IPC("status", map[string]any{"project": root}, 0)
+	payload := map[string]any{"project": root}
+	if wid != "" {
+		payload = map[string]any{}
+	}
+	d, err := a.client.IPC("status", payload, 0)
 	if err != nil {
 		return nil, err
 	}
 	raw := adostate.CollectLeases(d, root, wid)
-	if len(raw) == 0 && wid != "" {
-		if d2, err2 := a.client.IPC("status", map[string]any{}, 0); err2 == nil {
-			raw = adostate.CollectLeases(d2, root, wid)
-		}
-	}
 	out := make([]sdk.WorkspaceLease, 0, len(raw))
 	for _, m := range raw {
 		out = append(out, sdk.WorkspaceLease{
