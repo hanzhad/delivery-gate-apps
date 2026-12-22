@@ -2069,5 +2069,91 @@ class CatalogValidationTests(unittest.TestCase):
                         )
 
 
+    def test_base_security_preset(self) -> None:
+        preset_dir = REPO_ROOT / "presets" / "base-security"
+        preset_path = preset_dir / "preset.json"
+        readme_path = preset_dir / "README.md"
+
+        self.assertTrue(preset_path.is_file(), f"missing preset.json: {preset_path}")
+        self.assertTrue(readme_path.is_file(), f"missing README.md: {readme_path}")
+
+        preset_raw = preset_path.read_bytes()
+        readme_raw = readme_path.read_bytes()
+        self.assertNotIn(b"\r\n", preset_raw, "presets/base-security/preset.json must use LF")
+        self.assertNotIn(b"\r\n", readme_raw, "presets/base-security/README.md must use LF")
+        self.assertTrue(readme_raw.decode("utf-8").strip(), "presets/base-security/README.md must not be empty")
+
+        preset_text = preset_raw.decode("utf-8")
+        self.assertNotIn("https://", preset_text, "presets/base-security/preset.json must not contain https:// URLs")
+
+        preset = json.loads(preset_text)
+        self.assertIsInstance(preset, dict)
+        self.assertEqual(preset.get("version"), 4)
+        self.assertNotIn("pr_gate_required", preset)
+        for legacy_key in build_index.LEGACY_V2_PRESET_KEYS:
+            self.assertNotIn(legacy_key, preset)
+        self.assertTrue(set(preset).issubset(build_index.ALLOWED_V4_PRESET_KEYS))
+        for val in _walk_strings(preset):
+            self.assertNotRegex(val, URL_SCHEME_RE, f"URL scheme forbidden in base-security preset: {val!r}")
+
+        tags = preset.get("tags")
+        self.assertIsInstance(tags, list)
+        self.assertTrue(tags, "base-security preset must declare non-empty tags")
+
+        apps_cfg = preset.get("apps")
+        self.assertIsInstance(apps_cfg, dict)
+
+        expected_enabled = {
+            "engine-self-protection",
+            "secrets-guard",
+            "host-tools-guard",
+            "untrusted-repo-guard",
+            "osv-pkg-guard",
+            "host-node-guard",
+        }
+        expected_optional = {"socket-pkg-guard"}
+        expected_all = expected_enabled | expected_optional
+
+        for barrier in ("host-barrier", "coordinator-barrier"):
+            self.assertNotIn(barrier, apps_cfg, f"base-security preset must exclude {barrier}")
+
+        self.assertEqual(set(apps_cfg), expected_all)
+
+        for app_name in expected_enabled:
+            entry = apps_cfg[app_name]
+            self.assertIsInstance(entry, dict, app_name)
+            self.assertIsNot(entry.get("enabled"), False, f"{app_name} must be enabled in base-security")
+
+        socket_entry = apps_cfg["socket-pkg-guard"]
+        self.assertIsInstance(socket_entry, dict)
+        self.assertIs(socket_entry.get("enabled"), False, "socket-pkg-guard must have enabled: false")
+
+        host_node_entry = apps_cfg["host-node-guard"]
+        self.assertIsInstance(host_node_entry, dict)
+        host_node_options = host_node_entry.get("options")
+        self.assertIsInstance(host_node_options, dict, "host-node-guard must declare options mapping")
+        self.assertEqual(host_node_options.get("mode"), "ask")
+
+        self.assertIn("base-security", build_index.DEFAULT_GLOBAL_PRESETS)
+
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertIn("base-security", index.get("default_global_presets", []))
+        self.assertIn("base-security", index.get("presets", {}))
+
+        meta = index["presets"]["base-security"]
+        self.assertEqual(meta.get("version"), 4)
+        self.assertIs(meta.get("default_global"), True)
+        self.assertEqual(meta.get("optional_apps"), ["socket-pkg-guard"])
+        self.assertEqual(set(meta.get("requires_apps", [])), expected_enabled)
+        self.assertEqual(
+            set(meta.get("requires_apps", [])) | set(meta.get("optional_apps", [])),
+            expected_all,
+        )
+        for barrier in ("host-barrier", "coordinator-barrier"):
+            self.assertNotIn(barrier, meta.get("requires_apps", []))
+            self.assertNotIn(barrier, meta.get("optional_apps", []))
+        self.assertEqual(meta.get("sha256"), _sha256(preset_path))
+        self.assertEqual(meta.get("readme"), "presets/base-security/README.md")
+
 if __name__ == "__main__":
     unittest.main()
