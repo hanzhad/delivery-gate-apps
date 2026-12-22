@@ -50,9 +50,9 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 			}
 		}
 		for _, tok := range rawSeg {
-			if !strings.HasPrefix(tok, "-") && (strings.ContainsAny(tok, "/\\") || tok == "." || tok == "..") {
-				if res, hit := match(resolveAgainst(curDir, tok)); hit { return res, true }
-			}
+			cand := tok
+			if strings.HasPrefix(tok, "-") { if _, v, ok := strings.Cut(tok, "="); ok && v != "" { cand = v } else { continue } }
+			if res, hit := match(resolveAgainst(curDir, cand)); hit { return res, true }
 		}
 	}
 	return sdk.GuardResult{}, false

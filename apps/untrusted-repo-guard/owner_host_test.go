@@ -481,3 +481,42 @@ func TestGuardQuarantineExemptionDoesNotAllowSpoofedBinary(t *testing.T) {
 		t.Fatalf("expected allow for real inspection %q, got action=%q reason=%q", okCmd, action, reason)
 	}
 }
+
+func TestGuardQuarantineBareRelativeNameAndFlagValue(t *testing.T) {
+	stateDir := t.TempDir()
+	parentDir := t.TempDir()
+	qRoot := filepath.Join(parentDir, "evil-repo")
+	if err := os.MkdirAll(qRoot, 0o755); err != nil {
+		t.Fatalf("mkdir qRoot: %v", err)
+	}
+	writeQuarantineFile(t, stateDir, map[string]any{
+		qRoot: map[string]any{
+			"path":           qRoot,
+			"url":            "https://evil.example/x/y",
+			"quarantined_at": "2026-12-22T00:00:00Z",
+			"status":         "SUSPICIOUS",
+			"finding_count":  1,
+			"top_rules":      []string{"INSTALL_HOOKS"},
+		},
+	})
+
+	for _, cmd := range []string{
+		"make -C evil-repo",
+		"npm --prefix evil-repo install",
+		"git -C evil-repo status",
+		"make --directory=evil-repo",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": cmd}, strings.Fields(cmd), parentDir, nil)
+			if action, reason := decisionActionAndReason(t, res); action != "deny" {
+				t.Fatalf("expected deny for %q in parentDir, got action=%q reason=%q", cmd, action, reason)
+			}
+		})
+	}
+
+	okCmd := "ls -la"
+	res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": okCmd}, strings.Fields(okCmd), parentDir, nil)
+	if action, reason := decisionActionAndReason(t, res); action != "" && action != "allow" {
+		t.Fatalf("expected allow for unrelated %q in parentDir, got action=%q reason=%q", okCmd, action, reason)
+	}
+}
