@@ -41,7 +41,7 @@ TOKEN_RES = [
 ]
 UNIX_HOME_RE = re.compile(r"/(?:" + "ho" + "me|" + "Us" + "ers)/(" + NAME + r")/")
 WIN_HOME_RE = re.compile(r"[A-Za-z]:[\\/]+" + "Us" + r"ers[\\/]+(" + NAME + ")")
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 REPO_REF_RE = re.compile(r"(?<![\w.-])(" + NAME + ")/(" + NAME + r")#\d+\b")
 URL_REF_RE = re.compile(
     r"github\.com/(" + NAME + ")/(" + NAME + r")/(?:issues|pull)/\d+"
