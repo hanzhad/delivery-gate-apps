@@ -1,0 +1,23 @@
+{
+  "version": 4,
+  "tags": [
+    "github",
+    "strict",
+    "ci",
+    "lint",
+    "pr-slicing",
+    "diff-budget",
+    "test-writer",
+    "gates"
+  ],
+  "presets": [
+    { "app": "official", "name": "github-default" },
+    { "app": "official", "name": "pr-slicing" }
+  ],
+  "apps": {
+    "pr-policy": {
+      "max_review_rejections": 3
+    },
+    "test-writer": {}
+  }
+}

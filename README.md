@@ -67,10 +67,10 @@ Each preset lives in its own directory (`presets/<name>/preset.json` and `preset
 | :--- | :--- | :--- |
 | `local-worktree-github` | `local-worktree`, `github` | Configure `local-worktree` workspaces with GitHub forge and docs-only path relaxation. |
 | `agent-devcontainers-github` | `agent-devcontainers-orchestrator`, `github` | Configure `agent-devcontainers-orchestrator` workspaces with GitHub forge and docs-only path relaxation. |
-| `github-autoreview` | `auto-review`, `human-approval` | Require `auto-review` and `human-approval` while excluding automated review body markers. |
-| `github-reviewers` | `check-run`, `human-approval` | Require passing check runs and human approval on GitHub pull requests. |
-| `strict-code-gates` | `check-run`, `diff-budget`, `pr-policy`, `test-writer` | Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation. |
-| `tdd-executors` | `test-writer` | Enforce `[test-writer] ` test-first workflows before implementation. |
+| `github-auto-review` | `github`, `check-run`, `pr-policy`, `auto-review` | Require automated review on GitHub pull requests without human approval. |
+| `github-default` | `github`, `check-run`, `pr-policy` | Configure minimal GitHub forge, check-run, and merge policy gates. |
+| `github-human-review` | `github`, `check-run`, `pr-policy`, `human-approval` | Require passing GitHub check runs, merge policy, and human approval. |
+| `github-strict` | `github`, `check-run`, `pr-policy`, `pr-slicing`, `diff-budget`, `test-writer` | Require GitHub defaults, pull request slicing, diff budgets, and test-writer validation. |
 
 ## Cross-Platform Go Builds
 

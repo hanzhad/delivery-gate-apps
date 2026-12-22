@@ -3,18 +3,14 @@
   "tags": [
     "github",
     "auto-review",
-    "human-approval",
     "reviewers",
     "gates"
   ],
+  "presets": [
+    { "app": "official", "name": "github-default" }
+  ],
   "apps": {
-    "auto-review": {},
-    "human-approval": {
-      "exclude_body_markers": [
-        "<!-- auto-review:",
-        "Automated review. Not an approval."
-      ]
-    }
+    "auto-review": {}
   },
   "path_rules": [
     {

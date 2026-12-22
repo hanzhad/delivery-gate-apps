@@ -1675,24 +1675,25 @@
         "socket-pkg-guard"
       ]
     },
-    "github-autoreview": {
+    "github-auto-review": {
       "version": 4,
-      "summary": "Require auto-review and human approval while excluding automated review body markers.",
+      "summary": "Require automated review on GitHub pull requests without human approval.",
       "tags": [
         "github",
         "auto-review",
-        "human-approval",
         "reviewers",
         "gates"
       ],
       "default_global": false,
-      "readme": "presets/github-autoreview/README.md",
+      "readme": "presets/github-auto-review/README.md",
       "requires_apps": [
-        "auto-review",
-        "human-approval"
+        "github",
+        "check-run",
+        "pr-policy",
+        "auto-review"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-autoreview/preset.json",
-      "sha256": "d239ba4d63c7934d798658af6cb9e57154dddb73b61cb8fa02cbafd5e483b9a9"
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-auto-review/preset.json",
+      "sha256": "d196bf0940f329a805f889950386747b9ec37d156885f333b7bef7d44d127133"
     },
     "github-default": {
       "version": 4,
@@ -1714,24 +1715,51 @@
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-default/preset.json",
       "sha256": "28e960e885ff13481954a3e1c93a152d0347cddb77c51ff41ffc3a38442f8782"
     },
-    "github-reviewers": {
+    "github-human-review": {
       "version": 4,
-      "summary": "Require passing check runs and human approval on GitHub pull requests.",
+      "summary": "Require passing GitHub check runs, merge policy, and human approval.",
       "tags": [
         "github",
-        "check-run",
         "human-approval",
         "reviewers",
         "gates"
       ],
       "default_global": false,
-      "readme": "presets/github-reviewers/README.md",
+      "readme": "presets/github-human-review/README.md",
       "requires_apps": [
+        "github",
         "check-run",
+        "pr-policy",
         "human-approval"
       ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-reviewers/preset.json",
-      "sha256": "70aa835e04ee62f646b59383534672becec06424752560bfc94a2dec13745e1a"
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-human-review/preset.json",
+      "sha256": "91101ac07695b16e22c8b19cfba8f1832c898c1bd633b5ac0924590639f26811"
+    },
+    "github-strict": {
+      "version": 4,
+      "summary": "Require GitHub defaults, pull request slicing, diff budgets, and test-writer validation.",
+      "tags": [
+        "github",
+        "strict",
+        "ci",
+        "lint",
+        "pr-slicing",
+        "diff-budget",
+        "test-writer",
+        "gates"
+      ],
+      "default_global": false,
+      "readme": "presets/github-strict/README.md",
+      "requires_apps": [
+        "github",
+        "check-run",
+        "pr-policy",
+        "pr-slicing",
+        "diff-budget",
+        "test-writer"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-strict/preset.json",
+      "sha256": "7296e59b098ac9203198201bb65400a7b4745301fdbb4c69973d22c856c369ad"
     },
     "local-worktree-github": {
       "version": 4,
@@ -1772,45 +1800,6 @@
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/pr-slicing/preset.json",
       "sha256": "76dc94092f65bb43dcf98af5f88465e2a9296c456cd6d69eb6c2e33a2254f0b0"
-    },
-    "strict-code-gates": {
-      "version": 4,
-      "summary": "Require CI checks, linter checks, diff budgets, policy enforcement, and test-writer validation.",
-      "tags": [
-        "strict",
-        "ci",
-        "lint",
-        "tasks",
-        "gates",
-        "test-writer"
-      ],
-      "default_global": false,
-      "readme": "presets/strict-code-gates/README.md",
-      "requires_apps": [
-        "check-run",
-        "diff-budget",
-        "pr-policy",
-        "test-writer"
-      ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-code-gates/preset.json",
-      "sha256": "a7ef83a6a516d18b1034cf07f44f39e8a256c862bef8e9e1ae74156b0ec49b51"
-    },
-    "tdd-executors": {
-      "version": 4,
-      "summary": "Enforce `[test-writer] ` test-first workflows before implementation.",
-      "tags": [
-        "tdd",
-        "test-writer",
-        "reviewers",
-        "hooks"
-      ],
-      "default_global": false,
-      "readme": "presets/tdd-executors/README.md",
-      "requires_apps": [
-        "test-writer"
-      ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/tdd-executors/preset.json",
-      "sha256": "429649ac7c3381ea086ca8802c7805e37edf0085267f4f7fed22f676294f8d0e"
     }
   }
 }
