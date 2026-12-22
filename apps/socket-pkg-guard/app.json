@@ -1,30 +1,183 @@
 {
-  "schema": 1, "name": "socket-pkg-guard", "version": "0.1.0", "api_version": 1, "kind": "guard",
-  "provides": ["guard"], "scopes": ["global", "project"],
-  "option_weakening": {"deny_alert_types": "subset_of_base", "ask_alert_types": "subset_of_base", "on_missing_key": "any_change", "on_infra_error": "any_change", "missing_lockfile_action": "any_change", "on_container_lockfile": "any_change"},
+  "schema": 1,
+  "name": "socket-pkg-guard",
+  "version": "1.2.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "option_weakening": {
+    "deny_alert_types": "subset_of_base",
+    "ask_alert_types": "subset_of_base",
+    "on_missing_key": "any_change",
+    "on_infra_error": "any_change",
+    "missing_lockfile_action": "any_change",
+    "on_container_lockfile": "any_change"
+  },
   "summary": "Guard package installations using Socket.dev behavioral and malware PURL analysis.",
-  "tags": ["guard", "packages", "supply-chain", "security", "global"], "license": "MIT",
-  "env_allowlist": ["SOCKET_API_KEY"], "env_prefixes": [],
-  "guard": {"trigger_commands": ["npm", "pnpm", "yarn", "bun", "npx", "bunx", "pip", "pip3", "uv", "uvx", "poetry", "composer", "cargo add", "cargo build", "cargo install", "go get", "go mod", "go install", "python -m", "python3 -m", "py -m"], "needs_tickets": false},
+  "tags": [
+    "guard",
+    "packages",
+    "supply-chain",
+    "security",
+    "global"
+  ],
+  "license": "MIT",
+  "env_allowlist": [
+    "SOCKET_API_KEY"
+  ],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_commands": [
+      "npm",
+      "pnpm",
+      "yarn",
+      "bun",
+      "npx",
+      "bunx",
+      "pip",
+      "pip3",
+      "uv",
+      "uvx",
+      "poetry",
+      "composer",
+      "cargo add",
+      "cargo build",
+      "cargo install",
+      "go get",
+      "go mod",
+      "go install",
+      "python -m",
+      "python3 -m",
+      "py -m"
+    ],
+    "needs_tickets": false
+  },
   "artifacts": {
-    "windows-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-windows-amd64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "socket-pkg-guard.exe"},
-    "linux-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-linux-amd64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "socket-pkg-guard"},
-    "darwin-arm64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/socket-pkg-guard-0.1.0-darwin-arm64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "socket-pkg-guard"}
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/socket-pkg-guard-1.2.0-windows-amd64.zip",
+      "sha256": "23dca6317cc6c77a9400fe98a847b82e3610607b7a5460d354c4820ab967d6aa",
+      "entrypoint": "socket-pkg-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/socket-pkg-guard-1.2.0-linux-amd64.tar.gz",
+      "sha256": "64d8e954f9245c69d2210f627b2c20660b49688478d900133278abdbc03dc009",
+      "entrypoint": "socket-pkg-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/socket-pkg-guard-1.2.0-darwin-arm64.tar.gz",
+      "sha256": "846d882fe6fd7e1089d87ccef7ac55008a42bb14b5bba229a2285350290fa5ba",
+      "entrypoint": "socket-pkg-guard"
+    }
   },
   "agent": {
     "when_to_use": "Enable socket-pkg-guard globally or per project to inspect package installs against Socket.dev PURL alerts.",
-    "prerequisites": ["SOCKET_API_KEY"],
+    "prerequisites": [
+      "SOCKET_API_KEY"
+    ],
     "options_schema": {
-      "type": "object", "additionalProperties": false,
+      "type": "object",
+      "additionalProperties": false,
       "properties": {
-        "deny_alert_types": {"type": "array", "items": {"type": "string"}, "default": ["malware", "knownMalware", "gptMalware", "criticalCVE"]},
-        "ask_alert_types": {"type": "array", "items": {"type": "string"}, "default": ["installScripts", "shellAccess", "networkAccess", "obfuscatedFile", "envVars", "nativeCode", "dynamicRequire"]},
-        "on_missing_key": {"type": "string", "enum": ["ask", "deny"], "default": "ask"}, "on_infra_error": {"type": "string", "enum": ["ask", "deny"], "default": "ask"},
-        "missing_lockfile_action": {"type": "string", "enum": ["ask", "deny", "allow"], "default": "ask"}, "on_container_lockfile": {"type": "string", "enum": ["ask", "allow"], "default": "ask"},
-        "inline_timeout_ms": {"type": "integer", "minimum": 500, "maximum": 3000, "default": 1800}, "max_inline_packages": {"type": "integer", "minimum": 25, "maximum": 500, "default": 250},
-        "cache_ttl_sec": {"type": "integer", "minimum": 0, "maximum": 3600, "default": 900}, "allowlisted_purls": {"type": "array", "items": {"type": "string"}, "default": []}
+        "deny_alert_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "malware",
+            "knownMalware",
+            "gptMalware",
+            "criticalCVE"
+          ]
+        },
+        "ask_alert_types": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "installScripts",
+            "shellAccess",
+            "networkAccess",
+            "obfuscatedFile",
+            "envVars",
+            "nativeCode",
+            "dynamicRequire"
+          ]
+        },
+        "on_missing_key": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask"
+        },
+        "on_infra_error": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask"
+        },
+        "missing_lockfile_action": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny",
+            "allow"
+          ],
+          "default": "ask"
+        },
+        "on_container_lockfile": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "allow"
+          ],
+          "default": "ask"
+        },
+        "inline_timeout_ms": {
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 3000,
+          "default": 1800
+        },
+        "max_inline_packages": {
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 500,
+          "default": 250
+        },
+        "cache_ttl_sec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600,
+          "default": 900
+        },
+        "allowlisted_purls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
       }
     },
-    "config_example": {"version": 4, "apps": {"socket-pkg-guard": {"enabled": true}}}
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "socket-pkg-guard": {
+          "enabled": true
+        }
+      }
+    }
   }
 }

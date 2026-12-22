@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "release-receipt-gate",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -20,18 +20,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.1.0/release-receipt-gate-1.1.0-windows-amd64.zip",
-      "sha256": "92b3d89a03701b7eef6853b331b9f933c87c04b526660c6662585a3f0e777bf0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/release-receipt-gate-1.2.0-windows-amd64.zip",
+      "sha256": "b923ef6d3d20f8d121877f4c1a3f368a1fca0cbf7dd980405bb02b0624c0047f",
       "entrypoint": "release-receipt-gate.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.1.0/release-receipt-gate-1.1.0-linux-amd64.tar.gz",
-      "sha256": "f95eb092a3bbfb6e8f5ad1928d1ae142ed3756b013f6fd11cc7f34093d800f5c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/release-receipt-gate-1.2.0-linux-amd64.tar.gz",
+      "sha256": "6d6f08a086f3570fb883621637046749f3fc4cb73f31b4f2649f358563262b20",
       "entrypoint": "release-receipt-gate"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.1.0/release-receipt-gate-1.1.0-darwin-arm64.tar.gz",
-      "sha256": "381abdc24ee34b7e78f64062cac6d719ee59124fa1bbe7f417c9825e1d448cbb",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.2.0/release-receipt-gate-1.2.0-darwin-arm64.tar.gz",
+      "sha256": "46d20b507d0042018408819f54b6a63bab6e0bda7d515532b027078b36e93e6a",
       "entrypoint": "release-receipt-gate"
     }
   },
