@@ -421,6 +421,45 @@ func TestStagingSync(t *testing.T) {
 			t.Fatalf("staging_sync conflict must not force-push, got log:\n%s", ghLog)
 		}
 	})
+
+	t.Run("http_404_with_409_in_repo_path_is_blocked_infra", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		binDir := t.TempDir()
+		script := `#!/bin/sh
+echo "HTTP 404: Not Found (repos/org/repo409/merges)" >&2
+exit 1
+`
+		if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte(script), 0o755); err != nil {
+			t.Fatalf("write fake gh: %v", err)
+		}
+		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		app := initStagingApp(t, stateDir)
+
+		callStagingOK(t, app, "action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "org/repo409",
+				"branch":         "epic/42-billing",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+
+		resp := callStagingRaw(t, app, "action.run", map[string]any{
+			"action": "staging_sync",
+			"args": map[string]any{
+				"repo":   "org/repo409",
+				"branch": "epic/42-billing",
+			},
+		})
+		if ok, _ := resp["ok"].(bool); ok {
+			t.Fatalf("expected BLOCKED_INFRA error, got ok response: %#v", resp)
+		}
+		errObj, _ := resp["error"].(map[string]any)
+		if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+			t.Fatalf("expected error code BLOCKED_INFRA, got %#v", resp)
+		}
+	})
 }
 
 func TestStagingPromote(t *testing.T) {
@@ -535,6 +574,62 @@ func TestStagingPromote(t *testing.T) {
 			t.Fatalf("expected gh call creating rollup PR, got log:\n%s", ghLog)
 		}
 	})
+
+	t.Run("refuses_truncated_compare_response", func(t *testing.T) {
+		commits := make([]map[string]any, 0, 250)
+		prev := baseOID
+		for i := 0; i < 250; i++ {
+			sha := fmt.Sprintf("%040x", i+1)
+			commits = append(commits, map[string]any{
+				"sha":     sha,
+				"parents": []map[string]string{{"sha": prev}},
+			})
+			prev = sha
+		}
+		payload, err := json.Marshal(map[string]any{
+			"total_commits":     300,
+			"base_commit":       map[string]string{"sha": baseOID},
+			"merge_base_commit": map[string]string{"sha": baseOID},
+			"commits":           commits,
+		})
+		if err != nil {
+			t.Fatalf("marshal compare fixture: %v", err)
+		}
+
+		stateDir := filepath.Join(t.TempDir(), "state")
+		logPath := installFakeGH(t, baseOID, false, string(payload))
+		app := initStagingApp(t, stateDir)
+
+		callStagingOK(t, app, "action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "acme/demo",
+				"branch":         "epic/42-billing",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+
+		resp := callStagingRaw(t, app, "action.run", map[string]any{
+			"action": "staging_promote",
+			"args": map[string]any{
+				"repo":   "acme/demo",
+				"branch": "epic/42-billing",
+				"title":  "Rollup epic/42-billing",
+			},
+		})
+		if ok, _ := resp["ok"].(bool); ok {
+			t.Fatalf("expected staging_promote to fail on truncated compare response, got %#v", resp)
+		}
+		errObj, _ := resp["error"].(map[string]any)
+		if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
+			t.Fatalf("expected BLOCKED_INFRA error for truncated compare response, got %#v", resp)
+		}
+		ghLog := readGHLog(t, logPath)
+		if strings.Contains(ghLog, "pr create") || strings.Contains(ghLog, "/pulls") {
+			t.Fatalf("staging_promote must not open a PR when compare response is truncated, got log:\n%s", ghLog)
+		}
+	})
 }
 
 func TestStagingClose(t *testing.T) {
@@ -616,6 +711,41 @@ func TestStagingClose(t *testing.T) {
 		ghLog := readGHLog(t, logPath)
 		if !strings.Contains(ghLog, "DELETE") || !strings.Contains(ghLog, "epic/43-auth") {
 			t.Fatalf("expected gh DELETE call for epic/43-auth, got log:\n%s", ghLog)
+		}
+	})
+
+	t.Run("rejects_protected_and_unregistered_delete_remote", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			branch string
+		}{
+			{"protected_main", "main"},
+			{"unregistered_branch", "epic/99-unregistered"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				stateDir := filepath.Join(t.TempDir(), "state")
+				logPath := installFakeGH(t, baseOID, false, "")
+				app := initStagingApp(t, stateDir)
+
+				resp := callStagingRaw(t, app, "action.run", map[string]any{
+					"action": "staging_close",
+					"args": map[string]any{
+						"repo":          "acme/demo",
+						"branch":        tc.branch,
+						"delete_remote": true,
+					},
+				})
+				if ok, _ := resp["ok"].(bool); ok {
+					t.Fatalf("staging_close(%q, delete_remote=true) must fail, got %#v", tc.branch, resp)
+				}
+				errObj, _ := resp["error"].(map[string]any)
+				if code, _ := errObj["code"].(string); code != "INVALID_PARAMS" {
+					t.Fatalf("staging_close(%q, delete_remote=true) error code = %q, want INVALID_PARAMS (%#v)", tc.branch, code, resp)
+				}
+				if ghLog := readGHLog(t, logPath); ghLog != "" {
+					t.Fatalf("rejected staging_close(%q) must not invoke gh, got log:\n%s", tc.branch, ghLog)
+				}
+			})
 		}
 	})
 }

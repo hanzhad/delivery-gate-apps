@@ -183,6 +183,35 @@ func (a *stagingApp) handleStatus(ctx context.Context, src map[string]any) (sdk.
 	return sdk.HookOutcome{Extra: extra}, nil
 }
 
+func isMergeConflictError(stdout, stderr string, err error) bool {
+	if trimmed := strings.TrimSpace(stdout); strings.HasPrefix(trimmed, "{") {
+		var payload struct {
+			Status any `json:"status"`
+		}
+		if json.Unmarshal([]byte(trimmed), &payload) == nil {
+			switch v := payload.Status.(type) {
+			case string:
+				if strings.TrimSpace(v) == "409" {
+					return true
+				}
+			case float64:
+				if int(v) == 409 {
+					return true
+				}
+			}
+		}
+	}
+	errMsg := ""
+	if err != nil {
+		errMsg = err.Error()
+	}
+	combined := strings.ToLower(stderr + "\n" + stdout + "\n" + errMsg)
+	return strings.Contains(combined, "http 409") ||
+		strings.Contains(combined, "http/1.1 409") ||
+		strings.Contains(combined, "http/2 409") ||
+		strings.Contains(combined, "http/2.0 409")
+}
+
 func (a *stagingApp) handleSync(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
 	repo, br, rec, err := a.loadRegistered(src)
 	if err != nil {
@@ -195,8 +224,7 @@ func (a *stagingApp) handleSync(ctx context.Context, src map[string]any) (sdk.Ho
 	}
 	stdout, stderr, err := a.runGH(ctx, args...)
 	if err != nil {
-		combined := strings.ToLower(stderr + "\n" + stdout + "\n" + err.Error())
-		if strings.Contains(combined, "409") || strings.Contains(combined, "conflict") {
+		if isMergeConflictError(stdout, stderr, err) {
 			return sdk.HookOutcome{Reason: fmt.Sprintf("merge conflict syncing %s into %s", def, br), Extra: map[string]any{"ok": false, "status": "conflict", "conflict": true, "repo": repo, "staging_branch": br, "default_branch": def, "details": strings.TrimSpace(stderr)}}, nil
 		}
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
@@ -228,6 +256,9 @@ func (a *stagingApp) handlePromote(ctx context.Context, src map[string]any) (sdk
 	var cmp ghCompareResponse
 	if err := json.Unmarshal([]byte(stdout), &cmp); err != nil {
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra("parse compare response: " + err.Error())
+	}
+	if cmp.TotalCommits > len(cmp.Commits) {
+		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(fmt.Sprintf("compare response truncated for %s...%s: received %d of %d commits", def, br, len(cmp.Commits), cmp.TotalCommits))
 	}
 	commits := make([]commitRef, 0, len(cmp.Commits))
 	for _, c := range cmp.Commits {
@@ -270,9 +301,16 @@ func (a *stagingApp) handlePromote(ctx context.Context, src map[string]any) (sdk
 }
 
 func (a *stagingApp) handleClose(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
-	repo, br := firstNonEmpty(strVal(src["repo"]), a.repo), strVal(src["branch"])
-	if repo == "" || br == "" {
-		return sdk.HookOutcome{}, sdk.ErrInvalidParams("repo and branch are required")
+	rawBranch := rawStrVal(src["branch"])
+	if err := validateStagingBranch(rawBranch, firstNonEmpty(strVal(src["default_branch"]), a.defaultBranch, "main")); err != nil {
+		return sdk.HookOutcome{}, sdk.ErrInvalidParams(err.Error())
+	}
+	repo, br, rec, err := a.loadRegistered(src)
+	if err != nil {
+		return sdk.HookOutcome{}, err
+	}
+	if err := validateStagingBranch(br, firstNonEmpty(rec.DefaultBranch, a.defaultBranch, "main")); err != nil {
+		return sdk.HookOutcome{}, sdk.ErrInvalidParams(err.Error())
 	}
 	deleteRemote := boolVal(src["delete_remote"], false)
 	if deleteRemote {
