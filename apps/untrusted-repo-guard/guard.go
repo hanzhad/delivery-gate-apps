@@ -7,7 +7,7 @@ func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[st
 	cwd := strings.TrimSpace(asStr(asMap(params["context"])["cwd"]))
 	segs := expandNestedSegments(extractCommandSegments(params["args"], asStrSlice(params["tokens"])), 0)
 	for _, seg := range segs {
-		if isAppRunSubcmd(seg, "unquarantine") { return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil }
+		if isAppRunSubcmd(seg, "unquarantine", true) { return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil }
 	}
 	if res, blocked := a.checkQuarantine(cwd, segs, opts); blocked { return res, nil }
 	trusted := asStrSlice(opts["trusted_owners"])
@@ -29,7 +29,7 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	}
 	if len(doc.Entries) == 0 { return sdk.GuardResult{}, false }
 	allInspect := len(segs) > 0
-	for _, seg := range segs { if !isAppRunSubcmd(seg, "scan") && !isAppRunSubcmd(seg, "quarantine-list") { allInspect = false; break } }
+	for _, seg := range segs { if !isAppRunSubcmd(seg, "scan", false) && !isAppRunSubcmd(seg, "quarantine-list", false) { allInspect = false; break } }
 	if allInspect { return sdk.GuardResult{}, false }
 	match := func(p string) (sdk.GuardResult, bool) {
 		c := canonicalPath(p)
@@ -43,7 +43,7 @@ func (a *untrustedRepoGuardApp) checkQuarantine(cwd string, segs [][]string, opt
 	if res, hit := match(cwd); hit { return res, true }
 	curDir := cwd
 	for _, rawSeg := range segs {
-		if seg := stripCmdPrefix(rawSeg); len(seg) >= 2 {
+		if seg := stripCmdPrefix(rawSeg, true); len(seg) >= 2 {
 			if cmd := normCmd(seg[0]); cmd == "cd" || cmd == "pushd" || cmd == "set-location" {
 				curDir = resolveAgainst(curDir, seg[1])
 				if res, hit := match(curDir); hit { return res, true }
@@ -63,7 +63,7 @@ func expandNestedSegments(segs [][]string, depth int) [][]string {
 	for _, seg := range segs {
 		out = append(out, seg)
 		for _, sub := range extractSubPayloads(strings.Join(seg, " ")) { out = append(out, expandNestedSegments(splitShellSegments(sub), depth+1)...) }
-		s := stripCmdPrefix(seg)
+		s := stripCmdPrefix(seg, true)
 		if len(s) < 2 { continue }
 		switch normCmd(s[0]) {
 		case "eval":
@@ -96,7 +96,7 @@ func extractSubPayloads(s string) []string {
 	}
 	return out
 }
-func stripCmdPrefix(seg []string) []string {
+func stripCmdPrefix(seg []string, allowFallback bool) []string {
 	for len(seg) > 0 {
 		if isEnvAssign(seg[0]) { seg = seg[1:]; continue }
 		c := normCmd(seg[0])
@@ -110,7 +110,7 @@ func stripCmdPrefix(seg []string) []string {
 			if c == "timeout" && len(seg) > 1 { seg = seg[1:] }
 			continue
 		}
-		if c != "git" && c != "gh" && c != "delivery-gate" && c != "echo" && c != "printf" && c != "grep" && c != "rg" {
+		if allowFallback && c != "git" && c != "gh" && c != "delivery-gate" && c != "echo" && c != "printf" && c != "grep" && c != "rg" {
 			for i := 1; i < len(seg); i++ {
 				if nc := normCmd(seg[i]); nc == "git" || nc == "gh" || nc == "delivery-gate" { return seg[i:] }
 			}
@@ -120,13 +120,13 @@ func stripCmdPrefix(seg []string) []string {
 	return seg
 }
 func isEnvAssign(tok string) bool { k, _, ok := strings.Cut(tok, "="); return ok && k != "" && !strings.HasPrefix(k, "-") && !strings.ContainsAny(k, "/\\") }
-func isAppRunSubcmd(seg []string, sub string) bool {
-	if seg = stripCmdPrefix(seg); len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
+func isAppRunSubcmd(seg []string, sub string, allowFallback bool) bool {
+	if seg = stripCmdPrefix(seg, allowFallback); len(seg) < 5 || normCmd(seg[0]) != "delivery-gate" { return false }
 	for i := 1; i+3 < len(seg); i++ { if seg[i] == "app" && seg[i+1] == "run" && seg[i+2] == "untrusted-repo-guard" && seg[i+3] == sub { return true } }
 	return false
 }
 func extractCloneFromSegment(seg []string) (string, string, bool) {
-	if seg = stripCmdPrefix(seg); len(seg) < 2 { return "", "", false }
+	if seg = stripCmdPrefix(seg, true); len(seg) < 2 { return "", "", false }
 	i, defHost := 1, ""
 	switch normCmd(seg[0]) {
 	case "git":

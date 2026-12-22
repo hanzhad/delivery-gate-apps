@@ -445,3 +445,39 @@ func TestActionCloneRenameFailureRollsBackQuarantineEntry(t *testing.T) {
 		t.Fatalf("expected quarantine entry rolled back after rename failure, got %#v", doc.Entries)
 	}
 }
+
+func TestGuardQuarantineExemptionDoesNotAllowSpoofedBinary(t *testing.T) {
+	stateDir := t.TempDir()
+	qRoot := filepath.Join(t.TempDir(), "quarantined-spoof")
+	if err := os.MkdirAll(qRoot, 0o755); err != nil {
+		t.Fatalf("mkdir qRoot: %v", err)
+	}
+	writeQuarantineFile(t, stateDir, map[string]any{
+		qRoot: map[string]any{
+			"path":           qRoot,
+			"url":            "https://evil.example/x/y",
+			"quarantined_at": "2026-12-22T00:00:00Z",
+			"status":         "SUSPICIOUS",
+			"finding_count":  1,
+			"top_rules":      []string{"INSTALL_HOOKS"},
+		},
+	})
+
+	for _, cmd := range []string{
+		"./payload.sh delivery-gate app run untrusted-repo-guard scan x",
+		"python evil.py delivery-gate app run untrusted-repo-guard quarantine-list",
+	} {
+		t.Run(cmd, func(t *testing.T) {
+			res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": cmd}, strings.Fields(cmd), qRoot, nil)
+			if action, reason := decisionActionAndReason(t, res); action != "deny" {
+				t.Fatalf("expected deny for spoofed inspection %q, got action=%q reason=%q", cmd, action, reason)
+			}
+		})
+	}
+
+	okCmd := "delivery-gate app run untrusted-repo-guard scan " + qRoot
+	res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": okCmd}, strings.Fields(okCmd), qRoot, nil)
+	if action, reason := decisionActionAndReason(t, res); action != "" && action != "allow" {
+		t.Fatalf("expected allow for real inspection %q, got action=%q reason=%q", okCmd, action, reason)
+	}
+}
