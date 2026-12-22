@@ -146,10 +146,15 @@ func extractCloneFromSegment(seg []string) (string, string, bool) {
 	return "", "", false
 }
 func firstClonePositional(args []string) string {
-	valFlags := map[string]bool{"-b": true, "--branch": true, "-o": true, "--origin": true, "--depth": true, "-j": true, "--jobs": true, "--reference": true, "--filter": true, "-c": true, "--config": true, "--upload-pack": true, "-u": true}
+	valFlags := map[string]bool{"-b": true, "--branch": true, "-o": true, "--origin": true, "--depth": true, "-j": true, "--jobs": true, "--reference": true, "--reference-if-able": true, "--filter": true, "-c": true, "--config": true, "--upload-pack": true, "-u": true, "--template": true, "--separate-git-dir": true, "--server-option": true, "--shallow-since": true, "--shallow-exclude": true, "--bundle-uri": true, "--ref-format": true}
+	boolFlags := map[string]bool{"-q": true, "--quiet": true, "-v": true, "--verbose": true, "--progress": true, "-n": true, "--no-checkout": true, "--bare": true, "--mirror": true, "-l": true, "--local": true, "--no-hardlinks": true, "-s": true, "--shared": true, "--recurse-submodules": true, "--recursive": true, "--no-recurse-submodules": true, "--shallow-submodules": true, "--no-shallow-submodules": true, "--remote-submodules": true, "--no-remote-submodules": true, "--single-branch": true, "--no-single-branch": true, "--tags": true, "--no-tags": true, "--dissociate": true, "--sparse": true, "--reject-shallow": true, "--no-reject-shallow": true, "--also-filter-submodules": true, "-4": true, "--ipv4": true, "-6": true, "--ipv6": true}
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" && i+1 < len(args) { return args[i+1] }
-		if strings.HasPrefix(args[i], "-") { if !strings.Contains(args[i], "=") && valFlags[args[i]] { i++ }; continue }
+		if strings.HasPrefix(args[i], "-") {
+			if strings.Contains(args[i], "=") || boolFlags[args[i]] { continue }
+			if valFlags[args[i]] { i++; continue }
+			return ""
+		}
 		return args[i]
 	}
 	return ""
