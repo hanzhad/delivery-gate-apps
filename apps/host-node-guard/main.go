@@ -33,7 +33,7 @@ var (
 	_ sdk.Initializer = (*hostNodeGuardApp)(nil)
 )
 
-func appMeta() sdk.AppMeta { return sdk.AppMeta{Name: "host-node-guard", Version: "0.1.0"} }
+func appMeta() sdk.AppMeta      { return sdk.AppMeta{Name: "host-node-guard", Version: "0.1.0"} }
 func newApp() *hostNodeGuardApp { return &hostNodeGuardApp{} }
 
 func (a *hostNodeGuardApp) Initialize(_ context.Context, params map[string]any) error {
@@ -54,10 +54,6 @@ func (a *hostNodeGuardApp) Eval(_ context.Context, params map[string]any) (sdk.G
 	if strings.HasPrefix(toolLower, "mcp_") || exempt[toolLower] || !hostExecTools[toolLower] {
 		return sdk.GuardResult{}, nil
 	}
-	mode := "ask"
-	if strings.EqualFold(strings.TrimSpace(strVal(opts["mode"])), "deny") {
-		mode = "deny"
-	}
 	binaries := normalizedBinarySet(stringListOption(opts, "binaries", defaultBinaries))
 	if len(binaries) == 0 {
 		return sdk.GuardResult{}, nil
@@ -72,7 +68,7 @@ func (a *hostNodeGuardApp) Eval(_ context.Context, params map[string]any) (sdk.G
 	if matched == "" {
 		return sdk.GuardResult{}, nil
 	}
-	if mode == "deny" {
+	if strings.EqualFold(strings.TrimSpace(strVal(opts["mode"])), "deny") {
 		return sdk.GuardDenyResult(fmt.Sprintf("host-node-guard: %q is blocked on the host; run JavaScript runtimes inside an isolated container slot", matched)), nil
 	}
 	return sdk.GuardAskResult(fmt.Sprintf("host-node-guard: confirm host execution of %q or run inside an isolated container slot", matched)), nil
@@ -163,20 +159,16 @@ func splitShellSegments(cmdLine string) ([][]string, []string) {
 			hasTok = true
 			continue
 		}
-		if ch == '$' && i+1 < n && cmdLine[i+1] == '(' {
-			sub, end := extractCmdSubst(cmdLine, i+2)
+		if (ch == '$' && i+1 < n && cmdLine[i+1] == '(') || ch == '`' {
+			var sub string
+			if ch == '`' {
+				sub, i = extractBacktick(cmdLine, i+1)
+			} else {
+				sub, i = extractCmdSubst(cmdLine, i+2)
+			}
 			if strings.TrimSpace(sub) != "" {
 				nested = append(nested, sub)
 			}
-			i = end
-			continue
-		}
-		if ch == '`' {
-			sub, end := extractBacktick(cmdLine, i+1)
-			if strings.TrimSpace(sub) != "" {
-				nested = append(nested, sub)
-			}
-			i = end
 			continue
 		}
 		if inDouble {
@@ -250,8 +242,7 @@ func extractCmdSubst(s string, start int) (string, int) {
 		case '(':
 			depth++
 		case ')':
-			depth--
-			if depth == 0 {
+			if depth--; depth == 0 {
 				return s[start:i], i
 			}
 		}
@@ -290,8 +281,7 @@ func unwrapCommandSegment(seg []string) (string, []string) {
 			continue
 		}
 		if base == "command" {
-			i++
-			for i < len(seg) {
+			for i++; i < len(seg); i++ {
 				arg := strings.TrimSpace(seg[i])
 				if arg == "--" {
 					i++
@@ -303,7 +293,6 @@ func unwrapCommandSegment(seg []string) (string, []string) {
 				if strings.ContainsAny(arg[1:], "vV") {
 					return "", nil
 				}
-				i++
 			}
 			continue
 		}
@@ -336,7 +325,8 @@ func skipWrapperArgs(seg []string, start int, valFlags map[string]bool, skipEnv 
 
 func extractShellPayload(shell string, args []string) string {
 	for i := 0; i < len(args); i++ {
-		arg, low := strings.TrimSpace(args[i]), strings.ToLower(strings.TrimSpace(args[i]))
+		arg := strings.TrimSpace(args[i])
+		low := strings.ToLower(arg)
 		switch shell {
 		case "cmd":
 			if (low == "/c" || low == "/k") && i+1 < len(args) {
@@ -446,14 +436,12 @@ func stringSlice(v any) []string {
 			}
 		}
 		return out
-	default:
-		return nil
 	}
+	return nil
 }
 
 func mapVal(v any) map[string]any { m, _ := v.(map[string]any); return m }
 func strVal(v any) string         { s, _ := v.(string); return s }
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
@@ -463,6 +451,4 @@ func firstNonEmpty(vals ...string) string {
 	return ""
 }
 
-func main() {
-	os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout))
-}
+func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }
