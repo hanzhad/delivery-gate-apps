@@ -84,11 +84,12 @@ func (a *untrustedRepoGuardApp) runUnquarantine(stateDir string, params map[stri
 	target, confirm := parseTargetAndFlag(asStrSlice(params["args"]), asMap(params["params"]), "--confirm-owner", "confirm_owner")
 	if !confirm { return sdk.HookOutcome{}, sdk.ErrPermissionDenied("unquarantine requires --confirm-owner") }
 	if target == "" { return sdk.HookOutcome{}, sdk.ErrInvalidParams("unquarantine requires a target path") }
-	doc, _, err := loadQuarantine(stateDir)
-	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	canon, removed := canonicalPath(target), false
-	for k := range doc.Entries { if canonicalPath(k) == canon { delete(doc.Entries, k); removed = true } }
-	if err := saveQuarantine(stateDir, doc); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	if err := withQuarantineLock(stateDir, func() error {
+		doc, _, err := loadQuarantine(stateDir); if err != nil { return err }
+		for k := range doc.Entries { if canonicalPath(k) == canon { delete(doc.Entries, k); removed = true } }
+		return saveQuarantine(stateDir, doc)
+	}); err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
 	return sdk.HookOutcome{Decision: "continue", Extra: map[string]any{"ok": true, "path": target, "removed": removed}}, nil
 }
 func parseTargetAndFlag(args []string, pMap map[string]any, cliFlag, paramKey string) (string, bool) {

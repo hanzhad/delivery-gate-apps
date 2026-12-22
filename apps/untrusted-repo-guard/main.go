@@ -9,21 +9,9 @@ import (
 	"strings"
 	"github.com/hanzhad/delivery-gate/sdk"
 )
-type scanFinding struct {
-	Rule    string `json:"rule"`
-	Path    string `json:"path,omitempty"`
-	Line    int    `json:"line,omitempty"`
-	Message string `json:"message,omitempty"`
-}
-type scanResult struct {
-	Status   string        `json:"status"`
-	Findings []scanFinding `json:"findings"`
-}
-type untrustedRepoGuardApp struct {
-	stateDir    string
-	defaultOpts map[string]any
-	scanner     func(context.Context, string, map[string]any) (scanResult, error)
-}
+type scanFinding struct { Rule string `json:"rule"`; Path string `json:"path,omitempty"`; Line int `json:"line,omitempty"`; Message string `json:"message,omitempty"` }
+type scanResult struct { Status string `json:"status"`; Findings []scanFinding `json:"findings"` }
+type untrustedRepoGuardApp struct { stateDir string; defaultOpts map[string]any; scanner func(context.Context, string, map[string]any) (scanResult, error) }
 var guardActions = map[string]any{
 	"clone":           map[string]any{"read_only": false, "mutating": true, "description": "Hardened clone with scan and quarantine."},
 	"scan":            map[string]any{"read_only": false, "mutating": true, "description": "Scan a directory and optionally quarantine it."},

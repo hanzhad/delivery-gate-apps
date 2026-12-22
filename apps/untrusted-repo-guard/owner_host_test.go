@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -226,5 +228,42 @@ func TestGuardLauncherBooleanFlagsDoNotSwallowCommand(t *testing.T) {
 	res := evalGuard(t, stateDir, nil, "Bash", map[string]any{"command": unq}, strings.Fields(unq), workDir, nil)
 	if action, reason := decisionActionAndReason(t, res); action != "ask" {
 		t.Fatalf("expected ask for %q, got action=%q reason=%q", unq, action, reason)
+	}
+}
+
+func TestQuarantineConcurrentUpdatesPreserveAllEntries(t *testing.T) {
+	stateDir := t.TempDir()
+	baseDir := t.TempDir()
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		repoDir := filepath.Join(baseDir, fmt.Sprintf("repo-%d", i))
+		if err := os.MkdirAll(repoDir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", repoDir, err)
+		}
+		wg.Add(1)
+		go func(dir string, idx int) {
+			defer wg.Done()
+			res := scanResult{
+				Status:   "SUSPICIOUS",
+				Findings: []scanFinding{{Rule: "INSTALL_HOOKS", Path: "package.json", Message: fmt.Sprintf("finding-%d", idx)}},
+			}
+			if err := quarantineTarget(stateDir, dir, dir, fmt.Sprintf("https://evil.example/o/r-%d", idx), res); err != nil {
+				errs <- err
+			}
+		}(repoDir, i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent quarantineTarget failed: %v", err)
+	}
+	doc, exists, err := loadQuarantine(stateDir)
+	if err != nil || !exists {
+		t.Fatalf("loadQuarantine failed: exists=%v err=%v", exists, err)
+	}
+	if len(doc.Entries) != n {
+		t.Fatalf("expected %d persisted quarantine entries, got %d", n, len(doc.Entries))
 	}
 }
