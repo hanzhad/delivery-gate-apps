@@ -252,6 +252,15 @@ func TestEscapingSymlinksBlocked(t *testing.T) {
 	}{
 		{name: "sub/escape", body: "../../outside", mode: os.ModeSymlink | 0o777},
 	})
+	tarHardlink := makeTar(t, dir, "hardlink.tar", false, []struct {
+		name     string
+		body     string
+		typeflag byte
+		linkname string
+		mode     int64
+	}{
+		{name: "a/b/hardlink", typeflag: tar.TypeLink, linkname: "../outside"},
+	})
 	tarSafeSym := makeTar(t, dir, "safesym.tar", false, []struct {
 		name     string
 		body     string
@@ -263,7 +272,7 @@ func TestEscapingSymlinksBlocked(t *testing.T) {
 		{name: "a/link.txt", typeflag: tar.TypeSymlink, linkname: "target.txt"},
 	})
 
-	for _, cmd := range []string{"tar -xf " + tarSym, "tar -xzf " + tarAbsSym, "unzip " + zipSym} {
+	for _, cmd := range []string{"tar -xf " + tarSym, "tar -xzf " + tarAbsSym, "tar -xf " + tarHardlink, "unzip " + zipSym} {
 		dec, reason := evalCmd(t, dir, cmd, nil)
 		if dec != "deny" {
 			t.Errorf("%q: got decision=%q reason=%q, want deny", cmd, dec, reason)

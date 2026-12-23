@@ -258,7 +258,7 @@ func inspectZip(p string, pol policy) []finding {
 			if rc, err := f.Open(); err == nil {
 				buf, _ := io.ReadAll(io.LimitReader(rc, maxLinkReadBytes))
 				_ = rc.Close()
-				if target := strings.TrimSpace(string(buf)); isEscapingLink(f.Name, target) {
+				if target := strings.TrimSpace(string(buf)); isEscapingLink(f.Name, target, false) {
 					out = append(out, finding{pol.symlinkRank, fmt.Sprintf("escaping symlink %q -> %q blocked (TH-101)", f.Name, target)})
 				}
 			}
@@ -300,7 +300,7 @@ func inspectTar(p string, gz bool, pol policy) []finding {
 		}
 		total += uint64(hdr.Size)
 		out = append(out, checkEntryName(hdr.Name, pol)...)
-		if (hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink) && isEscapingLink(hdr.Name, hdr.Linkname) {
+		if (hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink) && isEscapingLink(hdr.Name, hdr.Linkname, hdr.Typeflag == tar.TypeLink) {
 			out = append(out, finding{pol.symlinkRank, fmt.Sprintf("escaping link %q -> %q blocked (TH-101)", hdr.Name, hdr.Linkname)})
 		}
 	}
@@ -335,7 +335,7 @@ func checkEntryName(raw string, pol policy) []finding {
 	return out
 }
 
-func isEscapingLink(entryName, target string) bool {
+func isEscapingLink(entryName, target string, isHardlink bool) bool {
 	if target == "" {
 		return false
 	}
@@ -343,7 +343,10 @@ func isEscapingLink(entryName, target string) bool {
 	if strings.HasPrefix(norm, "/") || winDrive.MatchString(norm) {
 		return true
 	}
-	joined := path.Clean(path.Join(path.Dir(strings.ReplaceAll(entryName, "\\", "/")), norm))
+	joined := path.Clean(norm)
+	if !isHardlink {
+		joined = path.Clean(path.Join(path.Dir(strings.ReplaceAll(entryName, "\\", "/")), norm))
+	}
 	return joined == ".." || strings.HasPrefix(joined, "../")
 }
 
