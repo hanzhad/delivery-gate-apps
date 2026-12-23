@@ -228,7 +228,7 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/auto-review/app.json",
       "manifest_sha256": "9bb0087e0c5adca6158365457f4b1da735bc16816a9e67029285e479792207c3",
       "files": {
-        "AGENTS.md": "789385894214c18edaa59c8b6ff4c3ec608a7855d3319188660ded6d03976814"
+        "AGENTS.md": "951efbc691c357998b67948d6be4cc31758083e4ab5b028352c2e0931df62946"
       },
       "artifacts": {
         "windows-amd64": {
@@ -314,7 +314,7 @@
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/check-run/app.json",
       "manifest_sha256": "a9e86c942a4964aa2444c5711d56f6f72ee91b07cb89c70fb5bf6490eabf4741",
       "files": {
-        "AGENTS.md": "0576dd63218203a1062ca551a496e65a7e26a1d6f993cc563e60b941c6be5615"
+        "AGENTS.md": "d5a86c1bde7f31a5f1d97b5b3576e8654a2db7aa63c939608d36e8354aa8322f"
       },
       "artifacts": {
         "windows-amd64": {
