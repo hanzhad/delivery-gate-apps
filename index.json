@@ -486,11 +486,27 @@
       "readme": "apps/destructive-cmd-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/destructive-cmd-guard/app.json",
-      "manifest_sha256": "583a1881b9a786740f037fcd91c34519a922a079cd23ebd6d79d3717a1ed0c77",
+      "manifest_sha256": "9e3df2a9a6bbb2f76b192fc1373646b112d84d8eb186393e5f431b7032c7a02f",
       "files": {
         "AGENTS.md": "6684db971e8059e94f55853fb18689dd9f7d6dddd0150df4228c4d58e7fff025"
       },
-      "artifacts": {},
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/destructive-cmd-guard-1.0.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "destructive-cmd-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/destructive-cmd-guard-1.0.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "destructive-cmd-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/destructive-cmd-guard-1.0.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "destructive-cmd-guard"
+        }
+      },
       "scopes": [
         "global",
         "project"

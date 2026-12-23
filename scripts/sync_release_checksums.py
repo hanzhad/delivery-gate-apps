@@ -112,7 +112,7 @@ def sync_release_checksums(
             manifests.append((app_json_path, manifest))
             continue
         artifacts = manifest.get("artifacts", {})
-        if not isinstance(artifacts, dict):
+        if not isinstance(artifacts, dict) or not artifacts:
             raise ValueError(f"{app_json_path}: missing artifacts map")
         for plat in sorted(artifacts):
             if (app_name, plat) not in checksums:

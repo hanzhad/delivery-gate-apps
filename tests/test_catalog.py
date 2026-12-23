@@ -184,7 +184,7 @@ class CatalogValidationTests(unittest.TestCase):
             )
             if name in DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS:
                 self.assertEqual(entry["artifacts"], {}, f"{name} must have empty artifacts")
-            elif entry["artifacts"]:
+            else:
                 self.assertEqual(set(entry["artifacts"]), set(PLATFORMS))
             entry_files = entry.get("files", {})
             for doc_name in ("AGENTS.md", "SKILL.md"):

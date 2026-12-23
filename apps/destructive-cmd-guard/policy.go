@@ -129,11 +129,25 @@ func extractShellPayload(shell string, args []string) string {
 		if (shell == "cmd" && (low == "/c" || low == "/k") || pwshShells[shell] && (low == "-c" || low == "-command")) && i+1 < len(args) {
 			return strings.Join(args[i+1:], " ")
 		}
-		if posixShells[shell] && (arg == "--" || (strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'c') && i+1 < len(args))) {
-			if arg == "--" {
-				return ""
+		if posixShells[shell] && arg == "--" {
+			return ""
+		}
+		if posixShells[shell] && strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'c') {
+			for j := i + 1; j < len(args); j++ {
+				opt := strings.TrimSpace(args[j])
+				if opt == "--" && j+1 < len(args) {
+					return args[j+1]
+				}
+				if opt == "-o" || opt == "+o" || opt == "-O" || opt == "+O" {
+					j++
+					continue
+				}
+				if (strings.HasPrefix(opt, "-") || strings.HasPrefix(opt, "+")) && len(opt) > 1 {
+					continue
+				}
+				return args[j]
 			}
-			return args[i+1]
+			return ""
 		}
 	}
 	return ""
