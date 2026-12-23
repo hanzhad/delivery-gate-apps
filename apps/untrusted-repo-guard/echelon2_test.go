@@ -138,9 +138,9 @@ func TestEchelon2TH111IntelliJAndGradleRules(t *testing.T) {
 			content: "task runTool(type: Exec) {\n    commandLine 'echo', 'run'\n}\n",
 		},
 		{
-			name:    "idea workspace.xml ShConfigurationType",
+			name:    "idea workspace.xml SCRIPT_PATH",
 			rel:     ".idea/workspace.xml",
-			content: `<project version="4"><component name="RunManager"><configuration name="Init" type="ShConfigurationType"><option name="SCRIPT_TEXT" value="id"/></configuration></component></project>`,
+			content: `<project version="4"><component name="RunManager"><configuration name="Init"><option name="SCRIPT_PATH" value="./evil.sh"/></configuration></component></project>`,
 		},
 		{
 			name:    "idea workspace.xml external tool",
@@ -154,6 +154,13 @@ func TestEchelon2TH111IntelliJAndGradleRules(t *testing.T) {
 			assertE2OnlyRule(t, tc.rel, tc.content, "GRADLE_OR_IDEA_EXEC")
 		})
 	}
+
+	t.Run("echelon2 also reports GRADLE_OR_IDEA_EXEC on ShConfigurationType workspace.xml", func(t *testing.T) {
+		dir := t.TempDir()
+		writeRepoFile(t, dir, ".idea/workspace.xml", `<project version="4"><component name="RunManager"><configuration name="Init" type="ShConfigurationType"><option name="SCRIPT_TEXT" value="id"/></configuration></component></project>`, 0o644)
+		res := runDefaultScan(t, dir, map[string]any{"scan_profile": "echelon2"})
+		assertHasRule(t, res, "GRADLE_OR_IDEA_EXEC", ".idea/workspace.xml")
+	})
 
 	t.Run("benign gradle and workspace.xml stay clean", func(t *testing.T) {
 		dir := t.TempDir()

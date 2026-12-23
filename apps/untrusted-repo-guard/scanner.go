@@ -53,7 +53,7 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 	maxFiles := intOpt(opts, "max_scan_files", defaultMaxScanFiles)
 	maxBytes := intOpt(opts, "max_file_bytes", defaultMaxFileBytes)
 
-	_ = scanProfileOpt(opts)
+	profile := scanProfileOpt(opts)
 	findings := []scanFinding{}
 	warnings := []scanFinding{}
 	scannedFiles := 0
@@ -130,6 +130,9 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 		}
 		if f, ok := checkObfuscatedExec(rel, text); ok {
 			findings = append(findings, f)
+		}
+		if profile == "echelon2" {
+			findings = append(findings, checkEchelon2(rel, text)...)
 		}
 		return nil
 	})
