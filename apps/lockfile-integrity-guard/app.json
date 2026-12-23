@@ -1,0 +1,88 @@
+{
+  "schema": 1,
+  "name": "lockfile-integrity-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": ["guard"],
+  "scopes": ["global", "project"],
+  "option_weakening": {
+    "mode": {
+      "mode": "rank",
+      "order": ["deny", "ask"]
+    },
+    "allowed_hosts": "subset_of_base"
+  },
+  "summary": "Detect suspicious lockfile resolved URLs (TH-218) and package index or registry overrides (TH-213) offline.",
+  "tags": ["supply-chain", "lockfile", "registry", "host-security"],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_tools": [
+      "write_file",
+      "edit_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "write_to_file",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "str_replace_editor",
+      "create_file",
+      "update_file",
+      "call_mcp_tool"
+    ],
+    "needs_tickets": false
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/lockfile-integrity-guard-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "lockfile-integrity-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/lockfile-integrity-guard-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "lockfile-integrity-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/lockfile-integrity-guard-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "lockfile-integrity-guard"
+    }
+  },
+  "agent": {
+    "when_to_use": "Enable lockfile-integrity-guard to detect suspicious lockfile resolved URLs and package index or registry overrides offline.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["deny", "ask"],
+          "default": "deny",
+          "description": "Guard decision for suspicious lockfile URLs or index overrides."
+        },
+        "allowed_hosts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Additional owner-approved registry hostnames."
+        }
+      }
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "lockfile-integrity-guard": {
+          "mode": "deny",
+          "allowed_hosts": []
+        }
+      }
+    }
+  }
+}

@@ -42,6 +42,7 @@ var expectedCatalogApps = []string{
 	"linear",
 	"local-checkout-sync",
 	"local-worktree",
+	"lockfile-integrity-guard",
 	"osv-pkg-guard",
 	"pr-auto-assign",
 	"pr-policy",
