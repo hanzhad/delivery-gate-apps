@@ -440,3 +440,15 @@ func TestVerify_TimeoutNotMaskedByCanceled(t *testing.T) {
 		t.Fatalf("expected on_timeout=deny (not masked by context.Canceled), got %q (%q)", action, reason)
 	}
 }
+
+func TestParseCommand_NPMParseableFlagDoesNotSwallowPackage(t *testing.T) {
+	parsed := parseCommand(map[string]any{
+		"args": map[string]any{"command": "npm install -p evil-pkg"},
+	})
+	if parsed.WholeProject {
+		t.Fatalf("expected WholeProject=false for npm install -p evil-pkg, got %+v", parsed)
+	}
+	if len(parsed.Packages) != 1 || parsed.Packages[0].Ecosystem != "npm" || parsed.Packages[0].Name != "evil-pkg" {
+		t.Fatalf("expected [npm:evil-pkg], got %+v", parsed.Packages)
+	}
+}
