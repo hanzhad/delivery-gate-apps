@@ -269,18 +269,52 @@ func checkDangerousGitProtocol(rawSeg []string) string {
 			if reason := checkProtocolConfigOverride(tok[len("--config="):]); reason != "" { return reason }
 		} else if cmd == "git" && strings.HasPrefix(lt, "--config-env=") {
 			cfg := strings.TrimPrefix(lt, "--config-env=")
-			if k, _, ok := strings.Cut(cfg, "="); ok && strings.HasPrefix(k, "protocol.") && strings.HasSuffix(k, ".allow") {
-				return fmt.Sprintf("dangerous git protocol config-env %q blocked (TH-104)", cfg)
+			if k, _, ok := strings.Cut(cfg, "="); ok && isDangerousGitConfigKey(strings.TrimSpace(k)) {
+				return fmt.Sprintf("dangerous git config-env %q blocked (TH-104)", cfg)
 			}
 		}
 	}
 	return ""
 }
+func isDangerousGitConfigKey(lk string) bool {
+	if strings.HasPrefix(lk, "protocol.") && strings.HasSuffix(lk, ".allow") {
+		return true
+	}
+	if strings.HasPrefix(lk, "filter.") && (strings.HasSuffix(lk, ".smudge") || strings.HasSuffix(lk, ".clean")) {
+		return true
+	}
+	switch lk {
+	case "core.fsmonitor", "core.sshcommand", "core.hookspath", "core.gitproxy", "core.pager", "credential.helper":
+		return true
+	}
+	return false
+}
+func isSafeGitConfigValue(lk, lv string) bool {
+	if strings.HasPrefix(lk, "protocol.") && strings.HasSuffix(lk, ".allow") {
+		return lv == "never" || lv == "false"
+	}
+	if strings.HasPrefix(lk, "filter.") && (strings.HasSuffix(lk, ".smudge") || strings.HasSuffix(lk, ".clean")) {
+		return lv == ""
+	}
+	switch lk {
+	case "core.fsmonitor", "core.sshcommand":
+		return lv == "" || lv == "false" || lv == "0" || lv == "no" || lv == "off"
+	case "core.hookspath":
+		return lv == "" || lv == "/dev/null"
+	case "core.gitproxy":
+		return lv == "" || lv == "none"
+	case "core.pager":
+		return lv == "" || lv == "cat"
+	case "credential.helper":
+		return lv == ""
+	}
+	return false
+}
 func checkProtocolConfigOverride(kv string) string {
 	k, v, ok := strings.Cut(kv, "=")
 	if !ok { return "" }
 	lk, lv := strings.ToLower(strings.TrimSpace(k)), strings.ToLower(strings.TrimSpace(v))
-	if strings.HasPrefix(lk, "protocol.") && strings.HasSuffix(lk, ".allow") && lv != "never" && lv != "false" {
+	if isDangerousGitConfigKey(lk) && !isSafeGitConfigValue(lk, lv) {
 		return fmt.Sprintf("dangerous git config override %s=%q blocked (TH-104)", k, v)
 	}
 	return ""
