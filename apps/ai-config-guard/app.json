@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "name": "ai-config-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "option_weakening": {
+    "mcp_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "hooks_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "unicode_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    }
+  },
+  "summary": "Protect MCP configs, AI hook configs, IDE auto-approve settings, and AI rules files from command execution and invisible Unicode prompt injection.",
+  "tags": [
+    "ai-security",
+    "mcp",
+    "unicode",
+    "host-security"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_tools": [
+      "write_file",
+      "edit_file",
+      "replace_file_content",
+      "multi_replace_file_content",
+      "write",
+      "edit",
+      "put",
+      "slot_write",
+      "slot_edit",
+      "slot_put",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "apply_patch"
+    ],
+    "trigger_commands": [
+      "sh",
+      "bash",
+      "zsh",
+      "dash",
+      "pwsh",
+      "powershell",
+      "cmd",
+      "python",
+      "python3",
+      "node",
+      "sed",
+      "tee",
+      "cp",
+      "mv"
+    ],
+    "needs_tickets": false
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "ai-config-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "ai-config-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "ai-config-guard"
+    }
+  },
+  "agent": {
+    "when_to_use": "Enable ai-config-guard globally or per project to protect MCP configs, AI hook configs, IDE auto-approve settings, and AI rules files.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "mcp_mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask",
+          "description": "Guard decision for untrusted MCP server configuration writes."
+        },
+        "hooks_mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask",
+          "description": "Guard decision for AI agent settings hook writes."
+        },
+        "unicode_mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "deny",
+          "description": "Guard decision for invisible Unicode characters in AI rules files."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "ai-config-guard": {
+          "mcp_mode": "ask",
+          "hooks_mode": "ask",
+          "unicode_mode": "deny"
+        }
+      }
+    }
+  }
+}

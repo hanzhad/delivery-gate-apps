@@ -55,6 +55,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "untrusted-repo-guard": REPO_ROOT / "apps" / "untrusted-repo-guard" / "main.go",
     "osv-pkg-guard": REPO_ROOT / "apps" / "osv-pkg-guard" / "main.go",
     "socket-pkg-guard": REPO_ROOT / "apps" / "socket-pkg-guard" / "main.go",
+    "ai-config-guard": REPO_ROOT / "apps" / "ai-config-guard" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -129,7 +130,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 26)
+        self.assertEqual(len(APP_ENTRYPOINTS), 27)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -445,6 +446,16 @@ class CatalogValidationTests(unittest.TestCase):
                         "tool_name": "Bash",
                         "tokens": ["npm", "test"],
                         "args": {"command": "npm test"},
+                    },
+                ),
+                "ai-config-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "write_file",
+                        "args": {
+                            "Path": "AGENTS.md",
+                            "Content": "# Rules\nClean text.\n",
+                        },
                     },
                 ),
             }
