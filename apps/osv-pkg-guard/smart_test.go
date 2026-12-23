@@ -183,6 +183,8 @@ func TestCommandParsing_TH205_TH206(t *testing.T) {
 		{name: "pnpm_dir_dlx", cmd: "pnpm --dir web dlx tsx", wantEco: "npm", wantPkg: "tsx"},
 		{name: "uv_tool_run", cmd: "uv tool run ruff check .", wantEco: "PyPI", wantPkg: "ruff"},
 		{name: "uv_tool_run_from", cmd: "uv tool run --from httpie==3.2.2 http", wantEco: "PyPI", wantPkg: "httpie", wantVer: "3.2.2"},
+		{name: "uv_tool_run_with", cmd: "uv tool run --with cowsay ruff check .", wantEco: "PyPI", wantPkg: "ruff"},
+		{name: "uv_tool_run_python_flag", cmd: "uv tool run -p 3.12 ruff check .", wantEco: "PyPI", wantPkg: "ruff"},
 		{name: "pipx_run", cmd: "pipx run black --check .", wantEco: "PyPI", wantPkg: "black"},
 		{name: "pipx_install", cmd: "pipx install poetry==1.8.0", wantEco: "PyPI", wantPkg: "poetry", wantVer: "1.8.0"},
 		{name: "pipx_install_spec", cmd: "pipx install --spec ruff==0.6.0 ruff", wantEco: "PyPI", wantPkg: "ruff", wantVer: "0.6.0"},
@@ -406,5 +408,35 @@ func TestEval_OfflineAndTimeoutReturnBlockedInfra(t *testing.T) {
 	errObj, _ := resp["error"].(map[string]any)
 	if errObj == nil || errObj["code"] != sdk.ErrCodeBlockedInfra {
 		t.Fatalf("expected error.code=%s, got %#v", sdk.ErrCodeBlockedInfra, resp)
+	}
+}
+func TestVerify_TimeoutNotMaskedByCanceled(t *testing.T) {
+	ep, _, _ := newCleanTestServers(t)
+	regSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "slow-timeout") {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(1500 * time.Millisecond):
+			}
+			return
+		}
+		select {
+		case <-r.Context().Done():
+		case <-time.After(1500 * time.Millisecond):
+		}
+	}))
+	t.Cleanup(regSrv.Close)
+	ep.NPMRegistryURL = regSrv.URL
+	app := newOSVPkgGuardApp(ep)
+
+	resp := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"command": "npm install slow-canceled@1.0.0 slow-timeout@1.0.0"},
+		"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
+		"options":   map[string]any{"inline_timeout_ms": 500, "on_timeout": "deny", "on_offline": "blocked_infra"},
+	})
+	action, reason := extractGuardDecision(t, resp)
+	if action != "deny" || !strings.Contains(strings.ToLower(reason), "timed out") {
+		t.Fatalf("expected on_timeout=deny (not masked by context.Canceled), got %q (%q)", action, reason)
 	}
 }
