@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	actionNone = 0
-	actionAsk  = 1
-	actionDeny = 2
+	actionNone     = 0
+	actionAsk      = 1
+	actionDeny     = 2
+	maxUnwrapDepth = 3
 )
 
 var (
@@ -91,7 +92,16 @@ func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (
 }
 
 func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+	return evalCommandDepth(cmd, 0, pipeRank, obfRank, evalRank, lolbinRank, envRank)
+}
+
+func evalCommandDepth(cmd string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
 	var out []finding
+	if depth < maxUnwrapDepth {
+		for _, inner := range unwrapShellWrappers(cmd) {
+			out = append(out, evalCommandDepth(inner, depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+		}
+	}
 	out = append(out, evalPipeLine(cmd, pipeRank, obfRank)...)
 	unquoted := stripQuoted(cmd)
 	if pwshEncRe.MatchString(unquoted) || fromB64Re.MatchString(unquoted) {
@@ -148,6 +158,266 @@ func evalPipeLine(cmd string, pipeRank, obfRank int) []finding {
 		}
 	}
 	return out
+}
+
+
+var (
+	wrapperPrefixes = toSet("sudo doas env command exec nohup")
+	posixShells     = toSet("sh bash zsh dash ash ksh")
+	pwshShells      = toSet("powershell pwsh")
+)
+
+func unwrapShellWrappers(cmd string) []string {
+	var out []string
+	for _, stmt := range splitShellStatements(cmd) {
+		if inner := extractWrappedCommand(stmt); strings.TrimSpace(inner) != "" {
+			out = append(out, inner)
+		}
+	}
+	return out
+}
+
+func splitShellStatements(s string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote rune
+	escaped := false
+	flush := func() {
+		if t := strings.TrimSpace(cur.String()); t != "" {
+			parts = append(parts, t)
+		}
+		cur.Reset()
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if rune(ch) == quote {
+				quote = 0
+			}
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = rune(ch)
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == ';' || ch == '\n' || ch == '\r' {
+			flush()
+			continue
+		}
+		if ch == '&' {
+			if i+1 < len(s) && s[i+1] == '&' {
+				i++
+			}
+			flush()
+			continue
+		}
+		if ch == '|' && i+1 < len(s) && s[i+1] == '|' {
+			i++
+			flush()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	flush()
+	return parts
+}
+
+func extractWrappedCommand(stmt string) string {
+	pos := 0
+	var shell string
+	for {
+		tok, next, ok := nextShellToken(stmt, pos)
+		if !ok {
+			return ""
+		}
+		pos = next
+		if isEnvAssign(tok) {
+			continue
+		}
+		base := baseCmdName(tok)
+		if wrapperPrefixes[base] {
+			continue
+		}
+		shell = base
+		break
+	}
+	switch {
+	case posixShells[shell]:
+		for {
+			tok, next, ok := nextShellToken(stmt, pos)
+			if !ok {
+				return ""
+			}
+			pos = next
+			if tok == "--" {
+				return ""
+			}
+			if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsRune(tok[1:], 'c') {
+				arg, _, ok := nextShellToken(stmt, pos)
+				if !ok {
+					return ""
+				}
+				if arg == "--" {
+					pos = next
+					_, next2, ok2 := nextShellToken(stmt, pos)
+					if !ok2 {
+						return ""
+					}
+					arg, _, ok = nextShellToken(stmt, next2)
+					if !ok {
+						return ""
+					}
+				}
+				return arg
+			}
+			if !strings.HasPrefix(tok, "-") {
+				return ""
+			}
+		}
+	case shell == "cmd":
+		for {
+			tok, next, ok := nextShellToken(stmt, pos)
+			if !ok {
+				return ""
+			}
+			pos = next
+			low := strings.ToLower(tok)
+			if low == "/c" || low == "/k" {
+				return trimOuterQuotes(strings.TrimSpace(stmt[pos:]))
+			}
+			if !strings.HasPrefix(low, "/") {
+				return ""
+			}
+		}
+	case pwshShells[shell]:
+		for {
+			tok, next, ok := nextShellToken(stmt, pos)
+			if !ok {
+				return ""
+			}
+			pos = next
+			low := strings.ToLower(tok)
+			if low == "-c" || low == "-command" || low == "/c" || low == "/command" {
+				rest := strings.TrimSpace(stmt[pos:])
+				if rest == "" {
+					return ""
+				}
+				if rest[0] == '"' || rest[0] == '\'' {
+					arg, _, ok := nextShellToken(stmt, pos)
+					if ok {
+						return arg
+					}
+				}
+				return rest
+			}
+			if low == "-executionpolicy" || low == "-exec" || low == "-windowstyle" || low == "-w" {
+				_, next2, ok2 := nextShellToken(stmt, pos)
+				if !ok2 {
+					return ""
+				}
+				pos = next2
+				continue
+			}
+			if !strings.HasPrefix(low, "-") && !strings.HasPrefix(low, "/") {
+				return ""
+			}
+		}
+	default:
+		return ""
+	}
+}
+
+func nextShellToken(s string, pos int) (string, int, bool) {
+	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
+		pos++
+	}
+	if pos >= len(s) {
+		return "", pos, false
+	}
+	var b strings.Builder
+	var quote rune
+	escaped := false
+	for pos < len(s) {
+		ch := s[pos]
+		pos++
+		if escaped {
+			b.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			if quote == '"' && pos < len(s) {
+				next := s[pos]
+				if next == '"' || next == '\\' || next == '$' || next == '`' {
+					escaped = true
+					continue
+				}
+				b.WriteByte(ch)
+				continue
+			}
+			if quote == 0 {
+				escaped = true
+				continue
+			}
+		}
+		if quote != 0 {
+			if rune(ch) == quote {
+				quote = 0
+				continue
+			}
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = rune(ch)
+			continue
+		}
+		if ch == ' ' || ch == '\t' {
+			break
+		}
+		b.WriteByte(ch)
+	}
+	return b.String(), pos, true
+}
+
+func baseCmdName(tok string) string {
+	if idx := strings.LastIndexAny(tok, "/\\"); idx >= 0 {
+		tok = tok[idx+1:]
+	}
+	return strings.TrimSuffix(strings.ToLower(tok), ".exe")
+}
+
+func isEnvAssign(tok string) bool {
+	idx := strings.IndexByte(tok, '=')
+	if idx <= 0 {
+		return false
+	}
+	for i := 0; i < idx; i++ {
+		c := tok[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9' && i > 0) || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func trimOuterQuotes(s string) string {
+	if len(s) >= 2 && ((s[0] == '"' && s[len(s)-1] == '"') || (s[0] == '\'' && s[len(s)-1] == '\'')) {
+		return s[1 : len(s)-1]
+	}
+	return s
 }
 
 func stripQuoted(s string) string {
