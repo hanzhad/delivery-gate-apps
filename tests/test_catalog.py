@@ -20,6 +20,18 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 import build_index  # noqa: E402
 import sync_release_checksums  # noqa: E402
 
+VALID_OPTION_WEAKENING_MODES = frozenset(
+    {
+        "increase",
+        "decrease",
+        "true",
+        "false",
+        "subset_of_base",
+        "superset_of_base",
+        "any_change",
+        "never",
+    }
+)
 VALID_PROVIDES = frozenset(
     {"workspace", "forge", "tracker", "reviewer", "hooks", "guard", "harness", "presets", "skill"}
 )
@@ -2384,6 +2396,47 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(set(meta.get("requires_apps", [])), set(expected_apps))
         self.assertEqual(meta.get("sha256"), _sha256(preset_path))
         self.assertEqual(meta.get("readme"), "presets/host-security-strict/README.md")
+
+    def test_app_option_weakening_modes_are_valid(self) -> None:
+        apps_dir = REPO_ROOT / "apps"
+        manifests = sorted(apps_dir.glob("*/app.json"))
+        self.assertTrue(manifests, "expected at least one app manifest")
+        invalid: list[str] = []
+        for manifest_path in manifests:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw_ow = manifest.get("option_weakening")
+            if raw_ow is None:
+                continue
+            if not isinstance(raw_ow, dict):
+                invalid.append(f"{manifest_path.relative_to(REPO_ROOT)}: option_weakening must be an object")
+                continue
+            for key, rule in raw_ow.items():
+                if not isinstance(key, str) or not key.strip():
+                    invalid.append(f"{manifest_path.relative_to(REPO_ROOT)}: empty option_weakening key")
+                    continue
+                if isinstance(rule, str):
+                    if rule not in VALID_OPTION_WEAKENING_MODES:
+                        invalid.append(
+                            f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
+                        )
+                elif isinstance(rule, dict):
+                    order = rule.get("order")
+                    if (
+                        len(rule) != 2
+                        or rule.get("mode") != "rank"
+                        or not isinstance(order, list)
+                        or not order
+                        or any(isinstance(item, (dict, list)) for item in order)
+                    ):
+                        invalid.append(
+                            f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
+                        )
+                else:
+                    invalid.append(
+                        f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
+                    )
+        self.assertEqual(invalid, [], "\n".join(invalid))
+
 
 if __name__ == "__main__":
     unittest.main()
