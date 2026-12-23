@@ -737,7 +737,7 @@ func TestWholeProjectCache_DoesNotBypassSinglePkgRegistryChecks(t *testing.T) {
 		"tokens":    []any{"npm", "install"},
 		"args":      map[string]any{"command": "npm install"},
 		"context":   map[string]any{"cwd": dir, "state_dir": stateDir},
-		"options":   map[string]any{"cache_ttl_sec": 900},
+		"options":   map[string]any{"cache_ttl_sec": 900, "install_script_mode": "ask_all"},
 	})
 	if action, reason := extractGuardDecision(t, resp1); action != "allow" {
 		t.Fatalf("whole-project npm install: expected allow, got %q (reason=%q)", action, reason)
@@ -748,7 +748,7 @@ func TestWholeProjectCache_DoesNotBypassSinglePkgRegistryChecks(t *testing.T) {
 		"tokens":    []any{"npm", "install", "hook-pkg@1.0.0"},
 		"args":      map[string]any{"command": "npm install hook-pkg@1.0.0"},
 		"context":   map[string]any{"cwd": dir, "state_dir": stateDir},
-		"options":   map[string]any{"cache_ttl_sec": 900},
+		"options":   map[string]any{"cache_ttl_sec": 900, "install_script_mode": "ask_all"},
 	})
 	if action, reason := extractGuardDecision(t, resp2); action != "ask" {
 		t.Fatalf("single-pkg npm install after whole-project cache: expected ask for postinstall script, got %q (reason=%q)", action, reason)

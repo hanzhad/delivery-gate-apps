@@ -936,7 +936,7 @@
       "readme": "apps/osv-pkg-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/osv-pkg-guard/app.json",
-      "manifest_sha256": "ba251e89ad2fae5d60b4301ebccd0b24abbd422ad0a82d901861d2fb1c0d2438",
+      "manifest_sha256": "8660f571d2732e5bacdd7200c21c8a9a20030bb454f3e42a8f9d4f5f8a274155",
       "files": {
         "AGENTS.md": "e4d106dffe1c6d3cdbba7cb46229593af90e6de01c9b01b42fd3d67e5afbe8e1"
       },

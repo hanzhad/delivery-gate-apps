@@ -20,7 +20,7 @@ var (
 	tokRe       = regexp.MustCompile(`"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*)'|(\S+)`)
 	quotedStrRe = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
 	exactVerRe  = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?$`)
-	mgrSpecs    = strings.Split("npm,pnpm|npm|--registry --tag --filter|--prefix -C --cwd|install i add|install i ci|;yarn|npm|--registry --tag --filter|--prefix -C --cwd|add|install|bare;bun|npm|--registry --tag --filter|--prefix -C --cwd|add|install i|;npx,bunx|npm|-p --package --prefix -c||||single;pip,pip3|PyPI|-c --constraint -t --target -i --index-url --extra-index-url --python||install||pip;uv|PyPI|--group --python|--directory -C --project|add|sync|;uvx|PyPI|--from --with --python -p||||single;poetry|PyPI|--group -G|--directory -C|add|install|;cargo|crates.io|--features -F --version --target --profile --root --path --git|--manifest-path|add install|build fetch update|;composer|Packagist||-d --working-dir|require|install|;go|Go|||get install||", ";")
+	mgrSpecs    = strings.Split("npm,pnpm|npm|--registry --tag --filter -p --package|--prefix -C --cwd --dir|install i add|install i ci|;yarn|npm|--registry --tag --filter|--prefix -C --cwd|add|install|bare;bun|npm|--registry --tag --filter|--prefix -C --cwd|add|install i|;npx,bunx|npm|-p --package --prefix -c||||single;pip,pip3|PyPI|-c --constraint -t --target -i --index-url --extra-index-url --python||install||pip;uv|PyPI|--group --python|--directory -C --project|add|sync|;uvx|PyPI|--from --with --python -p||||single;pipx|PyPI|--python --spec --index-url --pip-args||install run||single;poetry|PyPI|--group -G|--directory -C|add|install|;cargo|crates.io|--features -F --version --target --profile --root --path --git|--manifest-path|add install|build fetch update|;composer|Packagist||-d --working-dir|require|install|;go|Go|||get install||", ";")
 )
 
 func inFields(list, target string) bool { return strings.Contains(" "+list+" ", " "+target+" ") }
@@ -136,9 +136,45 @@ func parseSegment(cmd string, args []string) ([]pkgSpec, bool, string, string, [
 	if cmd == "cargo" && dir != "" {
 		dir = path.Dir(strings.ReplaceAll(dir, "\\", "/"))
 	}
-	if cmd == "uv" && len(pos) > 0 && pos[0] == "pip" {
+	if cmd == "pnpm" && len(pos) > 0 && pos[0] == "dlx" {
+		if spec := flagVal(args, "-p", "--package"); spec != "" {
+			if p, ok := parsePkgSpec("npm", spec); ok {
+				return []pkgSpec{p}, false, dir, "npm", nil
+			}
+		}
+		if len(pos) >= 2 {
+			if p, ok := parsePkgSpec("npm", pos[1]); ok {
+				return []pkgSpec{p}, false, dir, "npm", nil
+			}
+		}
+		return nil, false, dir, "npm", nil
+	} else if cmd == "uv" && len(pos) > 0 && pos[0] == "pip" {
 		pkgs, whole, _, eco, f := parseSegment("pip", args[1:])
 		return pkgs, whole, dir, eco, f
+	} else if cmd == "uv" && len(pos) >= 2 && pos[0] == "tool" && pos[1] == "run" {
+		if from := flagVal(args, "--from"); from != "" {
+			if p, ok := parsePkgSpec("PyPI", from); ok {
+				return []pkgSpec{p}, false, dir, "PyPI", nil
+			}
+		}
+		if len(pos) >= 3 {
+			if p, ok := parsePkgSpec("PyPI", pos[2]); ok {
+				return []pkgSpec{p}, false, dir, "PyPI", nil
+			}
+		}
+		return nil, false, dir, "PyPI", nil
+	} else if cmd == "pipx" && len(pos) > 0 && inFields("run install", pos[0]) {
+		if spec := flagVal(args, "--spec"); spec != "" {
+			if p, ok := parsePkgSpec("PyPI", spec); ok {
+				return []pkgSpec{p}, false, dir, "PyPI", nil
+			}
+		}
+		if len(pos) >= 2 {
+			if p, ok := parsePkgSpec("PyPI", pos[1]); ok {
+				return []pkgSpec{p}, false, dir, "PyPI", nil
+			}
+		}
+		return nil, false, dir, "PyPI", nil
 	} else if r[6] == "single" && len(pos) > 0 {
 		if p, ok := parsePkgSpec(r[1], pos[0]); ok {
 			return []pkgSpec{p}, false, dir, r[1], nil
@@ -189,4 +225,20 @@ func parseActionPkgSpec(raw string) (pkgSpec, bool) {
 		return parsePkgSpec(firstStr(map[string]string{"npm": "npm", "pypi": "PyPI", "crates.io": "crates.io", "cargo": "crates.io", "packagist": "Packagist", "composer": "Packagist", "go": "Go", "golang": "Go"}[strings.ToLower(eco)], eco), rest)
 	}
 	return pkgSpec{}, false
+}
+
+func flagVal(args []string, names ...string) string {
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		k, v, hasEq := strings.Cut(args[i], "=")
+		for _, n := range names {
+			if k == n {
+				if hasEq {
+					return v
+				} else if i+1 < len(args) {
+					return args[i+1]
+				}
+			}
+		}
+	}
+	return ""
 }
