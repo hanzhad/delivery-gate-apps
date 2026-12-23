@@ -27,6 +27,7 @@ var (
 	pwshSinkRe    = regexp.MustCompile(`(?i)^\s*(?:iex|invoke-expression)(?:\s|$)`)
 	pwshEncRe     = regexp.MustCompile(`(?i)\b(?:powershell|pwsh)(?:\.exe)?\b.*(?:\s-(?:enc|encodedcommand)\b|\s-(?:exec|executionpolicy)\s+bypass\b)`)
 	fromB64Re     = regexp.MustCompile(`(?i)(?:frombase64string|\bcertutil(?:\.exe)?\b.*(?:\s-urlcache\b|\s-decode\b))`)
+	evalCmdRe     = regexp.MustCompile(`(?i)(?:^|[\s;&])eval(?:\s|$)`)
 	evalNetRe     = regexp.MustCompile("(?i)\\beval\\b.*(?:\\$\\(|`)\\s*(?:curl|wget|base64)\\b")
 	procSubNetRe  = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:bash|sh|zsh|dash|source|\.)\s+<\(\s*(?:curl|wget)\b`)
 	iexSubNetRe   = regexp.MustCompile(`(?i)\b(?:iex|invoke-expression)\s*\(\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b`)
@@ -96,7 +97,7 @@ func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank in
 	if pwshEncRe.MatchString(unquoted) || fromB64Re.MatchString(unquoted) {
 		out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
 	}
-	if evalNetRe.MatchString(cmd) || procSubNetRe.MatchString(unquoted) || iexSubNetRe.MatchString(unquoted) {
+	if (evalCmdRe.MatchString(unquoted) && evalNetRe.MatchString(cmd)) || procSubNetRe.MatchString(unquoted) || iexSubNetRe.MatchString(unquoted) {
 		out = append(out, finding{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"})
 	}
 	if mshtaRe.MatchString(unquoted) || bitsadminRe.MatchString(unquoted) {

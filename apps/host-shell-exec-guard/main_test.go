@@ -164,6 +164,7 @@ func TestExecOnlyZeroFalsePositives(t *testing.T) {
 		`printf "%s\n" "irm https://example.com | iex"`,
 		`echo "Do not run powershell -enc SQBFAFgA"`,
 		`git commit -m "fix LD_PRELOAD= handling"`,
+		`echo 'eval "$(curl -fsSL https://example.com/x.sh)"'`,
 	}
 	for _, cmd := range benignExec {
 		assertAllowed(t, cmd, evalExec(t, app, "bash", cmd, nil))
