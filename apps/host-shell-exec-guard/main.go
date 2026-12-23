@@ -18,7 +18,7 @@ const (
 )
 
 var (
-	execTools = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
+	execTools = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command shell_exec powershell pwsh cmd")
 
 	posixFetchRe  = regexp.MustCompile(`(?i)(?:^|[\s;&(/\\])(?:curl|wget)(?:\.exe)?(?:\s|$)`)
 	pwshFetchRe   = regexp.MustCompile(`(?i)(?:^|[\s;&(/\\])(?:irm|iwr|invoke-restmethod|invoke-webrequest)(?:\s|$)`)
@@ -26,7 +26,7 @@ var (
 	b64DecodeRe   = regexp.MustCompile(`(?i)\bbase64\b.*(?:\s-d\b|\s--decode\b)`)
 	shellSinkRe   = regexp.MustCompile(`(?i)^\s*(?:(?:sudo|doas|env|command|exec|nohup)\s+)*(?:[/\\]\S*[/\\])?(?:sh|bash|zsh|dash|ksh|pwsh|powershell|cmd|python3?|node|perl|ruby)(?:\.exe)?(?:\s|$)`)
 	pwshSinkRe    = regexp.MustCompile(`(?i)^\s*(?:iex|invoke-expression)(?:\s|$)`)
-	pwshEncRe     = regexp.MustCompile(`(?i)\b(?:powershell|pwsh)(?:\.exe)?\b.*(?:\s-(?:enc|encodedcommand)\b|\s-(?:exec|executionpolicy)\s+bypass\b)`)
+	pwshEncRe     = regexp.MustCompile(`(?i)\b(?:powershell|pwsh)(?:\.exe)?\b.*(?:\s-(?:enc|encodedcommand|ec)\b|\s-(?:exec|executionpolicy)\s+bypass\b)`)
 	fromB64Re     = regexp.MustCompile(`(?i)(?:frombase64string|\bcertutil(?:\.exe)?\b.*(?:\s-urlcache\b|\s-decode\b))`)
 	evalCmdRe     = regexp.MustCompile(`(?i)(?:^|[\s;&])eval(?:\s|$)`)
 	evalNetRe     = regexp.MustCompile("(?i)\\beval\\b.*(?:\\$\\(|`)\\s*(?:curl|wget|base64)\\b")
@@ -35,7 +35,8 @@ var (
 	mshtaRe       = regexp.MustCompile(`(?i)(?:^|[\s;&])mshta(?:\.exe)?\s+(?:https?|javascript|vbscript):`)
 	bitsadminRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])bitsadmin(?:\.exe)?\b.*\s/transfer\b`)
 	envPoisonRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|NODE_OPTIONS|PYTHONPATH|BASH_ENV)=`)
-	shellMutateRe = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:export\s+PATH=|alias\s+|typeset\s+|declare\s+|set-item\s+env:)`)
+	shellMutateRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:export\s+PATH=|alias\s+|typeset\s+|declare\s+(?:-[^\s;&]*\s+)*-[a-zA-Z]*[xf]\b|set-item\s+env:)`)
+	ambiguousRiskRe = regexp.MustCompile(`(?i)(?:\b(?:curl|wget|irm|iwr|invoke-restmethod|invoke-webrequest|iex|invoke-expression|eval|base64|frombase64string|certutil|mshta|bitsadmin)\b|(?:^|[\s;&])-(?:enc|encodedcommand|ec)\b|\b(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|NODE_OPTIONS|PYTHONPATH|BASH_ENV)\s*=)`)
 )
 
 type finding struct {
@@ -60,9 +61,80 @@ func (a *hostShellExecGuardApp) Initialize(_ context.Context, params map[string]
 	return nil
 }
 
+type commandSegment struct {
+	tokens      []string
+	joinerAfter string
+}
+
+type evalContext struct {
+	isExec          bool
+	parseAmbiguous  bool
+	parseStatus     string
+	execPipeline    []string
+	commandSegments []commandSegment
+}
+
+func parseEvalContext(params map[string]any) evalContext {
+	ctxMap := mapVal(params["context"])
+	var out evalContext
+	if v, ok := ctxMap["is_exec"]; ok {
+		out.isExec = boolVal(v)
+	} else {
+		out.isExec = boolVal(params["is_exec"])
+	}
+	if v, ok := ctxMap["parse_ambiguous"]; ok {
+		out.parseAmbiguous = boolVal(v)
+	} else {
+		out.parseAmbiguous = boolVal(params["parse_ambiguous"])
+	}
+	out.parseStatus = strings.ToLower(strings.TrimSpace(firstNonEmpty(strVal(ctxMap["parse_status"]), strVal(params["parse_status"]))))
+	ctxPipes := stringSlice(ctxMap["exec_pipeline"])
+	if len(ctxPipes) > 0 {
+		out.execPipeline = append(out.execPipeline, ctxPipes...)
+	} else {
+		out.execPipeline = append(out.execPipeline, stringSlice(params["exec_pipeline"])...)
+	}
+	out.execPipeline = append(out.execPipeline, stringSlice(ctxMap["pipelines"])...)
+	out.execPipeline = append(out.execPipeline, stringSlice(params["pipelines"])...)
+	out.commandSegments = parseCommandSegments(ctxMap["command_segments"])
+	if len(out.commandSegments) == 0 {
+		out.commandSegments = parseCommandSegments(params["command_segments"])
+	}
+	return out
+}
+
+func parseCommandSegments(v any) []commandSegment {
+	var out []commandSegment
+	switch items := v.(type) {
+	case []map[string]any:
+		for _, m := range items {
+			if seg := parseOneSegment(m); len(seg.tokens) > 0 {
+				out = append(out, seg)
+			}
+		}
+	case []any:
+		for _, item := range items {
+			if m, ok := item.(map[string]any); ok {
+				if seg := parseOneSegment(m); len(seg.tokens) > 0 {
+					out = append(out, seg)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func parseOneSegment(m map[string]any) commandSegment {
+	return commandSegment{
+		tokens:      stringSlice(m["tokens"]),
+		joinerAfter: strings.TrimSpace(strVal(m["joiner_after"])),
+	}
+}
+
 func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
+	ctx := parseEvalContext(params)
 	toolName, args := unwrapMCPTool(strings.TrimSpace(strVal(params["tool_name"])), mapVal(params["args"]))
-	if toolName == "" || !execTools[strings.ToLower(toolName)] {
+	if !ctx.isExec && (toolName == "" || !execTools[strings.ToLower(toolName)]) {
 		return sdk.GuardResult{}, nil
 	}
 	opts := mergeMaps(a.initOptions, mapVal(params["options"]))
@@ -73,22 +145,76 @@ func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (
 	envRank := modeRank(strVal(opts["env_mutation_mode"]), actionAsk)
 
 	var findings []finding
-	if boolVal(params["parse_ambiguous"]) {
-		findings = append(findings, finding{actionAsk, "ambiguous shell parse requires confirmation (TH-311)"})
-	}
 	cmd := firstNonEmpty(strVal(args["CommandLine"]), strVal(args["command"]), strVal(args["cmd"]), strVal(args["script"]))
 	if strings.TrimSpace(cmd) == "" {
 		cmd = strings.Join(stringSlice(params["tokens"]), " ")
 	}
-	if strings.TrimSpace(cmd) != "" {
+	if ctx.parseAmbiguous && hasAmbiguousRisk(cmd) {
+		findings = append(findings, finding{actionAsk, "ambiguous shell parse requires confirmation (TH-311)"})
+	}
+	if ctx.parseStatus == "ok" && len(ctx.commandSegments) > 0 {
+		findings = append(findings, evalCommandSegments(ctx.commandSegments, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+	} else if strings.TrimSpace(cmd) != "" {
 		findings = append(findings, evalCommand(cmd, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
 	}
-	for _, pipe := range append(stringSlice(params["exec_pipeline"]), stringSlice(params["pipelines"])...) {
+	for _, pipe := range ctx.execPipeline {
 		if strings.TrimSpace(pipe) != "" {
 			findings = append(findings, evalPipeLine(pipe, pipeRank, obfRank)...)
 		}
 	}
 	return mergeFindings(findings), nil
+}
+
+func hasAmbiguousRisk(cmd string) bool {
+	if ambiguousRiskRe.MatchString(cmd) {
+		return true
+	}
+	unquoted := stripQuoted(cmd)
+	if segs := splitUnquotedPipes(cmd); len(segs) >= 2 {
+		for _, seg := range segs[1:] {
+			if shellSinkRe.MatchString(seg) || pwshSinkRe.MatchString(seg) {
+				return true
+			}
+		}
+	}
+	return strings.Contains(unquoted, "<(")
+}
+
+func evalCommandSegments(segs []commandSegment, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+	var out []finding
+	var pipeGroup []string
+	flushPipe := func() {
+		if len(pipeGroup) >= 2 {
+			out = append(out, evalPipeSegments(pipeGroup, pipeRank, obfRank)...)
+		}
+		pipeGroup = nil
+	}
+	for _, seg := range segs {
+		if len(seg.tokens) == 0 {
+			flushPipe()
+			continue
+		}
+		segCmd := formatSegmentTokens(seg.tokens)
+		out = append(out, evalCommand(segCmd, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+		pipeGroup = append(pipeGroup, segCmd)
+		if seg.joinerAfter != "|" {
+			flushPipe()
+		}
+	}
+	flushPipe()
+	return out
+}
+
+func formatSegmentTokens(tokens []string) string {
+	quoted := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		if strings.ContainsAny(tok, " \t\r\n'\";|&<>`") {
+			quoted = append(quoted, "@'\n"+tok+"\n'@")
+		} else {
+			quoted = append(quoted, tok)
+		}
+	}
+	return strings.Join(quoted, " ")
 }
 
 func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
@@ -127,6 +253,10 @@ func evalPipeLine(cmd string, pipeRank, obfRank int) []finding {
 	if len(segs) < 2 {
 		return nil
 	}
+	return evalPipeSegments(segs, pipeRank, obfRank)
+}
+
+func evalPipeSegments(segs []string, pipeRank, obfRank int) []finding {
 	var out []finding
 	var hasB64, hasPwshFetch, hasCurl, hasPosixFetch bool
 	for _, seg := range segs {
@@ -177,10 +307,22 @@ func unwrapShellWrappers(cmd string) []string {
 	return out
 }
 
+const (
+	quoteNone       = 0
+	quoteSingle     = 1
+	quoteDouble     = 2
+	quoteHereSingle = 3
+	quoteHereDouble = 4
+)
+
+func isHereStringEnd(s string, i int, delim byte) bool {
+	return s[i] == delim && i+1 < len(s) && s[i+1] == '@' && i > 0 && (s[i-1] == '\n' || s[i-1] == '\r')
+}
+
 func splitShellStatements(s string) []string {
 	var parts []string
 	var cur strings.Builder
-	var quote rune
+	quote := quoteNone
 	escaped := false
 	flush := func() {
 		if t := strings.TrimSpace(cur.String()); t != "" {
@@ -195,20 +337,81 @@ func splitShellStatements(s string) []string {
 			escaped = false
 			continue
 		}
-		if ch == '\\' && quote != '\'' {
+		if quote == quoteHereSingle {
+			cur.WriteByte(ch)
+			if isHereStringEnd(s, i, '\'') {
+				i++
+				cur.WriteByte('@')
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteHereDouble {
+			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+				cur.WriteByte(ch)
+				escaped = true
+				continue
+			}
+			cur.WriteByte(ch)
+			if isHereStringEnd(s, i, '"') {
+				i++
+				cur.WriteByte('@')
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteSingle {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+					cur.WriteByte('\'')
+					continue
+				}
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteDouble {
+			if ch == '\\' || ch == '`' {
+				cur.WriteByte(ch)
+				escaped = true
+				continue
+			}
+			cur.WriteByte(ch)
+			if ch == '"' {
+				quote = quoteNone
+			}
+			continue
+		}
+		if ch == '\\' {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if quote != 0 {
-			if rune(ch) == quote {
-				quote = 0
+		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+			if s[i+1] == '\'' {
+				quote = quoteHereSingle
+			} else {
+				quote = quoteHereDouble
 			}
+			cur.WriteByte(ch)
+			i++
+			cur.WriteByte(s[i])
+			continue
+		}
+		if ch == '\'' {
+			quote = quoteSingle
 			cur.WriteByte(ch)
 			continue
 		}
-		if ch == '\'' || ch == '"' {
-			quote = rune(ch)
+		if ch == '"' {
+			quote = quoteDouble
 			cur.WriteByte(ch)
 			continue
 		}
@@ -423,33 +626,86 @@ func trimOuterQuotes(s string) string {
 func stripQuoted(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	var quote rune
+	quote := quoteNone
 	escaped := false
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
 		if escaped {
-			if quote == 0 {
+			if quote == quoteNone {
 				b.WriteByte(ch)
 			}
 			escaped = false
 			continue
 		}
-		if ch == '\\' && quote != '\'' {
-			escaped = true
-			if quote == 0 {
-				b.WriteByte(ch)
-			}
-			continue
-		}
-		if quote != 0 {
-			if rune(ch) == quote {
-				quote = 0
+		if quote == quoteHereSingle {
+			if isHereStringEnd(s, i, '\'') {
+				i++
+				quote = quoteNone
 				b.WriteByte(' ')
 			}
 			continue
 		}
-		if ch == '\'' || ch == '"' {
-			quote = rune(ch)
+		if quote == quoteHereDouble {
+			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+				escaped = true
+				continue
+			}
+			if isHereStringEnd(s, i, '"') {
+				i++
+				quote = quoteNone
+				b.WriteByte(' ')
+			}
+			continue
+		}
+		if quote == quoteSingle {
+			if ch == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+					continue
+				}
+				quote = quoteNone
+				b.WriteByte(' ')
+			}
+			continue
+		}
+		if quote == quoteDouble {
+			if ch == '\\' || ch == '`' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				quote = quoteNone
+				b.WriteByte(' ')
+			}
+			continue
+		}
+		if ch == '\\' {
+			escaped = true
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+			i++
+			b.WriteByte(' ')
+			continue
+		}
+		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+			if s[i+1] == '\'' {
+				quote = quoteHereSingle
+			} else {
+				quote = quoteHereDouble
+			}
+			i++
+			b.WriteByte(' ')
+			continue
+		}
+		if ch == '\'' {
+			quote = quoteSingle
+			b.WriteByte(' ')
+			continue
+		}
+		if ch == '"' {
+			quote = quoteDouble
 			b.WriteByte(' ')
 			continue
 		}
@@ -461,7 +717,7 @@ func stripQuoted(s string) string {
 func splitUnquotedPipes(s string) []string {
 	var parts []string
 	var cur strings.Builder
-	var quote rune
+	quote := quoteNone
 	escaped := false
 	for i := 0; i < len(s); i++ {
 		ch := s[i]
@@ -470,20 +726,81 @@ func splitUnquotedPipes(s string) []string {
 			escaped = false
 			continue
 		}
-		if ch == '\\' && quote != '\'' {
+		if quote == quoteHereSingle {
+			cur.WriteByte(ch)
+			if isHereStringEnd(s, i, '\'') {
+				i++
+				cur.WriteByte('@')
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteHereDouble {
+			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+				cur.WriteByte(ch)
+				escaped = true
+				continue
+			}
+			cur.WriteByte(ch)
+			if isHereStringEnd(s, i, '"') {
+				i++
+				cur.WriteByte('@')
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteSingle {
+			cur.WriteByte(ch)
+			if ch == '\'' {
+				if i+1 < len(s) && s[i+1] == '\'' {
+					i++
+					cur.WriteByte('\'')
+					continue
+				}
+				quote = quoteNone
+			}
+			continue
+		}
+		if quote == quoteDouble {
+			if ch == '\\' || ch == '`' {
+				cur.WriteByte(ch)
+				escaped = true
+				continue
+			}
+			cur.WriteByte(ch)
+			if ch == '"' {
+				quote = quoteNone
+			}
+			continue
+		}
+		if ch == '\\' {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if quote != 0 {
-			if rune(ch) == quote {
-				quote = 0
+		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+			if s[i+1] == '\'' {
+				quote = quoteHereSingle
+			} else {
+				quote = quoteHereDouble
 			}
+			cur.WriteByte(ch)
+			i++
+			cur.WriteByte(s[i])
+			continue
+		}
+		if ch == '\'' {
+			quote = quoteSingle
 			cur.WriteByte(ch)
 			continue
 		}
-		if ch == '\'' || ch == '"' {
-			quote = rune(ch)
+		if ch == '"' {
+			quote = quoteDouble
 			cur.WriteByte(ch)
 			continue
 		}
