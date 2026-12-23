@@ -178,7 +178,7 @@
       "readme": "apps/archive-ingress-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/archive-ingress-guard/app.json",
-      "manifest_sha256": "2913eba89e556af8883cf03112a12c3f24065ec80938d0b83b00d1d78a06ff47",
+      "manifest_sha256": "e330a1fae8a5f3da7d1766f58ec20628a4818b7aae1c6bac891846f4ae7eecb6",
       "files": {
         "AGENTS.md": "002b8dd538030927e09994feb3bb1941840f34f3bdb53a7c025c5162e987292b"
       },

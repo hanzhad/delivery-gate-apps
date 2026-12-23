@@ -11,8 +11,8 @@
     "symlink_mode": {"mode": "rank", "order": ["deny", "ask"]},
     "hidden_entry_mode": {"mode": "rank", "order": ["deny", "ask"]},
     "bomb_mode": {"mode": "rank", "order": ["deny", "ask"]},
-    "max_entries": "max",
-    "max_uncompressed_bytes": "max"
+    "max_entries": "increase",
+    "max_uncompressed_bytes": "increase"
   },
   "summary": "Inspect archive headers before extraction to block zip-slip, escaping symlinks, hidden config entries, and archive bombs.",
   "tags": ["archive", "zip-slip", "supply-chain", "host-security"],
