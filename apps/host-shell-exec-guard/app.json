@@ -1,0 +1,171 @@
+{
+  "schema": 1,
+  "name": "host-shell-exec-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "option_weakening": {
+    "pipe_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "obfuscated_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "eval_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "lolbin_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "env_mutation_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    }
+  },
+  "summary": "Guard agent exec calls against pipe-to-shell one-liners, obfuscated execution, Windows LOLBins, and shell environment mutations.",
+  "tags": [
+    "shell",
+    "exec",
+    "one-liners",
+    "host-security"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_commands": [
+      "curl",
+      "wget",
+      "irm",
+      "iwr",
+      "invoke-restmethod",
+      "invoke-webrequest",
+      "iex",
+      "invoke-expression",
+      "sh",
+      "bash",
+      "zsh",
+      "dash",
+      "ksh",
+      "pwsh",
+      "powershell",
+      "cmd",
+      "base64",
+      "certutil",
+      "mshta",
+      "bitsadmin",
+      "eval",
+      "source",
+      "export",
+      "alias",
+      "typeset",
+      "declare",
+      "set-item",
+      "env",
+      "sudo",
+      "doas",
+      "xargs",
+      "nohup",
+      "exec",
+      "command",
+      "time",
+      "timeout"
+    ],
+    "needs_tickets": false
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-shell-exec-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-shell-exec-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "host-shell-exec-guard"
+    }
+  },
+  "agent": {
+    "when_to_use": "Enable host-shell-exec-guard globally or per project to guard agent exec calls against dangerous network one-liners, obfuscated execution, LOLBins, and shell environment mutations.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "pipe_mode": {
+          "type": "string",
+          "enum": ["deny", "ask"],
+          "default": "deny",
+          "description": "Guard decision for pipe-to-shell network one-liners."
+        },
+        "obfuscated_mode": {
+          "type": "string",
+          "enum": ["deny", "ask"],
+          "default": "deny",
+          "description": "Guard decision for encoded or obfuscated execution."
+        },
+        "eval_mode": {
+          "type": "string",
+          "enum": ["ask", "deny"],
+          "default": "ask",
+          "description": "Guard decision for eval, process substitution, and ambiguous parses."
+        },
+        "lolbin_mode": {
+          "type": "string",
+          "enum": ["deny", "ask"],
+          "default": "deny",
+          "description": "Guard decision for Windows LOLBin remote execution."
+        },
+        "env_mutation_mode": {
+          "type": "string",
+          "enum": ["ask", "deny"],
+          "default": "ask",
+          "description": "Guard decision for shell PATH, alias, and variable mutations."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "host-shell-exec-guard": {
+          "pipe_mode": "deny",
+          "obfuscated_mode": "deny",
+          "eval_mode": "ask",
+          "lolbin_mode": "deny",
+          "env_mutation_mode": "ask"
+        }
+      }
+    }
+  }
+}

@@ -36,6 +36,7 @@ var expectedCatalogApps = []string{
 	"github-issues",
 	"host-barrier",
 	"host-node-guard",
+	"host-shell-exec-guard",
 	"host-tools-guard",
 	"human-approval",
 	"linear",
