@@ -30,6 +30,7 @@ var (
 	ipSafeFlags         = setOf("-j", "-br", "-4", "-6", "-o", "-s")
 	systemctlVerbs      = setOf("status", "show", "list-units", "list-unit-files", "list-timers", "list-sockets", "is-active", "is-enabled", "is-failed", "cat", "version")
 	dockerSimple        = setOf("ps", "images", "info", "stats")
+	posixBoolLong       = setOf("--login", "--norc", "--noprofile", "--posix", "--noediting", "--nobraceexpansion", "--restricted", "--verbose", "--interactive")
 )
 
 func parseOptions(raw map[string]any) (guardConfig, string) {
@@ -238,7 +239,16 @@ func evalSegment(toks []string, single bool, info cmdInfo, cfg guardConfig, dept
 				}
 				break
 			}
-			if len(a) > 1 && (a[0] == '-' || a[0] == '+') {
+			if strings.HasPrefix(a, "--") {
+				if a == "--rcfile" || a == "--init-file" {
+					if i+1 >= len(args) {
+						return "confirm shell command with incomplete option"
+					}
+					i++
+				} else if !posixBoolLong[a] {
+					return "confirm shell command with unrecognized long option"
+				}
+			} else if len(a) > 1 && (a[0] == '-' || a[0] == '+') {
 				for _, r := range a[1:] {
 					if a[0] == '-' && r == 'c' {
 						foundC = true
