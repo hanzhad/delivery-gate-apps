@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -60,6 +61,7 @@ func TestEchelon1HardDenyDangerousGitProtocols(t *testing.T) {
 		"git remote add origin ext::sh -c id",
 		"git submodule add ext::sh -c id vendor/sub",
 		"git -c protocol.ext.allow=always fetch origin",
+		"git -cprotocol.ext.allow=always fetch origin",
 		"git -c protocol.fd.allow=user clone https://github.com/hanzhad/repo.git",
 		"git -c protocol.file.allow=always clone https://github.com/hanzhad/repo.git",
 		"git -c protocol.http.allow=always fetch origin",
@@ -371,5 +373,43 @@ func TestEchelon1CleanCorpusZeroFalsePositives(t *testing.T) {
 	}
 	if got := scanProfileOpt(nil); got != "echelon1" {
 		t.Fatalf("expected default scan_profile 'echelon1', got %q", got)
+	}
+}
+func TestActionCloneEmitsGitVersionAdvisory(t *testing.T) {
+	stateDir := t.TempDir()
+	parentDir := t.TempDir()
+	destDir := filepath.Join(parentDir, "advisory-repo")
+	binDir := t.TempDir()
+	script := filepath.Join(binDir, "git")
+	body := "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo \"git version 2.45.0\"\n  exit 0\nfi\ndest=\"\"\nfor a in \"$@\"; do dest=\"$a\"; done\nmkdir -p \"$dest\"\nprintf \"ok\\n\" > \"$dest/README.md\"\nexit 0\n"
+	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		t.Fatalf("write fake git: %v", err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	app := newApp()
+	app.setScanner(func(_ context.Context, _ string, _ map[string]any) (scanResult, error) {
+		return scanResult{Status: "CLEAN"}, nil
+	})
+
+	resp := runActionRaw(t, app, stateDir, "clone", []string{"https://github.com/example/clean.git", destDir}, nil)
+	if ok, _ := resp["ok"].(bool); !ok {
+		t.Fatalf("expected clone ok, got %#v", resp)
+	}
+	result, _ := resp["result"].(map[string]any)
+	warnings, _ := result["warnings"].([]any)
+	if len(warnings) == 0 {
+		t.Fatalf("expected GIT_VERSION_CVE_2024_32002 warning in result, got %#v", result)
+	}
+	found := false
+	for _, raw := range warnings {
+		w, _ := raw.(map[string]any)
+		if w["rule"] == "GIT_VERSION_CVE_2024_32002" && w["severity"] == "warn" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected GIT_VERSION_CVE_2024_32002 warn entry, got %#v", warnings)
 	}
 }

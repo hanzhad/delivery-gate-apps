@@ -263,6 +263,8 @@ func checkDangerousGitProtocol(rawSeg []string) string {
 		if cmd == "git" && (lt == "-c" || lt == "--config") && i+1 < len(seg) {
 			if reason := checkProtocolConfigOverride(seg[i+1]); reason != "" { return reason }
 			i++
+		} else if cmd == "git" && strings.HasPrefix(tok, "-c") && len(tok) > 2 {
+			if reason := checkProtocolConfigOverride(tok[2:]); reason != "" { return reason }
 		} else if cmd == "git" && strings.HasPrefix(lt, "--config=") {
 			if reason := checkProtocolConfigOverride(tok[len("--config="):]); reason != "" { return reason }
 		} else if cmd == "git" && strings.HasPrefix(lt, "--config-env=") {

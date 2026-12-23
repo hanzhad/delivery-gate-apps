@@ -49,6 +49,7 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	defer scancel()
 	res, err := a.scanner(sctx, stageDir, opts)
 	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	if w, ok := detectLocalGitVersionAdvisory(ctx); ok { res.Warnings = append(res.Warnings, w) }
 	out, err := finalizeScan(stateDir, stageDir, dest, urlStr, res, boolOpt(opts, "quarantine_on_suspicious", true))
 	if err != nil { return sdk.HookOutcome{}, err }
 	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
@@ -114,4 +115,14 @@ func timeoutOpt(opts map[string]any, key string, defSec int) time.Duration {
 	if n, ok := opts[key].(int); ok && n > 0 { return time.Duration(n) * time.Second }
 	if f, ok := opts[key].(float64); ok && int(f) > 0 { return time.Duration(int(f)) * time.Second }
 	return time.Duration(defSec) * time.Second
+}
+
+func detectLocalGitVersionAdvisory(ctx context.Context) (scanFinding, bool) {
+	vctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(vctx, "git", "--version")
+	cmd.Env = sanitizedGitEnv()
+	out, err := cmd.Output()
+	if err != nil { return scanFinding{}, false }
+	return checkGitVersionAdvisory(string(out))
 }
