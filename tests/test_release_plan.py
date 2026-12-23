@@ -552,7 +552,6 @@ class ReleasePlanTests(unittest.TestCase):
                 "host-barrier",
                 "ssh-guard",
                 "secrets-guard",
-                "host-tools-guard",
                 "fast-tests",
                 "pr-slicing",
                 "skill-authoring",
@@ -561,7 +560,7 @@ class ReleasePlanTests(unittest.TestCase):
                 "ui-delivery",
             },
         )
-        self.assertEqual(len(go_apps), 31)
+        self.assertEqual(len(go_apps), 32)
 
 
 if __name__ == "__main__":

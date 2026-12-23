@@ -9,6 +9,7 @@
   "apps": {
     "engine-self-protection": {},
     "secrets-guard": {},
+    "destructive-cmd-guard": {},
     "host-tools-guard": {},
     "untrusted-repo-guard": {},
     "osv-pkg-guard": {},

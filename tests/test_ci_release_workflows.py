@@ -135,7 +135,6 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
             "coordinator-barrier",
             "engine-self-protection",
             "host-barrier",
-            "host-tools-guard",
             "secrets-guard",
             "ssh-guard",
             "fast-tests",
