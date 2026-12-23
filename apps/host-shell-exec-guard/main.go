@@ -70,6 +70,7 @@ type evalContext struct {
 	isExec          bool
 	parseAmbiguous  bool
 	parseStatus     string
+	shellDialect    string
 	execPipeline    []string
 	commandSegments []commandSegment
 }
@@ -88,6 +89,7 @@ func parseEvalContext(params map[string]any) evalContext {
 		out.parseAmbiguous = boolVal(params["parse_ambiguous"])
 	}
 	out.parseStatus = strings.ToLower(strings.TrimSpace(firstNonEmpty(strVal(ctxMap["parse_status"]), strVal(params["parse_status"]))))
+	out.shellDialect = strings.ToLower(strings.TrimSpace(firstNonEmpty(strVal(ctxMap["shell_dialect"]), strVal(params["shell_dialect"]))))
 	ctxPipes := stringSlice(ctxMap["exec_pipeline"])
 	if len(ctxPipes) > 0 {
 		out.execPipeline = append(out.execPipeline, ctxPipes...)
@@ -144,33 +146,41 @@ func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (
 	lolbinRank := modeRank(strVal(opts["lolbin_mode"]), actionDeny)
 	envRank := modeRank(strVal(opts["env_mutation_mode"]), actionAsk)
 
+	isPS := isPowerShellContext(ctx.shellDialect, toolName)
 	var findings []finding
 	cmd := firstNonEmpty(strVal(args["CommandLine"]), strVal(args["command"]), strVal(args["cmd"]), strVal(args["script"]))
 	if strings.TrimSpace(cmd) == "" {
 		cmd = strings.Join(stringSlice(params["tokens"]), " ")
 	}
-	if ctx.parseAmbiguous && hasAmbiguousRisk(cmd) {
+	if ctx.parseAmbiguous && hasAmbiguousRisk(cmd, isPS) {
 		findings = append(findings, finding{actionAsk, "ambiguous shell parse requires confirmation (TH-311)"})
 	}
 	if ctx.parseStatus == "ok" && len(ctx.commandSegments) > 0 {
-		findings = append(findings, evalCommandSegments(ctx.commandSegments, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+		findings = append(findings, evalCommandSegments(ctx.commandSegments, pipeRank, obfRank, evalRank, lolbinRank, envRank, isPS)...)
 	} else if strings.TrimSpace(cmd) != "" {
-		findings = append(findings, evalCommand(cmd, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+		findings = append(findings, evalCommand(cmd, pipeRank, obfRank, evalRank, lolbinRank, envRank, isPS)...)
 	}
 	for _, pipe := range ctx.execPipeline {
 		if strings.TrimSpace(pipe) != "" {
-			findings = append(findings, evalPipeLine(pipe, pipeRank, obfRank)...)
+			findings = append(findings, evalPipeLine(pipe, pipeRank, obfRank, isPS)...)
 		}
 	}
 	return mergeFindings(findings), nil
 }
 
-func hasAmbiguousRisk(cmd string) bool {
+func isPowerShellContext(shellDialect, toolName string) bool {
+	if shellDialect != "" {
+		return shellDialect == "powershell" || shellDialect == "pwsh"
+	}
+	return pwshShells[baseCmdName(toolName)]
+}
+
+func hasAmbiguousRisk(cmd string, isPS bool) bool {
 	if ambiguousRiskRe.MatchString(cmd) {
 		return true
 	}
-	unquoted := stripQuoted(cmd)
-	if segs := splitUnquotedPipes(cmd); len(segs) >= 2 {
+	unquoted := stripQuoted(cmd, isPS)
+	if segs := splitUnquotedPipes(cmd, isPS); len(segs) >= 2 {
 		for _, seg := range segs[1:] {
 			if shellSinkRe.MatchString(seg) || pwshSinkRe.MatchString(seg) {
 				return true
@@ -180,12 +190,12 @@ func hasAmbiguousRisk(cmd string) bool {
 	return strings.Contains(unquoted, "<(")
 }
 
-func evalCommandSegments(segs []commandSegment, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+func evalCommandSegments(segs []commandSegment, pipeRank, obfRank, evalRank, lolbinRank, envRank int, isPS bool) []finding {
 	var out []finding
-	var pipeGroup []string
+	var pipeGroup []commandSegment
 	flushPipe := func() {
 		if len(pipeGroup) >= 2 {
-			out = append(out, evalPipeSegments(pipeGroup, pipeRank, obfRank)...)
+			out = append(out, evalPipeSegmentGroup(pipeGroup, pipeRank, obfRank)...)
 		}
 		pipeGroup = nil
 	}
@@ -194,9 +204,8 @@ func evalCommandSegments(segs []commandSegment, pipeRank, obfRank, evalRank, lol
 			flushPipe()
 			continue
 		}
-		segCmd := formatSegmentTokens(seg.tokens)
-		out = append(out, evalCommand(segCmd, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
-		pipeGroup = append(pipeGroup, segCmd)
+		out = append(out, evalSegmentTokens(seg.tokens, 0, pipeRank, obfRank, evalRank, lolbinRank, envRank, isPS)...)
+		pipeGroup = append(pipeGroup, seg)
 		if seg.joinerAfter != "|" {
 			flushPipe()
 		}
@@ -205,31 +214,246 @@ func evalCommandSegments(segs []commandSegment, pipeRank, obfRank, evalRank, lol
 	return out
 }
 
-func formatSegmentTokens(tokens []string) string {
-	quoted := make([]string, 0, len(tokens))
-	for _, tok := range tokens {
-		if strings.ContainsAny(tok, " \t\r\n'\";|&<>`") {
-			quoted = append(quoted, "@'\n"+tok+"\n'@")
-		} else {
-			quoted = append(quoted, tok)
+func evalSegmentTokens(tokens []string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int, isPS bool) []finding {
+	var out []finding
+	i := 0
+	for i < len(tokens) {
+		tok := tokens[i]
+		if isEnvAssign(tok) {
+			if envPoisonRe.MatchString(tok) {
+				out = append(out, finding{actionDeny, "dangerous runtime environment injection blocked (TH-311)"})
+			}
+			i++
+			continue
+		}
+		if wrapperPrefixes[baseCmdName(tok)] {
+			i++
+			continue
+		}
+		break
+	}
+	if i >= len(tokens) {
+		return out
+	}
+	head := baseCmdName(tokens[i])
+	rest := tokens[i+1:]
+
+	switch {
+	case posixShells[head]:
+		out = append(out, evalPosixShellTokens(head, rest, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+	case head == "cmd":
+		if depth < maxUnwrapDepth {
+			for j := 0; j < len(rest); j++ {
+				low := strings.ToLower(rest[j])
+				if low == "/c" || low == "/k" {
+					if j+1 < len(rest) {
+						payload := strings.Join(rest[j+1:], " ")
+						out = append(out, evalCommandDepth(payload, depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank, false)...)
+					}
+					break
+				}
+				if !strings.HasPrefix(low, "/") {
+					break
+				}
+			}
+		}
+	case pwshShells[head]:
+		out = append(out, evalPwshShellTokens(rest, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+	case head == "eval":
+		joined := "eval " + strings.Join(rest, " ")
+		if evalNetRe.MatchString(joined) {
+			out = append(out, finding{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"})
+		}
+	case head == "iex" || head == "invoke-expression":
+		joined := head + " " + strings.Join(rest, " ")
+		if iexSubNetRe.MatchString(joined) {
+			out = append(out, finding{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"})
+		}
+	case head == "mshta":
+		if len(rest) > 0 && mshtaRe.MatchString("mshta "+rest[0]) {
+			out = append(out, finding{lolbinRank, "Windows LOLBin remote execution blocked (TH-312)"})
+		}
+	case head == "bitsadmin":
+		for _, arg := range rest {
+			if strings.EqualFold(arg, "/transfer") {
+				out = append(out, finding{lolbinRank, "Windows LOLBin remote execution blocked (TH-312)"})
+				break
+			}
+		}
+	case head == "certutil":
+		for _, arg := range rest {
+			low := strings.ToLower(arg)
+			if low == "-urlcache" || low == "-decode" {
+				out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
+				break
+			}
+		}
+	case head == "export":
+		if len(rest) > 0 && strings.HasPrefix(strings.ToUpper(rest[0]), "PATH=") {
+			out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
+		}
+	case head == "alias" || head == "typeset":
+		out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
+	case head == "declare":
+		for _, arg := range rest {
+			if !strings.HasPrefix(arg, "-") {
+				break
+			}
+			if strings.ContainsAny(arg[1:], "xXfF") {
+				out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
+				break
+			}
+		}
+	case head == "set-item":
+		if len(rest) > 0 && strings.HasPrefix(strings.ToLower(rest[0]), "env:") {
+			out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
+		}
+	case head == "source" || head == ".":
+		out = append(out, evalProcSubTokens(head, rest, evalRank)...)
+	}
+
+	if isPS {
+		for _, arg := range rest {
+			if strings.Contains(strings.ToLower(arg), "frombase64string") {
+				out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
+				break
+			}
 		}
 	}
-	return strings.Join(quoted, " ")
+	return out
 }
 
-func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
-	return evalCommandDepth(cmd, 0, pipeRank, obfRank, evalRank, lolbinRank, envRank)
+func evalPosixShellTokens(head string, rest []string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+	var out []finding
+	out = append(out, evalProcSubTokens(head, rest, evalRank)...)
+	if depth >= maxUnwrapDepth {
+		return out
+	}
+	for j := 0; j < len(rest); j++ {
+		tok := rest[j]
+		if tok == "--" {
+			break
+		}
+		if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsRune(tok[1:], 'c') {
+			idx := j + 1
+			if idx < len(rest) && rest[idx] == "--" {
+				idx += 2
+			}
+			if idx < len(rest) {
+				out = append(out, evalCommandDepth(rest[idx], depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank, false)...)
+			}
+			break
+		}
+		if !strings.HasPrefix(tok, "-") {
+			break
+		}
+	}
+	return out
 }
 
-func evalCommandDepth(cmd string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+func evalPwshShellTokens(rest []string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+	var out []finding
+	for j := 0; j < len(rest); j++ {
+		low := strings.ToLower(rest[j])
+		if low == "-enc" || low == "-encodedcommand" || low == "-ec" {
+			out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
+			continue
+		}
+		if (low == "-exec" || low == "-executionpolicy") && j+1 < len(rest) {
+			if strings.EqualFold(rest[j+1], "bypass") {
+				out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
+			}
+			j++
+			continue
+		}
+		if low == "-windowstyle" || low == "-w" {
+			j++
+			continue
+		}
+		if low == "-c" || low == "-command" || low == "/c" || low == "/command" {
+			if depth < maxUnwrapDepth && j+1 < len(rest) {
+				payload := strings.Join(rest[j+1:], " ")
+				out = append(out, evalCommandDepth(payload, depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank, true)...)
+			}
+			break
+		}
+		if !strings.HasPrefix(low, "-") && !strings.HasPrefix(low, "/") {
+			break
+		}
+	}
+	return out
+}
+
+func evalProcSubTokens(head string, rest []string, evalRank int) []finding {
+	for _, tok := range rest {
+		if procSubNetRe.MatchString(head + " " + tok) {
+			return []finding{{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"}}
+		}
+	}
+	return nil
+}
+
+func evalPipeSegmentGroup(group []commandSegment, pipeRank, obfRank int) []finding {
+	var out []finding
+	var hasB64, hasPwshFetch, hasCurl, hasPosixFetch bool
+	for _, seg := range group {
+		i := 0
+		for i < len(seg.tokens) && (isEnvAssign(seg.tokens[i]) || wrapperPrefixes[baseCmdName(seg.tokens[i])]) {
+			i++
+		}
+		if i >= len(seg.tokens) {
+			continue
+		}
+		head := baseCmdName(seg.tokens[i])
+		rest := seg.tokens[i+1:]
+		if shellSinkRe.MatchString(head) || pwshSinkRe.MatchString(head) {
+			if hasB64 {
+				out = append(out, finding{obfRank, "base64-decoded payload piped to interpreter (TH-304)"})
+			}
+			if hasPwshFetch {
+				out = append(out, finding{pipeRank, "PowerShell network download piped to interpreter (TH-303)"})
+			}
+			if hasPosixFetch {
+				id := "TH-302"
+				if hasCurl {
+					id = "TH-301"
+				}
+				out = append(out, finding{pipeRank, "network download piped to shell interpreter (" + id + ")"})
+			}
+		}
+		if head == "base64" {
+			for _, arg := range rest {
+				if arg == "-d" || arg == "--decode" {
+					hasB64 = true
+					break
+				}
+			}
+		}
+		if head == "irm" || head == "iwr" || head == "invoke-restmethod" || head == "invoke-webrequest" {
+			hasPwshFetch = true
+		}
+		if head == "curl" {
+			hasCurl, hasPosixFetch = true, true
+		} else if head == "wget" {
+			hasPosixFetch = true
+		}
+	}
+	return out
+}
+
+func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int, isPS bool) []finding {
+	return evalCommandDepth(cmd, 0, pipeRank, obfRank, evalRank, lolbinRank, envRank, isPS)
+}
+
+func evalCommandDepth(cmd string, depth, pipeRank, obfRank, evalRank, lolbinRank, envRank int, isPS bool) []finding {
 	var out []finding
 	if depth < maxUnwrapDepth {
-		for _, inner := range unwrapShellWrappers(cmd) {
-			out = append(out, evalCommandDepth(inner, depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+		for _, w := range unwrapShellWrappers(cmd, isPS) {
+			out = append(out, evalCommandDepth(w.cmd, depth+1, pipeRank, obfRank, evalRank, lolbinRank, envRank, w.isPS)...)
 		}
 	}
-	out = append(out, evalPipeLine(cmd, pipeRank, obfRank)...)
-	unquoted := stripQuoted(cmd)
+	out = append(out, evalPipeLine(cmd, pipeRank, obfRank, isPS)...)
+	unquoted := stripQuoted(cmd, isPS)
 	if pwshEncRe.MatchString(unquoted) || fromB64Re.MatchString(unquoted) {
 		out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
 	}
@@ -248,8 +472,8 @@ func evalCommandDepth(cmd string, depth, pipeRank, obfRank, evalRank, lolbinRank
 	return out
 }
 
-func evalPipeLine(cmd string, pipeRank, obfRank int) []finding {
-	segs := splitUnquotedPipes(cmd)
+func evalPipeLine(cmd string, pipeRank, obfRank int, isPS bool) []finding {
+	segs := splitUnquotedPipes(cmd, isPS)
 	if len(segs) < 2 {
 		return nil
 	}
@@ -297,11 +521,16 @@ var (
 	pwshShells      = toSet("powershell pwsh")
 )
 
-func unwrapShellWrappers(cmd string) []string {
-	var out []string
-	for _, stmt := range splitShellStatements(cmd) {
-		if inner := extractWrappedCommand(stmt); strings.TrimSpace(inner) != "" {
-			out = append(out, inner)
+type wrappedCmd struct {
+	cmd  string
+	isPS bool
+}
+
+func unwrapShellWrappers(cmd string, isPS bool) []wrappedCmd {
+	var out []wrappedCmd
+	for _, stmt := range splitShellStatements(cmd, isPS) {
+		if inner, innerPS := extractWrappedCommand(stmt); strings.TrimSpace(inner) != "" {
+			out = append(out, wrappedCmd{cmd: inner, isPS: innerPS})
 		}
 	}
 	return out
@@ -319,7 +548,7 @@ func isHereStringEnd(s string, i int, delim byte) bool {
 	return s[i] == delim && i+1 < len(s) && s[i+1] == '@' && i > 0 && (s[i-1] == '\n' || s[i-1] == '\r')
 }
 
-func splitShellStatements(s string) []string {
+func splitShellStatements(s string, isPS bool) []string {
 	var parts []string
 	var cur strings.Builder
 	quote := quoteNone
@@ -347,7 +576,7 @@ func splitShellStatements(s string) []string {
 			continue
 		}
 		if quote == quoteHereDouble {
-			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
 				cur.WriteByte(ch)
 				escaped = true
 				continue
@@ -373,7 +602,7 @@ func splitShellStatements(s string) []string {
 			continue
 		}
 		if quote == quoteDouble {
-			if ch == '\\' || ch == '`' {
+			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
 				cur.WriteByte(ch)
 				escaped = true
 				continue
@@ -384,17 +613,17 @@ func splitShellStatements(s string) []string {
 			}
 			continue
 		}
-		if ch == '\\' {
+		if ch == '\\' && !isPS {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
 			if s[i+1] == '\'' {
 				quote = quoteHereSingle
 			} else {
@@ -437,13 +666,13 @@ func splitShellStatements(s string) []string {
 	return parts
 }
 
-func extractWrappedCommand(stmt string) string {
+func extractWrappedCommand(stmt string) (string, bool) {
 	pos := 0
 	var shell string
 	for {
 		tok, next, ok := nextShellToken(stmt, pos)
 		if !ok {
-			return ""
+			return "", false
 		}
 		pos = next
 		if isEnvAssign(tok) {
@@ -461,84 +690,84 @@ func extractWrappedCommand(stmt string) string {
 		for {
 			tok, next, ok := nextShellToken(stmt, pos)
 			if !ok {
-				return ""
+				return "", false
 			}
 			pos = next
 			if tok == "--" {
-				return ""
+				return "", false
 			}
 			if strings.HasPrefix(tok, "-") && !strings.HasPrefix(tok, "--") && strings.ContainsRune(tok[1:], 'c') {
 				arg, _, ok := nextShellToken(stmt, pos)
 				if !ok {
-					return ""
+					return "", false
 				}
 				if arg == "--" {
 					pos = next
 					_, next2, ok2 := nextShellToken(stmt, pos)
 					if !ok2 {
-						return ""
+						return "", false
 					}
 					arg, _, ok = nextShellToken(stmt, next2)
 					if !ok {
-						return ""
+						return "", false
 					}
 				}
-				return arg
+				return arg, false
 			}
 			if !strings.HasPrefix(tok, "-") {
-				return ""
+				return "", false
 			}
 		}
 	case shell == "cmd":
 		for {
 			tok, next, ok := nextShellToken(stmt, pos)
 			if !ok {
-				return ""
+				return "", false
 			}
 			pos = next
 			low := strings.ToLower(tok)
 			if low == "/c" || low == "/k" {
-				return trimOuterQuotes(strings.TrimSpace(stmt[pos:]))
+				return trimOuterQuotes(strings.TrimSpace(stmt[pos:])), false
 			}
 			if !strings.HasPrefix(low, "/") {
-				return ""
+				return "", false
 			}
 		}
 	case pwshShells[shell]:
 		for {
 			tok, next, ok := nextShellToken(stmt, pos)
 			if !ok {
-				return ""
+				return "", false
 			}
 			pos = next
 			low := strings.ToLower(tok)
 			if low == "-c" || low == "-command" || low == "/c" || low == "/command" {
 				rest := strings.TrimSpace(stmt[pos:])
 				if rest == "" {
-					return ""
+					return "", false
 				}
 				if rest[0] == '"' || rest[0] == '\'' {
 					arg, _, ok := nextShellToken(stmt, pos)
 					if ok {
-						return arg
+						return arg, false
 					}
 				}
-				return rest
+				return rest, true
 			}
 			if low == "-executionpolicy" || low == "-exec" || low == "-windowstyle" || low == "-w" {
 				_, next2, ok2 := nextShellToken(stmt, pos)
 				if !ok2 {
-					return ""
+					return "", false
 				}
 				pos = next2
 				continue
 			}
 			if !strings.HasPrefix(low, "-") && !strings.HasPrefix(low, "/") {
-				return ""
+				return "", false
 			}
 		}
 	default:
-		return ""
+		return "", false
 	}
 }
 
@@ -623,7 +852,7 @@ func trimOuterQuotes(s string) string {
 	return s
 }
 
-func stripQuoted(s string) string {
+func stripQuoted(s string, isPS bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	quote := quoteNone
@@ -646,7 +875,7 @@ func stripQuoted(s string) string {
 			continue
 		}
 		if quote == quoteHereDouble {
-			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
 				escaped = true
 				continue
 			}
@@ -669,7 +898,7 @@ func stripQuoted(s string) string {
 			continue
 		}
 		if quote == quoteDouble {
-			if ch == '\\' || ch == '`' {
+			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
 				escaped = true
 				continue
 			}
@@ -679,17 +908,17 @@ func stripQuoted(s string) string {
 			}
 			continue
 		}
-		if ch == '\\' {
+		if ch == '\\' && !isPS {
 			escaped = true
 			b.WriteByte(ch)
 			continue
 		}
-		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
 			i++
 			b.WriteByte(' ')
 			continue
 		}
-		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
 			if s[i+1] == '\'' {
 				quote = quoteHereSingle
 			} else {
@@ -714,7 +943,7 @@ func stripQuoted(s string) string {
 	return b.String()
 }
 
-func splitUnquotedPipes(s string) []string {
+func splitUnquotedPipes(s string, isPS bool) []string {
 	var parts []string
 	var cur strings.Builder
 	quote := quoteNone
@@ -736,7 +965,7 @@ func splitUnquotedPipes(s string) []string {
 			continue
 		}
 		if quote == quoteHereDouble {
-			if (ch == '\\' || ch == '`') && i+1 < len(s) {
+			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
 				cur.WriteByte(ch)
 				escaped = true
 				continue
@@ -762,7 +991,7 @@ func splitUnquotedPipes(s string) []string {
 			continue
 		}
 		if quote == quoteDouble {
-			if ch == '\\' || ch == '`' {
+			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
 				cur.WriteByte(ch)
 				escaped = true
 				continue
@@ -773,17 +1002,17 @@ func splitUnquotedPipes(s string) []string {
 			}
 			continue
 		}
-		if ch == '\\' {
+		if ch == '\\' && !isPS {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
 			cur.WriteByte(ch)
 			escaped = true
 			continue
 		}
-		if ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
 			if s[i+1] == '\'' {
 				quote = quoteHereSingle
 			} else {
