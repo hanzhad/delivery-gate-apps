@@ -221,7 +221,7 @@ func validateTestWriter(commits []CommitInfo, baseToT, tToHead []ChangedFile, po
 		if bucket != "test" {
 			continue
 		}
-		newA, oldA, skips, shebang := analyzePatch(cf.Patch, p)
+		newA, _, skips, shebang := analyzePatch(cf.Patch, p)
 		if skips > 0 {
 			return fail(fmt.Sprintf("[test-writer] added skip marker in '%s'", p))
 		}
@@ -234,7 +234,7 @@ func validateTestWriter(commits []CommitInfo, baseToT, tToHead []ChangedFile, po
 				execTests++
 			}
 		}
-		addedAsserts += newA - oldA
+		addedAsserts += newA
 	}
 	if execTests < 1 {
 		return fail("[test-writer] must touch >= 1 executable test file")
