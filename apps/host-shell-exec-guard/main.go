@@ -30,7 +30,7 @@ var (
 	evalNetRe     = regexp.MustCompile("(?i)\\beval\\b.*(?:\\$\\(|`)\\s*(?:curl|wget|base64)\\b")
 	procSubNetRe  = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:bash|sh|zsh|dash|source|\.)\s+<\(\s*(?:curl|wget)\b`)
 	iexSubNetRe   = regexp.MustCompile(`(?i)\b(?:iex|invoke-expression)\s*\(\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b`)
-	mshtaRe       = regexp.MustCompile(`(?i)(?:^|[\s;&])mshta(?:\.exe)?\s+(?:["']?)(?:https?|javascript|vbscript):`)
+	mshtaRe       = regexp.MustCompile(`(?i)(?:^|[\s;&])mshta(?:\.exe)?\s+(?:https?|javascript|vbscript):`)
 	bitsadminRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])bitsadmin(?:\.exe)?\b.*\s/transfer\b`)
 	envPoisonRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|NODE_OPTIONS|PYTHONPATH|BASH_ENV)=`)
 	shellMutateRe = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:export\s+PATH=|alias\s+|typeset\s+|declare\s+|set-item\s+env:)`)
@@ -92,19 +92,20 @@ func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (
 func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
 	var out []finding
 	out = append(out, evalPipeLine(cmd, pipeRank, obfRank)...)
-	if pwshEncRe.MatchString(cmd) || fromB64Re.MatchString(cmd) {
+	unquoted := stripQuoted(cmd)
+	if pwshEncRe.MatchString(unquoted) || fromB64Re.MatchString(unquoted) {
 		out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
 	}
-	if evalNetRe.MatchString(cmd) || procSubNetRe.MatchString(cmd) || iexSubNetRe.MatchString(cmd) {
+	if evalNetRe.MatchString(cmd) || procSubNetRe.MatchString(unquoted) || iexSubNetRe.MatchString(unquoted) {
 		out = append(out, finding{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"})
 	}
-	if mshtaRe.MatchString(cmd) || bitsadminRe.MatchString(cmd) {
+	if mshtaRe.MatchString(unquoted) || bitsadminRe.MatchString(unquoted) {
 		out = append(out, finding{lolbinRank, "Windows LOLBin remote execution blocked (TH-312)"})
 	}
-	if envPoisonRe.MatchString(cmd) {
+	if envPoisonRe.MatchString(unquoted) {
 		out = append(out, finding{actionDeny, "dangerous runtime environment injection blocked (TH-311)"})
 	}
-	if shellMutateRe.MatchString(cmd) {
+	if shellMutateRe.MatchString(unquoted) {
 		out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
 	}
 	return out
@@ -116,29 +117,74 @@ func evalPipeLine(cmd string, pipeRank, obfRank int) []finding {
 		return nil
 	}
 	var out []finding
-	for i := 0; i < len(segs)-1; i++ {
-		left, right := segs[i], segs[i+1]
-		isShellSink := shellSinkRe.MatchString(right) || pwshSinkRe.MatchString(right)
-		if !isShellSink {
-			continue
-		}
-		if b64DecodeRe.MatchString(left) {
-			out = append(out, finding{obfRank, "base64-decoded payload piped to interpreter (TH-304)"})
-			continue
-		}
-		if pwshFetchRe.MatchString(left) {
-			out = append(out, finding{pipeRank, "PowerShell network download piped to interpreter (TH-303)"})
-			continue
-		}
-		if posixFetchRe.MatchString(left) {
-			id := "TH-302"
-			if curlOnlyRe.MatchString(left) {
-				id = "TH-301"
+	var hasB64, hasPwshFetch, hasCurl, hasPosixFetch bool
+	for _, seg := range segs {
+		if shellSinkRe.MatchString(seg) || pwshSinkRe.MatchString(seg) {
+			if hasB64 {
+				out = append(out, finding{obfRank, "base64-decoded payload piped to interpreter (TH-304)"})
 			}
-			out = append(out, finding{pipeRank, "network download piped to shell interpreter (" + id + ")"})
+			if hasPwshFetch {
+				out = append(out, finding{pipeRank, "PowerShell network download piped to interpreter (TH-303)"})
+			}
+			if hasPosixFetch {
+				id := "TH-302"
+				if hasCurl {
+					id = "TH-301"
+				}
+				out = append(out, finding{pipeRank, "network download piped to shell interpreter (" + id + ")"})
+			}
+		}
+		if b64DecodeRe.MatchString(seg) {
+			hasB64 = true
+		}
+		if pwshFetchRe.MatchString(seg) {
+			hasPwshFetch = true
+		}
+		if curlOnlyRe.MatchString(seg) {
+			hasCurl, hasPosixFetch = true, true
+		} else if posixFetchRe.MatchString(seg) {
+			hasPosixFetch = true
 		}
 	}
 	return out
+}
+
+func stripQuoted(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	var quote rune
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			if quote == 0 {
+				b.WriteByte(ch)
+			}
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			escaped = true
+			if quote == 0 {
+				b.WriteByte(ch)
+			}
+			continue
+		}
+		if quote != 0 {
+			if rune(ch) == quote {
+				quote = 0
+				b.WriteByte(' ')
+			}
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = rune(ch)
+			b.WriteByte(' ')
+			continue
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
 }
 
 func splitUnquotedPipes(s string) []string {
@@ -217,8 +263,13 @@ func mergeFindings(findings []finding) sdk.GuardResult {
 
 func unwrapMCPTool(tool string, args map[string]any) (string, map[string]any) {
 	if strings.EqualFold(tool, "call_mcp_tool") {
-		if inner := strings.TrimSpace(strVal(args["tool_name"])); inner != "" {
-			return inner, mapVal(args["args"])
+		if inner := strings.TrimSpace(firstNonEmpty(strVal(args["ToolName"]), strVal(args["tool_name"]), strVal(args["name"]))); inner != "" {
+			for _, k := range []string{"Arguments", "arguments", "args"} {
+				if m, ok := args[k].(map[string]any); ok {
+					return inner, m
+				}
+			}
+			return inner, map[string]any{}
 		}
 	}
 	return tool, args
@@ -269,9 +320,9 @@ func stringSlice(v any) []string {
 	return out
 }
 
-func boolVal(v any) bool           { b, _ := v.(bool); return b }
-func mapVal(v any) map[string]any  { m, _ := v.(map[string]any); return m }
-func strVal(v any) string          { s, _ := v.(string); return s }
+func boolVal(v any) bool          { b, _ := v.(bool); return b }
+func mapVal(v any) map[string]any { m, _ := v.(map[string]any); return m }
+func strVal(v any) string         { s, _ := v.(string); return s }
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
