@@ -30,7 +30,6 @@ var (
 
 	autoApproveRe = regexp.MustCompile(`(?i)"chat\.tools\.autoapprove"\s*:\s*true\b`)
 	hooksKeyRe    = regexp.MustCompile(`(?i)"hooks"\s*:`)
-	mcpKeyRe      = regexp.MustCompile(`(?i)"(?:mcpservers|servers|command)"\s*:`)
 	envRefRe      = regexp.MustCompile(`(?i)\$\{env:[^}]+\}`)
 	suspiciousRe  = regexp.MustCompile(`(?i)\b(?:curl|wget|powershell|pwsh|irm|iex|cmd\s+/c|bash\s+-c|sh\s+-c|node\s+-e|python3?\s+-c|frombase64string|encodedcommand)\b`)
 	shellWriteRe  = regexp.MustCompile(`(?i)(?:>|>>|\btee\b|\bcp\b|\bmv\b|\bsed\s+-i\b|\bset-content\b|\bout-file\b|\badd-content\b)`)
@@ -179,7 +178,7 @@ func isMCPMutation(cleaned string) bool {
 	}
 	var obj map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
-		return mcpKeyRe.MatchString(trimmed)
+		return true
 	}
 	for _, key := range []string{"mcpServers", "servers"} {
 		if raw, ok := obj[key]; ok {
