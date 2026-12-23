@@ -751,6 +751,52 @@
         "project"
       ]
     },
+    "host-shell-exec-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Guard agent exec calls against pipe-to-shell one-liners, obfuscated execution, Windows LOLBins, and shell environment mutations.",
+      "tags": [
+        "shell",
+        "exec",
+        "one-liners",
+        "host-security"
+      ],
+      "readme": "apps/host-shell-exec-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-shell-exec-guard/app.json",
+      "manifest_sha256": "980cf5f70c54d19416cef40214a592528e5855932346f33629bf07ed9b7118f1",
+      "files": {
+        "AGENTS.md": "f992962313f54acd0ab32a24e90cf8e60041b8640be398561894938a76068eab"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "host-shell-exec-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "host-shell-exec-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/host-shell-exec-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "host-shell-exec-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "host-tools-guard": {
       "version": "0.1.0",
       "api_version": 1,

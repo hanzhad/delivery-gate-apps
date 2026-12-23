@@ -1,0 +1,284 @@
+// Package main implements the delivery-gate host-shell-exec-guard guard app.
+package main
+
+import (
+	"context"
+	"os"
+	"regexp"
+	"strings"
+
+	"github.com/hanzhad/delivery-gate/sdk"
+)
+
+const (
+	actionNone = 0
+	actionAsk  = 1
+	actionDeny = 2
+)
+
+var (
+	execTools = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
+
+	posixFetchRe  = regexp.MustCompile(`(?i)(?:^|[\s;&(/\\])(?:curl|wget)(?:\.exe)?(?:\s|$)`)
+	pwshFetchRe   = regexp.MustCompile(`(?i)(?:^|[\s;&(/\\])(?:irm|iwr|invoke-restmethod|invoke-webrequest)(?:\s|$)`)
+	curlOnlyRe    = regexp.MustCompile(`(?i)(?:^|[\s;&(/\\])curl(?:\.exe)?(?:\s|$)`)
+	b64DecodeRe   = regexp.MustCompile(`(?i)\bbase64\b.*(?:\s-d\b|\s--decode\b)`)
+	shellSinkRe   = regexp.MustCompile(`(?i)^\s*(?:(?:sudo|doas|env|command|exec|nohup)\s+)*(?:[/\\]\S*[/\\])?(?:sh|bash|zsh|dash|ksh|pwsh|powershell|cmd|python3?|node|perl|ruby)(?:\.exe)?(?:\s|$)`)
+	pwshSinkRe    = regexp.MustCompile(`(?i)^\s*(?:iex|invoke-expression)(?:\s|$)`)
+	pwshEncRe     = regexp.MustCompile(`(?i)\b(?:powershell|pwsh)(?:\.exe)?\b.*(?:\s-(?:enc|encodedcommand)\b|\s-(?:exec|executionpolicy)\s+bypass\b)`)
+	fromB64Re     = regexp.MustCompile(`(?i)(?:frombase64string|\bcertutil(?:\.exe)?\b.*(?:\s-urlcache\b|\s-decode\b))`)
+	evalNetRe     = regexp.MustCompile("(?i)\\beval\\b.*(?:\\$\\(|`)\\s*(?:curl|wget|base64)\\b")
+	procSubNetRe  = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:bash|sh|zsh|dash|source|\.)\s+<\(\s*(?:curl|wget)\b`)
+	iexSubNetRe   = regexp.MustCompile(`(?i)\b(?:iex|invoke-expression)\s*\(\s*(?:irm|iwr|invoke-restmethod|invoke-webrequest)\b`)
+	mshtaRe       = regexp.MustCompile(`(?i)(?:^|[\s;&])mshta(?:\.exe)?\s+(?:["']?)(?:https?|javascript|vbscript):`)
+	bitsadminRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])bitsadmin(?:\.exe)?\b.*\s/transfer\b`)
+	envPoisonRe   = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES|NODE_OPTIONS|PYTHONPATH|BASH_ENV)=`)
+	shellMutateRe = regexp.MustCompile(`(?i)(?:^|[\s;&])(?:export\s+PATH=|alias\s+|typeset\s+|declare\s+|set-item\s+env:)`)
+)
+
+type finding struct {
+	rank   int
+	reason string
+}
+
+type hostShellExecGuardApp struct{ initOptions map[string]any }
+
+var (
+	_ sdk.Guard       = (*hostShellExecGuardApp)(nil)
+	_ sdk.Initializer = (*hostShellExecGuardApp)(nil)
+)
+
+func appMeta() sdk.AppMeta           { return sdk.AppMeta{Name: "host-shell-exec-guard", Version: "0.1.0"} }
+func newApp() *hostShellExecGuardApp { return &hostShellExecGuardApp{} }
+
+func (a *hostShellExecGuardApp) Initialize(_ context.Context, params map[string]any) error {
+	if opts, ok := params["options"].(map[string]any); ok {
+		a.initOptions = opts
+	}
+	return nil
+}
+
+func (a *hostShellExecGuardApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
+	toolName, args := unwrapMCPTool(strings.TrimSpace(strVal(params["tool_name"])), mapVal(params["args"]))
+	if toolName == "" || !execTools[strings.ToLower(toolName)] {
+		return sdk.GuardResult{}, nil
+	}
+	opts := mergeMaps(a.initOptions, mapVal(params["options"]))
+	pipeRank := modeRank(strVal(opts["pipe_mode"]), actionDeny)
+	obfRank := modeRank(strVal(opts["obfuscated_mode"]), actionDeny)
+	evalRank := modeRank(strVal(opts["eval_mode"]), actionAsk)
+	lolbinRank := modeRank(strVal(opts["lolbin_mode"]), actionDeny)
+	envRank := modeRank(strVal(opts["env_mutation_mode"]), actionAsk)
+
+	var findings []finding
+	if boolVal(params["parse_ambiguous"]) {
+		findings = append(findings, finding{actionAsk, "ambiguous shell parse requires confirmation (TH-311)"})
+	}
+	cmd := firstNonEmpty(strVal(args["CommandLine"]), strVal(args["command"]), strVal(args["cmd"]), strVal(args["script"]))
+	if strings.TrimSpace(cmd) == "" {
+		cmd = strings.Join(stringSlice(params["tokens"]), " ")
+	}
+	if strings.TrimSpace(cmd) != "" {
+		findings = append(findings, evalCommand(cmd, pipeRank, obfRank, evalRank, lolbinRank, envRank)...)
+	}
+	for _, pipe := range append(stringSlice(params["exec_pipeline"]), stringSlice(params["pipelines"])...) {
+		if strings.TrimSpace(pipe) != "" {
+			findings = append(findings, evalPipeLine(pipe, pipeRank, obfRank)...)
+		}
+	}
+	return mergeFindings(findings), nil
+}
+
+func evalCommand(cmd string, pipeRank, obfRank, evalRank, lolbinRank, envRank int) []finding {
+	var out []finding
+	out = append(out, evalPipeLine(cmd, pipeRank, obfRank)...)
+	if pwshEncRe.MatchString(cmd) || fromB64Re.MatchString(cmd) {
+		out = append(out, finding{obfRank, "obfuscated or encoded command execution blocked (TH-304)"})
+	}
+	if evalNetRe.MatchString(cmd) || procSubNetRe.MatchString(cmd) || iexSubNetRe.MatchString(cmd) {
+		out = append(out, finding{evalRank, "dynamic eval or process substitution with remote content requires review (TH-302)"})
+	}
+	if mshtaRe.MatchString(cmd) || bitsadminRe.MatchString(cmd) {
+		out = append(out, finding{lolbinRank, "Windows LOLBin remote execution blocked (TH-312)"})
+	}
+	if envPoisonRe.MatchString(cmd) {
+		out = append(out, finding{actionDeny, "dangerous runtime environment injection blocked (TH-311)"})
+	}
+	if shellMutateRe.MatchString(cmd) {
+		out = append(out, finding{envRank, "shell PATH, alias, or environment mutation requires review (TH-311)"})
+	}
+	return out
+}
+
+func evalPipeLine(cmd string, pipeRank, obfRank int) []finding {
+	segs := splitUnquotedPipes(cmd)
+	if len(segs) < 2 {
+		return nil
+	}
+	var out []finding
+	for i := 0; i < len(segs)-1; i++ {
+		left, right := segs[i], segs[i+1]
+		isShellSink := shellSinkRe.MatchString(right) || pwshSinkRe.MatchString(right)
+		if !isShellSink {
+			continue
+		}
+		if b64DecodeRe.MatchString(left) {
+			out = append(out, finding{obfRank, "base64-decoded payload piped to interpreter (TH-304)"})
+			continue
+		}
+		if pwshFetchRe.MatchString(left) {
+			out = append(out, finding{pipeRank, "PowerShell network download piped to interpreter (TH-303)"})
+			continue
+		}
+		if posixFetchRe.MatchString(left) {
+			id := "TH-302"
+			if curlOnlyRe.MatchString(left) {
+				id = "TH-301"
+			}
+			out = append(out, finding{pipeRank, "network download piped to shell interpreter (" + id + ")"})
+		}
+	}
+	return out
+}
+
+func splitUnquotedPipes(s string) []string {
+	var parts []string
+	var cur strings.Builder
+	var quote rune
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if escaped {
+			cur.WriteByte(ch)
+			escaped = false
+			continue
+		}
+		if ch == '\\' && quote != '\'' {
+			cur.WriteByte(ch)
+			escaped = true
+			continue
+		}
+		if quote != 0 {
+			if rune(ch) == quote {
+				quote = 0
+			}
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '\'' || ch == '"' {
+			quote = rune(ch)
+			cur.WriteByte(ch)
+			continue
+		}
+		if ch == '|' {
+			if i+1 < len(s) && s[i+1] == '|' {
+				cur.WriteString("||")
+				i++
+				continue
+			}
+			parts = append(parts, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			continue
+		}
+		cur.WriteByte(ch)
+	}
+	parts = append(parts, strings.TrimSpace(cur.String()))
+	return parts
+}
+
+func mergeFindings(findings []finding) sdk.GuardResult {
+	bestRank := actionNone
+	var reasons []string
+	seen := map[string]bool{}
+	for _, f := range findings {
+		if f.rank == actionNone {
+			continue
+		}
+		if f.rank > bestRank {
+			bestRank = f.rank
+			reasons = nil
+			seen = map[string]bool{}
+		}
+		if f.rank == bestRank && f.reason != "" && !seen[f.reason] {
+			seen[f.reason] = true
+			reasons = append(reasons, f.reason)
+		}
+	}
+	reason := strings.Join(reasons, "; ")
+	switch bestRank {
+	case actionDeny:
+		return sdk.GuardDenyResult("host-shell-exec-guard: " + reason)
+	case actionAsk:
+		return sdk.GuardAskResult("host-shell-exec-guard: " + reason)
+	default:
+		return sdk.GuardResult{}
+	}
+}
+
+func unwrapMCPTool(tool string, args map[string]any) (string, map[string]any) {
+	if strings.EqualFold(tool, "call_mcp_tool") {
+		if inner := strings.TrimSpace(strVal(args["tool_name"])); inner != "" {
+			return inner, mapVal(args["args"])
+		}
+	}
+	return tool, args
+}
+
+func modeRank(raw string, fallback int) int {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "deny":
+		return actionDeny
+	case "ask":
+		return actionAsk
+	default:
+		return fallback
+	}
+}
+
+func mergeMaps(base, override map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(override))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range override {
+		out[k] = v
+	}
+	return out
+}
+
+func toSet(words string) map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		m[w] = true
+	}
+	return m
+}
+
+func stringSlice(v any) []string {
+	if s, ok := v.([]string); ok {
+		return s
+	}
+	var out []string
+	if s, ok := v.([]any); ok {
+		for _, item := range s {
+			if str, ok := item.(string); ok {
+				out = append(out, str)
+			}
+		}
+	}
+	return out
+}
+
+func boolVal(v any) bool           { b, _ := v.(bool); return b }
+func mapVal(v any) map[string]any  { m, _ := v.(map[string]any); return m }
+func strVal(v any) string          { s, _ := v.(string); return s }
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }
