@@ -229,16 +229,22 @@ func evalSegment(toks []string, single bool, info cmdInfo, cfg guardConfig, dept
 	clean, bin := single && !info.hasSubshell && !info.hasBacktick && !info.hasRedirect, baseNameLower(toks[0])
 	switch {
 	case posixShells[bin]:
-		foundC := false
-		for i, a := range toks[1:] {
+		foundC, args := false, toks[1:]
+		for i := 0; i < len(args); i++ {
+			a := args[i]
 			if a == "--" {
-				if foundC && i+2 < len(toks) {
-					return evalCommand(toks[i+2], cfg, depth+1)
+				if foundC && i+1 < len(args) {
+					return evalCommand(args[i+1], cfg, depth+1)
 				}
 				break
 			}
-			if strings.HasPrefix(a, "-") && len(a) > 1 {
-				foundC = foundC || strings.ContainsRune(a[1:], 'c')
+			if a == "-o" || a == "+o" || a == "-O" || a == "+O" {
+				if i+1 >= len(args) {
+					return "confirm shell command with incomplete option"
+				}
+				i++
+			} else if len(a) > 1 && (a[0] == '-' || a[0] == '+') {
+				foundC = foundC || (a[0] == '-' && strings.ContainsRune(a[1:], 'c'))
 			} else if foundC {
 				return evalCommand(a, cfg, depth+1)
 			} else {
@@ -297,14 +303,26 @@ func evalWSL(args []string, single bool, info cmdInfo, cfg guardConfig, depth in
 			i++
 			break
 		}
-		if (a == "-u" || a == "--user") && i+1 < len(args) {
+		if a == "-u" || a == "--user" {
+			if i+1 >= len(args) {
+				return "confirm wsl command with incomplete user option"
+			}
 			u := strings.ToLower(args[i+1])
 			isRoot, i = isRoot || u == "root" || u == "0", i+2
 		} else if strings.HasPrefix(a, "--user=") {
 			u := strings.ToLower(strings.TrimPrefix(a, "--user="))
 			isRoot, i = isRoot || u == "root" || u == "0", i+1
-		} else if strings.HasPrefix(a, "-") {
+		} else if a == "-d" || a == "--distribution" || a == "--cd" || a == "--shell-type" || a == "--distribution-id" {
+			if i+1 >= len(args) {
+				return "confirm wsl command with incomplete option"
+			}
+			i += 2
+		} else if hasAny(a, "--distribution=", "--cd=", "--shell-type=", "--distribution-id=") {
 			i++
+		} else if a == "--system" {
+			i++
+		} else if strings.HasPrefix(a, "-") {
+			return "confirm wsl command with unrecognized option"
 		} else {
 			break
 		}
