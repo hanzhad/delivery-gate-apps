@@ -477,13 +477,35 @@ func SlotRepoHead(s map[string]any) string {
 	return ""
 }
 
+func slotID(s map[string]any) string {
+	return strings.TrimSpace(firstNonEmpty(strVal(s["slot_id"]), strVal(s["slot"]), strVal(s["id"])))
+}
+
+func statusSlots(d map[string]any) []map[string]any {
+	if d == nil {
+		return nil
+	}
+	if raw, ok := d["slots"].([]any); ok {
+		out := make([]map[string]any, 0, len(raw))
+		for _, item := range raw {
+			if s, ok := item.(map[string]any); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	if slotID(d) != "" {
+		return []map[string]any{d}
+	}
+	return nil
+}
+
 // CollectLeases extracts normalized lease dictionaries from a daemon status payload.
 func CollectLeases(d map[string]any, root, targetWID string) []map[string]any {
 	out := []map[string]any{}
-	for _, item := range toSlice(d["slots"]) {
-		s, ok := item.(map[string]any)
-		sid := strings.TrimSpace(firstNonEmpty(strVal(s["slot_id"]), strVal(s["slot"]), strVal(s["id"])))
-		if !ok || sid == "" || !SlotMatch(sid, targetWID) {
+	for _, s := range statusSlots(d) {
+		sid := slotID(s)
+		if sid == "" || !SlotMatch(sid, targetWID) {
 			continue
 		}
 		out = append(out, LeaseDict(sid, firstNonEmpty(strVal(s["repo_root"]), root), strVal(s["holder"]), strVal(s["session_sha256"]), SlotBranch(s), MapState(strVal(s["state"])), SlotRepo(s)))
@@ -493,8 +515,8 @@ func CollectLeases(d map[string]any, root, targetWID string) []map[string]any {
 
 // FindSlot returns the first slot entry matching wid, or nil.
 func FindSlot(d map[string]any, wid string) map[string]any {
-	for _, item := range toSlice(d["slots"]) {
-		if s, ok := item.(map[string]any); ok && SlotMatch(firstNonEmpty(strVal(s["slot_id"]), strVal(s["slot"]), strVal(s["id"])), wid) {
+	for _, s := range statusSlots(d) {
+		if sid := slotID(s); sid != "" && SlotMatch(sid, wid) {
 			return s
 		}
 	}
