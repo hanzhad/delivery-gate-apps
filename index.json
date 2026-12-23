@@ -1643,7 +1643,7 @@
       "manifest_sha256": "02c27cff005d4dbdbf9cb2405ab7615e139dff71e09edd52c41eb770f0601408",
       "files": {
         "AGENTS.md": "1cded43deec7c967a24ba076dace8e5dfea24d483a4792e4e10cd892bb318464",
-        "SKILL.md": "1341f4d03b70c621fa58dc33823347755f2388e7f6d55d281e7862495d4b9f91"
+        "SKILL.md": "47e6fc37a0cf5edc1bc3a7e68496a2827af2659113dff7952aba4b7739b0d4ea"
       },
       "artifacts": {
         "windows-amd64": {
