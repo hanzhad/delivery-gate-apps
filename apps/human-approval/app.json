@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "human-approval",
-  "version": "1.3.1",
+  "version": "1.3.2",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -26,18 +26,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.1/human-approval-1.3.1-windows-amd64.zip",
-      "sha256": "3d38aab60ef2f1c8de42c2499ba908aeb053530f0026de3313fa705d8ddeaafe",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.2/human-approval-1.3.2-windows-amd64.zip",
+      "sha256": "568919abef52e35555db7739791de78d5dea01a8ac82c2ddd1a0b22c107dbb2e",
       "entrypoint": "human-approval.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.1/human-approval-1.3.1-linux-amd64.tar.gz",
-      "sha256": "8cca1a2db7f0316fc2d93d20ba8a9eeeb4cef1cc7f587ec704ec03aa6d872877",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.2/human-approval-1.3.2-linux-amd64.tar.gz",
+      "sha256": "3a1d7c9b873be5a2d9a6e6a7ca4b928e8b659058eba4f00614e6a259f8cd8cf6",
       "entrypoint": "human-approval"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.1/human-approval-1.3.1-darwin-arm64.tar.gz",
-      "sha256": "793e4a987eb29aacae71f8223003adffdf946d85ec5b0dfe829abaa624b9df75",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.2/human-approval-1.3.2-darwin-arm64.tar.gz",
+      "sha256": "badeaccad5ee47fc30dab72f1cbe0a075b3bd4db834ab6e9e19047396d9cf116",
       "entrypoint": "human-approval"
     }
   },
