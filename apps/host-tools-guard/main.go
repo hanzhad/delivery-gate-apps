@@ -36,36 +36,49 @@ func (a *hostToolsGuardApp) Eval(_ context.Context, params map[string]any) (sdk.
 		return ask(errMsg), nil
 	}
 	ctxMap := mapVal(params["context"])
-	if amb, ok := ctxMap["parse_ambiguous"].(bool); ok && amb {
-		return ask("ambiguous command parse context requires confirmation"), nil
+	ctxAmb, _ := ctxMap["parse_ambiguous"].(bool)
+	parseStatus := strings.ToLower(strings.TrimSpace(strVal(ctxMap["parse_status"])))
+	if parseStatus != "" && parseStatus != "ok" {
+		ctxAmb = true
+	}
+	if parseStatus == "ok" {
+		if ctxSegs := parseContextSegments(ctxMap["command_segments"]); len(ctxSegs) > 0 {
+			if r := evalContextSegments(ctxSegs, cfg, ctxAmb, 0); r != "" {
+				return ask(r), nil
+			}
+			return sdk.GuardResult{}, nil
+		}
 	}
 	_, args := unwrapMCPTool(strings.TrimSpace(strVal(params["tool_name"])), mapVal(params["args"]))
 	for _, key := range []string{"command", "cmd", "command_line", "CommandLine", "script", "commands"} {
-		if r := evalAny(args[key], false, cfg); r != "" {
+		if r := evalAny(args[key], false, cfg, ctxAmb); r != "" {
 			return ask(r), nil
 		}
 	}
 	for _, raw := range []any{args["argv"], params["tokens"]} {
-		if r := evalAny(raw, true, cfg); r != "" {
+		if r := evalAny(raw, true, cfg, ctxAmb); r != "" {
 			return ask(r), nil
 		}
 	}
-	if r := evalAny(ctxMap["exec_pipeline"], false, cfg); r != "" {
+	if r := evalAny(ctxMap["exec_pipeline"], false, cfg, ctxAmb); r != "" {
 		return ask(r), nil
 	}
 	return sdk.GuardResult{}, nil
 }
 
-func evalAny(raw any, isArgv bool, cfg guardConfig) string {
+func evalAny(raw any, isArgv bool, cfg guardConfig, ctxAmb bool) string {
 	switch v := raw.(type) {
 	case string:
-		return evalCommand(v, cfg, 0)
+		return evalCommandWithContext(v, cfg, ctxAmb, 0)
 	case []string:
 		if isArgv {
-			return evalSegment(v, true, cmdInfo{}, cfg, 0)
+			if ctxAmb && hasNormalizedHostToolRef(strings.Join(v, " ")) {
+				return "ambiguous command parse context with host tool requires confirmation"
+			}
+			return evalSegment(v, true, cmdInfo{}, cfg, ctxAmb, 0)
 		}
 		for _, s := range v {
-			if r := evalCommand(s, cfg, 0); r != "" {
+			if r := evalCommandWithContext(s, cfg, ctxAmb, 0); r != "" {
 				return r
 			}
 		}
@@ -78,9 +91,60 @@ func evalAny(raw any, isArgv bool, cfg guardConfig) string {
 				return "non-string command argument requires confirmation"
 			}
 		}
-		return evalAny(toks, isArgv, cfg)
+		return evalAny(toks, isArgv, cfg, ctxAmb)
 	}
 	return ""
+}
+
+func parseContextSegments(raw any) []parsedSegment {
+	var items []map[string]any
+	switch v := raw.(type) {
+	case []map[string]any:
+		items = v
+	case []any:
+		items = make([]map[string]any, 0, len(v))
+		for _, item := range v {
+			if m, ok := item.(map[string]any); ok {
+				items = append(items, m)
+			}
+		}
+	default:
+		return nil
+	}
+	segs := make([]parsedSegment, 0, len(items))
+	for _, m := range items {
+		seg := parsedSegment{
+			tokens:        toStringSlice(m["tokens"]),
+			rawTokens:     toStringSlice(m["raw_tokens"]),
+			wrapperPrefix: toStringSlice(m["wrapper_prefix"]),
+			joinerAfter:   strings.TrimSpace(strVal(m["joiner_after"])),
+		}
+		seg.hasRedirect, _ = m["has_redirect"].(bool)
+		seg.hasSubexpr, _ = m["has_subexpr"].(bool)
+		seg.hasBacktick, _ = m["has_backtick"].(bool)
+		seg.parseAmbig, _ = m["parse_ambiguous"].(bool)
+		if len(seg.tokens) == 0 && len(seg.wrapperPrefix) == 0 {
+			continue
+		}
+		segs = append(segs, seg)
+	}
+	return segs
+}
+
+func toStringSlice(raw any) []string {
+	switch v := raw.(type) {
+	case []string:
+		return v
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func ask(reason string) sdk.GuardResult { return sdk.GuardAskResult("host-tools-guard: " + reason) }
