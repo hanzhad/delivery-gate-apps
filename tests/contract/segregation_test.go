@@ -20,6 +20,7 @@ const appsModulePrefix = "github.com/hanzhad/delivery-gate-apps/apps/"
 
 var expectedCatalogApps = []string{
 	"agent-devcontainers-orchestrator",
+	"ai-config-guard",
 	"antigravity",
 	"auto-review",
 	"breaker-auto-park",
@@ -115,6 +116,7 @@ var (
 	gqlCursorRe      = regexp.MustCompile(`(?:\bendCursor\b|"after":\s*cursor|\bcursor\s*=\s*page_info\b|\bnot\s+cursor\b|\bcursor\s*:=\s*StrVal\(|\bcursor\s*==\s*"")`)
 	twNonProdRe      = regexp.MustCompile(`\.github/\*\*`)
 	arCheckRunModeRe = regexp.MustCompile(`"check_run"`)
+	aiConfigPathRe   = regexp.MustCompile(`\.(?:cursor/mcp\.json|cursor/rules/(?:\*\*)?|github/copilot-instructions\.md)`)
 	forbiddenPyImp   = []string{"from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"}
 )
 
@@ -570,6 +572,8 @@ func TestAppSegregation(t *testing.T) {
 						if strings.Contains(cleaned, `"check_run"`) {
 							cleaned = arCheckRunModeRe.ReplaceAllString(cleaned, "<CHECK_RUN_MODE>")
 						}
+					case "ai-config-guard":
+						cleaned = aiConfigPathRe.ReplaceAllString(cleaned, "<AI_CONFIG_PATH>")
 					}
 					for _, imp := range activePy {
 						if containsToken(cleaned, imp, false) {

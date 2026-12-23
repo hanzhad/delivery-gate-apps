@@ -65,6 +65,52 @@
         }
       }
     },
+    "ai-config-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Protect MCP configs, AI hook configs, IDE auto-approve settings, and AI rules files from command execution and invisible Unicode prompt injection.",
+      "tags": [
+        "ai-security",
+        "mcp",
+        "unicode",
+        "host-security"
+      ],
+      "readme": "apps/ai-config-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/ai-config-guard/app.json",
+      "manifest_sha256": "164fed7a5a02bf98aeb8d11d78109909317e9200ecc7871adf7a4a166a14dd08",
+      "files": {
+        "AGENTS.md": "882b9f03a8dc22a1c1d5e2b0ceadb04a1e2be4f41bee177ba6014b10a34395e4"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "ai-config-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "ai-config-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/ai-config-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "ai-config-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "antigravity": {
       "version": "1.2.3",
       "api_version": 1,
