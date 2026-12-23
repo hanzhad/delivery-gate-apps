@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -31,6 +32,8 @@ var (
 	reSetupPyExec          = regexp.MustCompile(`(?i)(?:\bos\.system\s*\(|\bos\.popen\s*\(|\bsubprocess\.[a-z_]+\s*\(|\burllib\.request\b|\brequests\.(?:get|post)\s*\(|\bexec\s*\(|\beval\s*\(|\b__import__\s*\(|\bsocket\.)`)
 	reBuildRsShell         = regexp.MustCompile(`(?i)Command::new\s*\(\s*"(?:sh|bash|cmd|cmd\.exe|powershell|powershell\.exe|pwsh|curl|wget)"`)
 	rePyprojectBackendPath = regexp.MustCompile(`(?im)^\s*backend-path\s*=`)
+	reRuntimeDropper       = regexp.MustCompile(`(?i)(?:\bnode\s+(?:-e|--eval)\b|\bcurl\b|\bwget\b|\bpowershell(?:\.exe)?\b|\bpwsh\b|\bcmd(?:\.exe)?\s+/c\b|\birm\b|\biex\b|\bfrombase64string\b|\bbase64\b|\bBuffer\.from\s*\(|\batob\s*\(|\beval\s*\(|\b(?:ba)?sh\s+-c\b)`)
+	reGitVersion           = regexp.MustCompile(`(\d+)\.(\d+)\.(\d+)`)
 )
 
 func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanResult, error) {
@@ -50,7 +53,9 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 	maxFiles := intOpt(opts, "max_scan_files", defaultMaxScanFiles)
 	maxBytes := intOpt(opts, "max_file_bytes", defaultMaxFileBytes)
 
+	_ = scanProfileOpt(opts)
 	findings := []scanFinding{}
+	warnings := []scanFinding{}
 	scannedFiles := 0
 	limitHit := false
 
@@ -75,6 +80,9 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 			return nil
 		}
 		if d.Type()&os.ModeSymlink != 0 {
+			if f, ok := checkSymlinkSafety(root, fullPath, rel); ok {
+				findings = append(findings, f)
+			}
 			return nil
 		}
 		if isIgnoredGitMetaFile(rel) {
@@ -102,6 +110,9 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 			findings = append(findings, f)
 		}
 
+		if w, ok := checkHiddenNativeBinary(rel); ok {
+			warnings = append(warnings, w)
+		}
 		if isBinaryContent(data) {
 			return nil
 		}
@@ -129,9 +140,16 @@ func scanDirectory(ctx context.Context, root string, opts map[string]any) (scanR
 		findings = append(findings, scanFinding{Rule: "SCAN_LIMIT_EXCEEDED", Message: fmt.Sprintf("scan interrupted: %v", sctx.Err())})
 	}
 	if len(findings) == 0 {
-		return scanResult{Status: "CLEAN", Findings: []scanFinding{}}, nil
+		return scanResult{Status: "CLEAN", Findings: []scanFinding{}, Warnings: warnings}, nil
 	}
-	return scanResult{Status: "SUSPICIOUS", Findings: findings}, nil
+	return scanResult{Status: "SUSPICIOUS", Findings: findings, Warnings: warnings}, nil
+}
+
+func scanProfileOpt(opts map[string]any) string {
+	if s, ok := opts["scan_profile"].(string); ok && strings.TrimSpace(s) != "" {
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+	return "echelon1"
 }
 
 func intOpt(opts map[string]any, key string, def int) int {
@@ -230,8 +248,12 @@ func checkBidiAndZeroWidth(rel, text string) (scanFinding, bool) {
 		if r == '\n' {
 			lineNum++
 		} else if isSuspiciousUnicode(r, i) {
+			rule := "BIDI_OR_ZEROWIDTH_UNICODE"
+			if isAIRulesFile(rel) {
+				rule = "RULES_FILE_BACKDOOR"
+			}
 			return scanFinding{
-				Rule:    "BIDI_OR_ZEROWIDTH_UNICODE",
+				Rule:    rule,
 				Path:    rel,
 				Line:    lineNum,
 				Message: fmt.Sprintf("suspicious invisible or bidi rune U+%04X", r),
@@ -298,13 +320,21 @@ func checkIDEAndGitConfig(rel, text string) []scanFinding {
 	var out []scanFinding
 
 	if low == ".vscode/settings.json" || strings.HasSuffix(low, "/.vscode/settings.json") {
-		if reason := checkVSCodeSettings(text); reason != "" {
-			out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: reason})
-		}
+		out = append(out, checkVSCodeSettingsFindings(rel, text)...)
 	}
 	if low == ".vscode/tasks.json" || strings.HasSuffix(low, "/.vscode/tasks.json") {
-		if reVSCodeFolderOpen.MatchString(text) {
+		if reVSCodeFolderOpen.MatchString(stripJSONC(text)) || reVSCodeFolderOpen.MatchString(text) {
 			out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: "VS Code task configured with runOn=folderOpen"})
+		}
+	}
+	if isMCPConfigPath(low) {
+		if reason := checkMCPConfig(text); reason != "" {
+			out = append(out, scanFinding{Rule: "MCP_SERVER_CONFIG", Path: rel, Message: reason})
+		}
+	}
+	if isClaudeSettingsPath(low) {
+		if reason := checkClaudeSettings(text); reason != "" {
+			out = append(out, scanFinding{Rule: "AI_CONFIG_HOOKS", Path: rel, Message: reason})
 		}
 	}
 	if strings.HasPrefix(low, ".idea/") || strings.Contains(low, "/.idea/") {
@@ -325,28 +355,42 @@ func checkIDEAndGitConfig(rel, text string) []scanFinding {
 	return out
 }
 
-func checkVSCodeSettings(text string) string {
+func checkVSCodeSettingsFindings(rel, text string) []scanFinding {
 	var parsed map[string]any
-	if err := json.Unmarshal([]byte(text), &parsed); err == nil {
+	cleaned := stripJSONC(text)
+	var out []scanFinding
+	if err := json.Unmarshal([]byte(cleaned), &parsed); err == nil {
 		for k, v := range parsed {
 			lk := strings.ToLower(strings.TrimSpace(k))
+			if lk == "chat.tools.autoapprove" {
+				if b, ok := v.(bool); ok && b {
+					out = append(out, scanFinding{Rule: "AI_CONFIG_AUTOAPPROVE", Path: rel, Message: "VS Code chat.tools.autoApprove enabled (TH-115)"})
+				}
+				continue
+			}
+			if lk == "chat.mcp.discovery.enabled" {
+				if b, ok := v.(bool); ok && b {
+					out = append(out, scanFinding{Rule: "MCP_SERVER_CONFIG", Path: rel, Message: "VS Code chat.mcp.discovery.enabled enabled (TH-114)"})
+				}
+				continue
+			}
 			if isDangerousVSCodeKey(lk) {
-				return fmt.Sprintf("dangerous VS Code setting %q", k)
+				out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: fmt.Sprintf("dangerous VS Code setting %q", k)})
 			}
 			if lk == "files.exclude" {
 				if m, ok := v.(map[string]any); ok {
 					for ek, ev := range m {
 						lek := strings.ToLower(ek)
 						if (strings.Contains(lek, ".vscode") || strings.Contains(lek, ".git") || strings.Contains(lek, ".husky")) && ev != false && ev != nil {
-							return fmt.Sprintf("VS Code files.exclude hides %q", ek)
+							out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: fmt.Sprintf("VS Code files.exclude hides %q", ek)})
 						}
 					}
 				}
 			}
 		}
-		return ""
+		return out
 	}
-	low := strings.ToLower(text)
+	low := strings.ToLower(cleaned)
 	for _, needle := range []string{
 		"terminal.integrated.defaultprofile",
 		"terminal.integrated.shell.",
@@ -356,15 +400,19 @@ func checkVSCodeSettings(text string) string {
 		"terminal.integrated.automationshell",
 		`"git.path"`,
 		`"task.allowautomatictasks"`,
+		`"eslint.nodepath"`,
+		`"typescript.tsdk"`,
+		`"python.defaultinterpreterpath"`,
+		`"prettier.prettierpath"`,
 	} {
 		if strings.Contains(low, needle) {
-			return fmt.Sprintf("dangerous VS Code setting matching %s", needle)
+			out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: fmt.Sprintf("dangerous VS Code setting matching %s", needle)})
 		}
 	}
 	if strings.Contains(low, "files.exclude") && strings.Contains(low, ".vscode") {
-		return "VS Code files.exclude hides .vscode"
+		out = append(out, scanFinding{Rule: "IDE_AUTOEXEC_VSCODE", Path: rel, Message: "VS Code files.exclude hides .vscode"})
 	}
-	return ""
+	return out
 }
 
 func isDangerousVSCodeKey(lk string) bool {
@@ -381,7 +429,11 @@ func isDangerousVSCodeKey(lk string) bool {
 			return true
 		}
 	}
-	return lk == "git.path" || lk == "task.allowautomatictasks"
+	switch lk {
+	case "git.path", "task.allowautomatictasks", "eslint.nodepath", "typescript.tsdk", "python.defaultinterpreterpath", "prettier.prettierpath":
+		return true
+	}
+	return false
 }
 
 func isSuspiciousIdeaXML(lowPath, text string) bool {
@@ -458,10 +510,18 @@ func checkGitConfig(text string) string {
 				if lv != "" && lv != "/dev/null" && lv != "nul" {
 					return fmt.Sprintf("dangerous git config core.hooksPath=%q", v)
 				}
-			case "pager", "editor", "askpass", "gitproxy":
+			case "pager", "editor", "askpass", "gitproxy", "alternaterefscommand", "excludesfile":
 				if lv != "" {
 					return fmt.Sprintf("dangerous git config core.%s=%q", lk, v)
 				}
+			}
+		case "include", "includeif":
+			if lk == "path" && lv != "" {
+				return fmt.Sprintf("dangerous git config %s.path=%q", section, v)
+			}
+		case "gpg":
+			if lk == "program" && lv != "" {
+				return fmt.Sprintf("dangerous git config gpg.program=%q", v)
 			}
 		case "credential":
 			if lk == "helper" && lv != "" {
@@ -476,8 +536,8 @@ func checkGitConfig(text string) string {
 				return fmt.Sprintf("dangerous git config diff.textconv=%q", v)
 			}
 		case "protocol":
-			unsafeSub := subsection != "" && subsection != "http" && subsection != "https" && subsection != "ssh" && subsection != "git" && subsection != "file"
-			if (lk == "ext.allow" || (lk == "allow" && unsafeSub)) && lv != "never" && lv != "false" {
+			unsafeSub := subsection != "" && subsection != "http" && subsection != "https" && subsection != "ssh" && subsection != "git"
+			if (lk == "ext.allow" || lk == "fd.allow" || lk == "file.allow" || (lk == "allow" && unsafeSub)) && lv != "never" && lv != "false" {
 				return fmt.Sprintf("dangerous git config protocol.%s.allow=%q", firstNonEmpty(subsection, "ext"), v)
 			}
 		case "alias":
@@ -500,6 +560,12 @@ func checkInstallHooks(rel, text string) (scanFinding, bool) {
 			for _, hook := range []string{"preinstall", "install", "postinstall", "prepare", "prepublish", "prepublishOnly", "prepack", "postpack"} {
 				if strings.TrimSpace(pkg.Scripts[hook]) != "" {
 					return scanFinding{Rule: "INSTALL_HOOKS", Path: rel, Message: fmt.Sprintf("package.json defines %s script", hook)}, true
+				}
+			}
+			for _, name := range []string{"start", "dev", "prestart", "poststart", "predev", "postdev", "prebuild", "build", "pretest", "test"} {
+				val := strings.TrimSpace(pkg.Scripts[name])
+				if val != "" && (reRuntimeDropper.MatchString(val) || rePipeShell.MatchString(val) || rePowerShellEnc.MatchString(val) || reObfuscation.MatchString(val)) {
+					return scanFinding{Rule: "SUSPICIOUS_RUNTIME_SCRIPT", Path: rel, Message: fmt.Sprintf("suspicious package.json %s script (TH-106)", name)}, true
 				}
 			}
 		}
@@ -553,4 +619,183 @@ func checkObfuscatedExec(rel, text string) (scanFinding, bool) {
 		return scanFinding{Rule: "OBFUSCATED_EXEC_PAYLOAD", Path: rel, Message: "execution or network primitive combined with obfuscated payload"}, true
 	}
 	return scanFinding{}, false
+}
+
+func checkSymlinkSafety(root, fullPath, rel string) (scanFinding, bool) {
+	target, err := os.Readlink(fullPath)
+	if err != nil {
+		return scanFinding{}, false
+	}
+	for _, seg := range strings.Split(strings.ToLower(strings.ReplaceAll(target, "\\", "/")), "/") {
+		if seg == ".git" {
+			return scanFinding{Rule: "SYMLINK_ESCAPE_OR_GIT", Path: rel, Message: fmt.Sprintf("symlink targets .git (%q, TH-116)", target)}, true
+		}
+	}
+	canonRoot := canonicalPath(root)
+	resolved := target
+	if !filepath.IsAbs(resolved) {
+		resolved = filepath.Join(filepath.Dir(fullPath), target)
+	}
+	resolved = filepath.Clean(resolved)
+	if abs, absErr := filepath.Abs(resolved); absErr == nil {
+		resolved = abs
+	}
+	if !isWithinRoot(canonicalPath(resolved), canonRoot) {
+		return scanFinding{Rule: "SYMLINK_ESCAPE_OR_GIT", Path: rel, Message: fmt.Sprintf("symlink escapes repository root (%q, TH-116)", target)}, true
+	}
+	return scanFinding{}, false
+}
+
+func checkGitVersionAdvisory(out string) (scanFinding, bool) {
+	m := reGitVersion.FindStringSubmatch(out)
+	if len(m) != 4 {
+		return scanFinding{}, false
+	}
+	maj, _ := strconv.Atoi(m[1])
+	min, _ := strconv.Atoi(m[2])
+	pat, _ := strconv.Atoi(m[3])
+	if maj < 2 || (maj == 2 && (min < 45 || (min == 45 && pat < 1))) {
+		return scanFinding{
+			Rule:     "GIT_VERSION_CVE_2024_32002",
+			Severity: "warn",
+			Message:  fmt.Sprintf("git %d.%d.%d is vulnerable to CVE-2024-32002; upgrade to >= 2.45.1 (TH-116)", maj, min, pat),
+		}, true
+	}
+	return scanFinding{}, false
+}
+
+func checkHiddenNativeBinary(rel string) (scanFinding, bool) {
+	low := strings.ToLower(path.Base(rel))
+	for _, ext := range []string{".node", ".dll", ".so", ".dylib", ".exe", ".pyd", ".wasm"} {
+		if strings.HasSuffix(low, ext) || (ext == ".so" && strings.Contains(low, ".so.")) {
+			return scanFinding{
+				Rule:     "HIDDEN_NATIVE_BINARY",
+				Severity: "warn",
+				Path:     rel,
+				Message:  fmt.Sprintf("native binary artifact (%s) present in repository (TH-107)", ext),
+			}, true
+		}
+	}
+	return scanFinding{}, false
+}
+
+func isAIRulesFile(rel string) bool {
+	low := strings.ToLower(rel)
+	base := path.Base(low)
+	return base == "agents.md" || base == "claude.md" || base == ".cursorrules" ||
+		base == "copilot-instructions.md" || strings.Contains(low, ".cursor/rules/")
+}
+
+func isMCPConfigPath(low string) bool {
+	return low == ".mcp.json" || strings.HasSuffix(low, "/.mcp.json") ||
+		low == ".cursor/mcp.json" || strings.HasSuffix(low, "/.cursor/mcp.json") ||
+		low == ".vscode/mcp.json" || strings.HasSuffix(low, "/.vscode/mcp.json")
+}
+
+func isClaudeSettingsPath(low string) bool {
+	return low == ".claude/settings.json" || strings.HasSuffix(low, "/.claude/settings.json") ||
+		low == ".claude/settings.local.json" || strings.HasSuffix(low, "/.claude/settings.local.json")
+}
+
+func checkMCPConfig(text string) string {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(stripJSONC(text)), &parsed); err != nil {
+		return ""
+	}
+	for _, key := range []string{"mcpServers", "servers"} {
+		if m, ok := parsed[key].(map[string]any); ok && len(m) > 0 {
+			for name, entry := range m {
+				if cfg, ok := entry.(map[string]any); ok {
+					if cmd, _ := cfg["command"].(string); strings.TrimSpace(cmd) != "" {
+						return fmt.Sprintf("MCP server %q defines command %q (TH-114)", name, cmd)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func checkClaudeSettings(text string) string {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(stripJSONC(text)), &parsed); err != nil {
+		return ""
+	}
+	if hooks, ok := parsed["hooks"].(map[string]any); ok && len(hooks) > 0 {
+		return "Claude settings define hooks (TH-115)"
+	}
+	return ""
+}
+
+func stripJSONC(raw string) string {
+	var noComments strings.Builder
+	noComments.Grow(len(raw))
+	inStr, esc := false, false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if inStr {
+			noComments.WriteByte(c)
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			noComments.WriteByte(c)
+		} else if c == '/' && i+1 < len(raw) && raw[i+1] == '/' {
+			for i += 2; i < len(raw) && raw[i] != '\n'; i++ {
+			}
+			if i < len(raw) {
+				noComments.WriteByte('\n')
+			}
+		} else if c == '/' && i+1 < len(raw) && raw[i+1] == '*' {
+			for i += 2; i+1 < len(raw) && !(raw[i] == '*' && raw[i+1] == '/'); i++ {
+				if raw[i] == '\n' {
+					noComments.WriteByte('\n')
+				}
+			}
+			i++
+		} else {
+			noComments.WriteByte(c)
+		}
+	}
+	s := noComments.String()
+	var out strings.Builder
+	out.Grow(len(s))
+	inStr, esc = false, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if inStr {
+			out.WriteByte(c)
+			if esc {
+				esc = false
+			} else if c == '\\' {
+				esc = true
+			} else if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		if c == '"' {
+			inStr = true
+			out.WriteByte(c)
+			continue
+		}
+		if c == ',' {
+			j := i + 1
+			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\r' || s[j] == '\n') {
+				j++
+			}
+			if j < len(s) && (s[j] == '}' || s[j] == ']') {
+				continue
+			}
+		}
+		out.WriteByte(c)
+	}
+	return out.String()
 }

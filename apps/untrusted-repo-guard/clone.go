@@ -65,7 +65,9 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 func finalizeScan(stateDir, chmodRoot, target, urlStr string, res scanResult, shouldQuarantine bool) (sdk.HookOutcome, error) {
 	if res.Findings == nil { res.Findings = []scanFinding{} }
 	if res.Status == "CLEAN" {
-		return sdk.HookOutcome{Decision: "continue", Reason: "clean", Extra: map[string]any{"ok": true, "status": "CLEAN", "path": target, "quarantined": false, "findings": res.Findings}}, nil
+		extra := map[string]any{"ok": true, "status": "CLEAN", "path": target, "quarantined": false, "findings": res.Findings}
+		if len(res.Warnings) > 0 { extra["warnings"] = res.Warnings }
+		return sdk.HookOutcome{Decision: "continue", Reason: "clean", Extra: extra}, nil
 	}
 	quarantined := false
 	if shouldQuarantine {
@@ -73,7 +75,9 @@ func finalizeScan(stateDir, chmodRoot, target, urlStr string, res scanResult, sh
 		quarantined = true
 	}
 	reason := fmt.Sprintf("suspicious repository detected (%d findings)", len(res.Findings))
-	return sdk.HookOutcome{Decision: "tighten", Reason: reason, Extra: map[string]any{"ok": false, "status": res.Status, "path": target, "quarantined": quarantined, "findings": res.Findings, "reason": reason}}, nil
+	extra := map[string]any{"ok": false, "status": res.Status, "path": target, "quarantined": quarantined, "findings": res.Findings, "reason": reason}
+	if len(res.Warnings) > 0 { extra["warnings"] = res.Warnings }
+	return sdk.HookOutcome{Decision: "tighten", Reason: reason, Extra: extra}, nil
 }
 func (a *untrustedRepoGuardApp) runUnquarantine(stateDir string, params map[string]any) (sdk.HookOutcome, error) {
 	target, confirm := parseTargetAndFlag(asStrSlice(params["args"]), asMap(params["params"]), "--confirm-owner", "confirm_owner")

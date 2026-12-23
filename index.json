@@ -1572,7 +1572,7 @@
       "readme": "apps/untrusted-repo-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/untrusted-repo-guard/app.json",
-      "manifest_sha256": "cf3b6ba9f9f026cbd4567ba05f5f8ac417def7931b3050257d8e6adb5782552c",
+      "manifest_sha256": "8e6237ad7b3978e077e3ce4995f2240cf427918e8c1bd8464440804646c8da71",
       "files": {
         "AGENTS.md": "c72dcec93e05b63a4747850ce8213b0a3f29c53eac4cac6f9d1f03150ae7eb68"
       },

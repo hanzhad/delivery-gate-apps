@@ -10,9 +10,18 @@ func (a *untrustedRepoGuardApp) evalGuard(_ context.Context, params, opts map[st
 		if isAppRunSubcmd(seg, "unquarantine", true) { return sdk.GuardAskResult("owner confirmation required before running untrusted-repo-guard unquarantine"), nil }
 	}
 	if res, blocked := a.checkQuarantine(cwd, segs, opts); blocked { return res, nil }
+	for _, seg := range segs {
+		if reason := checkDangerousGitProtocol(seg); reason != "" {
+			return sdk.GuardDenyResult(reason), nil
+		}
+	}
 	trusted := asStrSlice(opts["trusted_owners"])
 	if toolName == "project_clone" || strings.HasSuffix(toolName, "_project_clone") {
-		return checkCloneTarget(firstNonEmpty(asStr(argsMap["repo"]), asStr(argsMap["url"]), asStr(argsMap["project"])), defaultGitHost, trusted), nil
+		target := firstNonEmpty(asStr(argsMap["repo"]), asStr(argsMap["url"]), asStr(argsMap["project"]))
+		if low := strings.ToLower(strings.TrimSpace(target)); strings.HasPrefix(low, "ext::") || strings.HasPrefix(low, "fd::") {
+			return sdk.GuardDenyResult("dangerous git protocol blocked (TH-104)"), nil
+		}
+		return checkCloneTarget(target, defaultGitHost, trusted), nil
 	}
 	for _, seg := range segs {
 		if target, defHost, ok := extractCloneFromSegment(seg); ok {
@@ -230,4 +239,48 @@ func normCmd(tok string) string {
 	return low
 }
 func resolveAgainst(base, p string) string { if filepath.IsAbs(p) || base == "" { return p }; return filepath.Join(base, p) }
+func checkDangerousGitProtocol(rawSeg []string) string {
+	for _, tok := range rawSeg {
+		lt := strings.ToLower(tok)
+		if strings.HasPrefix(lt, "git_allow_protocol=") {
+			for _, proto := range strings.Split(strings.TrimPrefix(lt, "git_allow_protocol="), ":") {
+				p := strings.TrimSpace(proto)
+				if p == "ext" || p == "fd" {
+					return fmt.Sprintf("dangerous GIT_ALLOW_PROTOCOL=%q blocked (TH-104)", proto)
+				}
+			}
+		}
+	}
+	seg := stripCmdPrefix(rawSeg, true)
+	if len(seg) == 0 { return "" }
+	cmd := normCmd(seg[0])
+	if cmd != "git" && cmd != "gh" { return "" }
+	for i := 1; i < len(seg); i++ {
+		tok, lt := seg[i], strings.ToLower(seg[i])
+		if strings.HasPrefix(lt, "ext::") || strings.HasPrefix(lt, "fd::") {
+			return fmt.Sprintf("dangerous git protocol URL %q blocked (TH-104)", tok)
+		}
+		if cmd == "git" && (lt == "-c" || lt == "--config") && i+1 < len(seg) {
+			if reason := checkProtocolConfigOverride(seg[i+1]); reason != "" { return reason }
+			i++
+		} else if cmd == "git" && strings.HasPrefix(lt, "--config=") {
+			if reason := checkProtocolConfigOverride(tok[len("--config="):]); reason != "" { return reason }
+		} else if cmd == "git" && strings.HasPrefix(lt, "--config-env=") {
+			cfg := strings.TrimPrefix(lt, "--config-env=")
+			if k, _, ok := strings.Cut(cfg, "="); ok && strings.HasPrefix(k, "protocol.") && strings.HasSuffix(k, ".allow") {
+				return fmt.Sprintf("dangerous git protocol config-env %q blocked (TH-104)", cfg)
+			}
+		}
+	}
+	return ""
+}
+func checkProtocolConfigOverride(kv string) string {
+	k, v, ok := strings.Cut(kv, "=")
+	if !ok { return "" }
+	lk, lv := strings.ToLower(strings.TrimSpace(k)), strings.ToLower(strings.TrimSpace(v))
+	if strings.HasPrefix(lk, "protocol.") && strings.HasSuffix(lk, ".allow") && lv != "never" && lv != "false" {
+		return fmt.Sprintf("dangerous git config override %s=%q blocked (TH-104)", k, v)
+	}
+	return ""
+}
 func firstNonEmpty(vals ...string) string { for _, v := range vals { if s := strings.TrimSpace(v); s != "" { return s } }; return "" }
