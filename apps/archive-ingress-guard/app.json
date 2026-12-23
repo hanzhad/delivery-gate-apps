@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "name": "archive-ingress-guard",
+  "version": "0.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": ["guard"],
+  "scopes": ["global", "project"],
+  "option_weakening": {
+    "zip_slip_mode": {"mode": "rank", "order": ["deny", "ask"]},
+    "symlink_mode": {"mode": "rank", "order": ["deny", "ask"]},
+    "hidden_entry_mode": {"mode": "rank", "order": ["deny", "ask"]},
+    "bomb_mode": {"mode": "rank", "order": ["deny", "ask"]},
+    "max_entries": "max",
+    "max_uncompressed_bytes": "max"
+  },
+  "summary": "Inspect archive headers before extraction to block zip-slip, escaping symlinks, hidden config entries, and archive bombs.",
+  "tags": ["archive", "zip-slip", "supply-chain", "host-security"],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "trigger_commands": [
+      "unzip", "tar", "bsdtar", "gtar", "expand-archive",
+      "7z", "7za", "7zz", "sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd"
+    ],
+    "needs_tickets": false
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-windows-amd64.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "archive-ingress-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-linux-amd64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "archive-ingress-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-darwin-arm64.tar.gz",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "entrypoint": "archive-ingress-guard"
+    }
+  },
+  "agent": {
+    "when_to_use": "Enable archive-ingress-guard globally or per project to inspect .zip, .tar, and .tar.gz headers before extraction commands run.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "zip_slip_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision for zip-slip or absolute paths."},
+        "symlink_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision for escaping symlinks or hardlinks."},
+        "hidden_entry_mode": {"type": "string", "enum": ["ask", "deny"], "default": "ask", "description": "Decision for hidden IDE, AI, git, or executable entries."},
+        "bomb_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision when entry or byte limits are exceeded."},
+        "max_entries": {"type": "integer", "minimum": 1, "default": 10000, "description": "Maximum allowed archive entry count."},
+        "max_uncompressed_bytes": {"type": "integer", "minimum": 1, "default": 524288000, "description": "Maximum allowed total uncompressed bytes."}
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "archive-ingress-guard": {
+          "zip_slip_mode": "deny",
+          "symlink_mode": "deny",
+          "hidden_entry_mode": "ask",
+          "bomb_mode": "deny",
+          "max_entries": 10000,
+          "max_uncompressed_bytes": 524288000
+        }
+      }
+    }
+  }
+}

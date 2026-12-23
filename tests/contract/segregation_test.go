@@ -22,6 +22,7 @@ var expectedCatalogApps = []string{
 	"agent-devcontainers-orchestrator",
 	"ai-config-guard",
 	"antigravity",
+	"archive-ingress-guard",
 	"auto-review",
 	"breaker-auto-park",
 	"check-run",
@@ -119,6 +120,7 @@ var (
 	twNonProdRe      = regexp.MustCompile(`\.github/\*\*`)
 	arCheckRunModeRe = regexp.MustCompile(`"check_run"`)
 	aiConfigPathRe   = regexp.MustCompile(`\.(?:cursor/mcp\.json|cursor/rules/(?:\*\*)?|github/copilot-instructions\.md)`)
+	archiveCfgDirRe  = regexp.MustCompile(`\.(?:cursor|github)(?:/workflows)?`)
 	forbiddenPyImp   = []string{"from core", "import core", "from runtime", "import runtime", "from adapters", "import adapters"}
 )
 
@@ -576,6 +578,8 @@ func TestAppSegregation(t *testing.T) {
 						}
 					case "ai-config-guard":
 						cleaned = aiConfigPathRe.ReplaceAllString(cleaned, "<AI_CONFIG_PATH>")
+					case "archive-ingress-guard":
+						cleaned = archiveCfgDirRe.ReplaceAllString(cleaned, "<ARCHIVE_CFG_DIR>")
 					}
 					for _, imp := range activePy {
 						if containsToken(cleaned, imp, false) {
