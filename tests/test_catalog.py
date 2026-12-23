@@ -468,7 +468,6 @@ class CatalogValidationTests(unittest.TestCase):
                         "args": {"command": "git status"},
                     },
                 ),
-<<<<<<< HEAD
                 "lockfile-integrity-guard": (
                     "guard.eval",
                     {
@@ -477,13 +476,13 @@ class CatalogValidationTests(unittest.TestCase):
                             "Path": ".npmrc",
                             "Content": "registry=https://registry.npmjs.org/\n",
                         },
-=======
+                    },
+                ),
                 "archive-ingress-guard": (
                     "guard.eval",
                     {
                         "tool_name": "bash",
                         "args": {"command": "echo ok"},
->>>>>>> e00f1be ([test-writer] test(archive-ingress-guard): add header-only archive guard tests)
                     },
                 ),
             }
