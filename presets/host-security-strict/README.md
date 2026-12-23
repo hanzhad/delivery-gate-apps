@@ -2,6 +2,8 @@
 
 Provides the Echelon 2 host security pack for strict supply-chain protection.
 
+This preset inherits `official/host-security-basic` and enables stricter options plus `host-node-guard`.
+
 ## Opt-In Setup
 
 Activate this preset globally when you want strict Echelon 2 checks:
@@ -28,16 +30,11 @@ The command fails with `ELEVATION_REQUIRED` when you do not run it as Administra
 
 ## What It Includes
 
-- `engine-self-protection`: protects delivery-gate configuration, locks, and state files.
-- `secrets-guard`: blocks access to private keys, certificates, and local secret files.
-- `host-tools-guard`: asks before running privileged or system installer commands.
-- `untrusted-repo-guard`: scans untrusted repositories with `scan_profile: "echelon2"`.
-- `osv-pkg-guard`: blocks malware, asks for all install scripts, and denies offline installs.
-- `ai-config-guard`: guards AI assistant and IDE configuration files from unsafe edits.
-- `host-shell-exec-guard`: inspects shell execution and risky one-liners on the host.
-- `lockfile-integrity-guard`: checks lockfiles and package index integrity offline.
-- `archive-ingress-guard`: inspects archive headers before extraction to block unsafe entries.
-- `host-node-guard`: asks before running Node.js or JavaScript tools directly on the host.
+This preset inherits all apps from `official/host-security-basic` and applies these overrides and additions:
+
+- `untrusted-repo-guard`: overrides `scan_profile` to `"echelon2"`.
+- `osv-pkg-guard`: overrides `install_script_mode` to `"ask_all"` and `on_offline` to `"deny"`.
+- `host-node-guard`: adds Node.js host execution guarding with `mode: "ask"`.
 
 ## Rollback
 

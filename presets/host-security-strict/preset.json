@@ -7,10 +7,13 @@
     "strict",
     "supply-chain"
   ],
+  "presets": [
+    {
+      "app": "official",
+      "name": "host-security-basic"
+    }
+  ],
   "apps": {
-    "engine-self-protection": {},
-    "secrets-guard": {},
-    "host-tools-guard": {},
     "untrusted-repo-guard": {
       "options": {
         "scan_profile": "echelon2"
@@ -22,10 +25,6 @@
         "on_offline": "deny"
       }
     },
-    "ai-config-guard": {},
-    "host-shell-exec-guard": {},
-    "lockfile-integrity-guard": {},
-    "archive-ingress-guard": {},
     "host-node-guard": {
       "options": {
         "mode": "ask"
