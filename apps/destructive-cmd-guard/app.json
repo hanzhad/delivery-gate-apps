@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "destructive-cmd-guard",
+  "version": "1.0.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
+  "option_weakening": {},
+  "summary": "Deny catastrophic destructive shell commands across nested wrappers and unclosed quotes.",
+  "tags": [
+    "security",
+    "shell",
+    "safety"
+  ],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {
+    "needs_tickets": false,
+    "trigger_on_exec": true
+  },
+  "artifacts": {},
+  "agent": {
+    "when_to_use": "Enable destructive-cmd-guard globally or per project to deny catastrophic destructive commands such as root recursive deletion, filesystem formatting, raw block device writes, and fork bombs.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4,
+      "apps": {
+        "destructive-cmd-guard": {}
+      }
+    }
+  }
+}
