@@ -44,7 +44,8 @@
       "go install",
       "python -m",
       "python3 -m",
-      "py -m"
+      "py -m",
+      "pipx"
     ]
   },
   "option_weakening": {
@@ -55,7 +56,13 @@
     "missing_lockfile_action": "any_change",
     "on_container_lockfile": "any_change",
     "on_offline": "any_change",
-    "on_timeout": "any_change"
+    "on_timeout": "any_change",
+    "install_script_mode": "any_change",
+    "smart_min_age_days": "decrease",
+    "smart_min_weekly_downloads": "decrease",
+    "version_cooldown_hours": "decrease",
+    "check_typosquat": "false",
+    "check_deprecated": "false"
   },
   "artifacts": {
     "windows-amd64": {
@@ -127,18 +134,18 @@
         "on_offline": {
           "type": "string",
           "enum": [
-            "ask",
+            "blocked_infra",
             "deny"
           ],
-          "default": "ask"
+          "default": "blocked_infra"
         },
         "on_timeout": {
           "type": "string",
           "enum": [
-            "ask",
+            "blocked_infra",
             "deny"
           ],
-          "default": "ask"
+          "default": "blocked_infra"
         },
         "inline_timeout_ms": {
           "type": "integer",
@@ -164,6 +171,37 @@
             "type": "string"
           },
           "default": []
+        },
+        "install_script_mode": {
+          "type": "string",
+          "enum": [
+            "smart",
+            "ask_all"
+          ],
+          "default": "smart"
+        },
+        "smart_min_age_days": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 30
+        },
+        "smart_min_weekly_downloads": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 10000
+        },
+        "version_cooldown_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 72
+        },
+        "check_typosquat": {
+          "type": "boolean",
+          "default": true
+        },
+        "check_deprecated": {
+          "type": "boolean",
+          "default": true
         }
       }
     },

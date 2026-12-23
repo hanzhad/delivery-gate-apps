@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/hanzhad/delivery-gate/sdk"
@@ -86,17 +87,27 @@ func (a *osvPkgGuardApp) Eval(ctx context.Context, params map[string]any) (sdk.G
 	}
 	evalCtx, cancel := context.WithTimeout(ctx, time.Duration(max(500, min(3000, o.i("inline_timeout_ms", 1800))))*time.Millisecond)
 	defer cancel()
-	action, reason, err := a.verify(evalCtx, parsed.Packages, o, osvOnly)
+	action, reason, meta, err := a.verifyWithMeta(evalCtx, parsed.Packages, o, osvOnly)
 	if err != nil {
 		var ne net.Error
 		if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
-			return decide(o.s("on_timeout", "ask"), fmt.Sprintf("package verification timed out: %v", err)), nil
+			if o.s("on_timeout", "blocked_infra") == "deny" {
+				return sdk.GuardDenyResult(fmt.Sprintf("package verification timed out: %v", err)), nil
+			}
+			return sdk.GuardResult{}, sdk.ErrBlockedInfra(fmt.Sprintf("package verification timed out: %v", err))
 		}
-		return decide(o.s("on_offline", "ask"), fmt.Sprintf("package verification offline or failed: %v", err)), nil
+		if o.s("on_offline", "blocked_infra") == "deny" {
+			return sdk.GuardDenyResult(fmt.Sprintf("package verification offline or failed: %v", err)), nil
+		}
+		return sdk.GuardResult{}, sdk.ErrBlockedInfra(fmt.Sprintf("package verification offline or failed: %v", err))
 	} else if action == "allow" {
 		writeCleanCache(stateDir, key, ttl)
 	}
-	return decide(action, reason), nil
+	res := decide(action, reason)
+	if len(meta) > 0 {
+		res.Metadata = meta
+	}
+	return res, nil
 }
 func resolveWholeProject(parsed parsedCommand, cwd string) ([]pkgSpec, error) {
 	targetDir := cwd
@@ -132,35 +143,89 @@ func resolveWholeProject(parsed parsedCommand, cwd string) ([]pkgSpec, error) {
 	return dedupPkgs(out), nil
 }
 func (a *osvPkgGuardApp) verify(ctx context.Context, pkgs []pkgSpec, o guardOptions, osvOnly bool) (string, string, error) {
+	action, reason, _, err := a.verifyWithMeta(ctx, pkgs, o, osvOnly)
+	return action, reason, err
+}
+func (a *osvPkgGuardApp) verifyWithMeta(ctx context.Context, pkgs []pkgSpec, o guardOptions, osvOnly bool) (string, string, map[string]any, error) {
 	resolved, regWarn := append([]pkgSpec(nil), pkgs...), ""
 	if !osvOnly {
+		type regResult struct {
+			ver  string
+			warn string
+			err  error
+		}
+		results := make([]regResult, len(resolved))
+		regCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		sem := make(chan struct{}, 8)
+		var wg sync.WaitGroup
 		for i, p := range resolved {
 			allowed := false
 			for _, al := range toSlice(o["allowlisted_packages"]) {
 				allowed = allowed || strings.EqualFold(strings.TrimSpace(strVal(al)), p.Ecosystem+":"+p.Name)
 			}
-			if ver, warn, err := a.checkRegistry(ctx, p, o, !allowed); err != nil {
-				return "", "", err
-			} else {
-				resolved[i].Version, regWarn = ver, firstStr(regWarn, warn)
+			wg.Add(1)
+			go func(idx int, spec pkgSpec, checkHeur bool) {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+					defer func() { <-sem }()
+				case <-regCtx.Done():
+					results[idx].err = regCtx.Err()
+					return
+				}
+				ver, warn, err := a.checkRegistry(regCtx, spec, o, checkHeur)
+				results[idx] = regResult{ver: ver, warn: warn, err: err}
+				if err != nil {
+					cancel()
+				}
+			}(i, p, !allowed)
+		}
+		wg.Wait()
+		var rootErr, canceledErr error
+		for i, r := range results {
+			if r.err != nil {
+				var ne net.Error
+				if errors.Is(r.err, context.DeadlineExceeded) || (errors.As(r.err, &ne) && ne.Timeout()) {
+					return "", "", nil, r.err
+				} else if errors.Is(r.err, context.Canceled) {
+					if canceledErr == nil {
+						canceledErr = r.err
+					}
+				} else if rootErr == nil {
+					rootErr = r.err
+				}
+				continue
 			}
+			resolved[i].Version = r.ver
+			regWarn = firstStr(regWarn, r.warn)
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", "", nil, ctx.Err()
+		}
+		if rootErr != nil {
+			return "", "", nil, rootErr
+		}
+		if canceledErr != nil {
+			return "", "", nil, canceledErr
 		}
 	}
 	findings, err := a.queryOSV(ctx, resolved, o.b("block_critical_cves", true))
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	for _, f := range findings {
 		if f.Malware {
-			return "deny", fmt.Sprintf("malicious package advisory %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), nil
+			meta := map[string]any{"allow_trust_persist": false, "rule_id": "osv-malware", "threat_ids": []string{"TH-214"}}
+			return "deny", fmt.Sprintf("malicious package advisory %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), meta, nil
 		} else if f.Critical {
-			return o.s("critical_cve_action", "deny"), fmt.Sprintf("critical vulnerability %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), nil
+			return o.s("critical_cve_action", "deny"), fmt.Sprintf("critical vulnerability %s for %s:%s", f.VulnID, f.Pkg.Ecosystem, f.Pkg.Name), nil, nil
 		}
 	}
 	if regWarn != "" {
-		return "ask", regWarn, nil
+		return "ask", regWarn, nil, nil
 	}
-	return "allow", "clean OSV and registry check", nil
+	return "allow", "clean OSV and registry check", nil, nil
 }
 func (a *osvPkgGuardApp) RunAction(ctx context.Context, action string, params map[string]any) (sdk.HookOutcome, error) {
 	act, opts := strings.TrimSpace(action), map[string]any{}

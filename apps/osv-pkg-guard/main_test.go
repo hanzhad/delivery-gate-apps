@@ -275,15 +275,18 @@ func TestOfflineAndTimeout_FailClosedNeverAllow(t *testing.T) {
 		app := newOSVPkgGuardApp(ep)
 		stateDir := t.TempDir()
 
-		respAsk := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+		respOffline := callAppRPC(t, app, 1, "guard.eval", map[string]any{
 			"tool_name": "run_command",
 			"tokens":    []any{"npm", "install", "lodash@4.17.21"},
 			"args":      map[string]any{"command": "npm install lodash@4.17.21"},
 			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": stateDir},
 			"options":   map[string]any{},
 		})
-		if action, _ := extractGuardDecision(t, respAsk); action != "ask" {
-			t.Fatalf("expected default on_offline=ask, got %q", action)
+		if okVal, _ := respOffline["ok"].(bool); okVal {
+			t.Fatalf("expected RPC ok=false (BLOCKED_INFRA) on offline error, got %#v", respOffline)
+		}
+		if errObj, _ := respOffline["error"].(map[string]any); errObj == nil || errObj["code"] != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected error.code=%s on offline error, got %#v", sdk.ErrCodeBlockedInfra, respOffline)
 		}
 
 		// Errors must not be cached as clean.
@@ -317,15 +320,18 @@ func TestOfflineAndTimeout_FailClosedNeverAllow(t *testing.T) {
 		ep.OSVBaseURL = slowSrv.URL
 		app := newOSVPkgGuardApp(ep)
 
-		respAsk := callAppRPC(t, app, 1, "guard.eval", map[string]any{
+		respTimeout := callAppRPC(t, app, 1, "guard.eval", map[string]any{
 			"tool_name": "run_command",
 			"tokens":    []any{"npm", "install", "slow-pkg"},
 			"args":      map[string]any{"command": "npm install slow-pkg"},
 			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
 			"options":   map[string]any{"inline_timeout_ms": 500},
 		})
-		if action, _ := extractGuardDecision(t, respAsk); action != "ask" {
-			t.Fatalf("expected default on_timeout=ask, got %q", action)
+		if okVal, _ := respTimeout["ok"].(bool); okVal {
+			t.Fatalf("expected RPC ok=false (BLOCKED_INFRA) on timeout, got %#v", respTimeout)
+		}
+		if errObj, _ := respTimeout["error"].(map[string]any); errObj == nil || errObj["code"] != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected error.code=%s on timeout, got %#v", sdk.ErrCodeBlockedInfra, respTimeout)
 		}
 
 		respDeny := callAppRPC(t, app, 2, "guard.eval", map[string]any{
