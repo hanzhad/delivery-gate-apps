@@ -121,7 +121,8 @@
           },
           "default": [
             "exec",
-            "slot_exec"
+            "slot_exec",
+            "shell_exec"
           ],
           "description": "Container execution tool names exempt from host runtime blocking."
         }
