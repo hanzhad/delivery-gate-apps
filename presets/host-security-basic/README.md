@@ -1,16 +1,24 @@
 # host-security-basic
 
-Provides the Echelon 1 host security pack for everyday development with zero JSON editing.
+Provides the Echelon 1 host security pack for everyday development.
 
 ## Quickstart
 
-Install the preset globally and let delivery-gate configure every Echelon 1 guard for you:
+Activate this preset globally and install the shell harness shims:
 
-1. Run `delivery-gate preset install official/host-security-basic --global`.
-2. Restart your shell or coding agent session.
-3. Verify the active guards with `delivery-gate app list`.
+1. Run `delivery-gate preset update official/host-security-basic`.
+2. Pipe global config JSON into `delivery-gate config set --global --stdin-json`:
+   ```json
+   {"version": 4, "presets": [{"app": "official", "name": "host-security-basic"}]}
+   ```
+3. Run `delivery-gate shell-harness install --confirm-owner`.
+4. Restart your shell or coding agent session.
+5. Verify active apps with `delivery-gate app list`.
+6. Check home health with `delivery-gate doctor`.
 
-You do not need to edit any JSON file.
+## Guard Check Requirement
+
+`delivery-gate guard check` requires an installed harness app that provides `exec_tools`.
 
 ## What It Includes
 
@@ -25,8 +33,12 @@ You do not need to edit any JSON file.
 
 ## Rollback
 
-Remove the global shell hook integration with `shell-harness uninstall`.
+Remove the global shell harness shims and deactivate the preset:
 
-1. Run `shell-harness uninstall` to remove shell hooks from your profile.
-2. Run `delivery-gate preset remove official/host-security-basic --global` to deactivate the preset.
-3. Restart your shell session.
+1. Run `delivery-gate shell-harness uninstall`.
+2. Deactivate the preset with `delivery-gate config set --global --stdin-json`:
+   ```json
+   {"version": 4, "presets": []}
+   ```
+3. Run `delivery-gate preset remove official/host-security-basic` to remove the cached preset.
+4. Restart your shell session.

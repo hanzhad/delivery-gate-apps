@@ -2438,5 +2438,25 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(invalid, [], "\n".join(invalid))
 
 
+    def test_host_security_preset_readmes_use_real_cli_commands(self) -> None:
+        for preset in ("host-security-basic", "host-security-strict"):
+            readme = (REPO_ROOT / "presets" / preset / "README.md").read_text(encoding="utf-8")
+            self.assertNotIn("preset install", readme, f"{preset}: must not use removed 'preset install'")
+            self.assertNotRegex(
+                readme,
+                r"preset remove.*--global",
+                f"{preset}: must not pass --global to 'preset remove'",
+            )
+            self.assertNotIn(
+                "Run `shell-harness uninstall`",
+                readme,
+                f"{preset}: must not use bare 'shell-harness uninstall'",
+            )
+            self.assertIn(
+                "delivery-gate shell-harness uninstall",
+                readme,
+                f"{preset}: must document 'delivery-gate shell-harness uninstall'",
+            )
+
 if __name__ == "__main__":
     unittest.main()

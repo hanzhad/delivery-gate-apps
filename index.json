@@ -1914,7 +1914,7 @@
     },
     "host-security-basic": {
       "version": 4,
-      "summary": "Provides the Echelon 1 host security pack for everyday development with zero JSON editing.",
+      "summary": "Provides the Echelon 1 host security pack for everyday development.",
       "tags": [
         "security",
         "host-security",
