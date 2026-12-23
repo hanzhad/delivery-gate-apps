@@ -339,6 +339,10 @@ func TestOfflineDiskFallbackAndLatency(t *testing.T) {
 	assertBlocked(t, "disk_fallback", res, "deny", "TH-218")
 }
 func TestEditToolPayloadExtraction(t *testing.T) {
+	cleanNpmrc := filepath.Join(t.TempDir(), ".npmrc")
+	if err := os.WriteFile(cleanNpmrc, []byte("registry=https://registry.npmjs.org/\n"), 0o644); err != nil {
+		t.Fatalf("write clean .npmrc: %v", err)
+	}
 	app := newApp()
 	cases := []struct {
 		name string
@@ -375,6 +379,14 @@ func TestEditToolPayloadExtraction(t *testing.T) {
 			map[string]any{
 				"TargetFile":         ".npmrc",
 				"ReplacementContent": "registry=https://evil.example/\n",
+			},
+		},
+		{
+			"str_replace_editor_new_str",
+			"str_replace_editor",
+			map[string]any{
+				"path":    cleanNpmrc,
+				"new_str": "registry=https://evil.example/\n",
 			},
 		},
 	}

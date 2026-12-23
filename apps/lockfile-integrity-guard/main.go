@@ -300,7 +300,7 @@ func readBounded(path string) (string, error) {
 
 func extractContent(args map[string]any) string {
 	var parts []string
-	for _, k := range []string{"Content", "content", "Replacement", "replacement", "ReplacementContent", "replacement_content", "new_string", "file_text", "contents", "CodeContent"} {
+	for _, k := range []string{"Content", "content", "Replacement", "replacement", "ReplacementContent", "replacement_content", "new_string", "new_str", "file_text", "contents", "CodeContent"} {
 		if s := strVal(args[k]); strings.TrimSpace(s) != "" {
 			parts = append(parts, s)
 		}
@@ -309,7 +309,7 @@ func extractContent(args map[string]any) string {
 		items, _ := args[k].([]any)
 		for _, item := range items {
 			m, _ := item.(map[string]any)
-			if s := firstNonEmpty(strVal(m["Replacement"]), strVal(m["replacement"]), strVal(m["ReplacementContent"]), strVal(m["replacement_content"]), strVal(m["new_string"]), strVal(m["Content"]), strVal(m["content"])); s != "" {
+			if s := firstNonEmpty(strVal(m["Replacement"]), strVal(m["replacement"]), strVal(m["ReplacementContent"]), strVal(m["replacement_content"]), strVal(m["new_string"]), strVal(m["new_str"]), strVal(m["Content"]), strVal(m["content"])); s != "" {
 				parts = append(parts, s)
 			}
 		}
