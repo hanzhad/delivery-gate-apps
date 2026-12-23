@@ -938,6 +938,38 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertIn(verdict, ag_agents)
         self.assertIn("plain language", ag_agents.lower())
 
+    def test_all_app_skill_docs_have_valid_yaml_frontmatter(self) -> None:
+        skill_paths = sorted((REPO_ROOT / "apps").glob("*/SKILL.md"))
+        self.assertTrue(skill_paths, "expected at least one apps/*/SKILL.md file")
+        for skill_path in skill_paths:
+            rel = skill_path.relative_to(REPO_ROOT).as_posix()
+            text = skill_path.read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---\n"), f"{rel} must start with YAML frontmatter delimiter '---'")
+            end_idx = text.find("\n---\n", 4)
+            self.assertNotEqual(end_idx, -1, f"{rel} must close YAML frontmatter with '---'")
+            fm_lines = text[4:end_idx].splitlines()
+            fields: dict[str, str] = {}
+            i = 0
+            while i < len(fm_lines):
+                line = fm_lines[i]
+                match = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+                if match:
+                    key, val = match.group(1), match.group(2).strip()
+                    if val in (">-", ">", "|-", "|"):
+                        block_lines: list[str] = []
+                        j = i + 1
+                        while j < len(fm_lines) and (fm_lines[j].startswith((" ", "\t")) or fm_lines[j] == ""):
+                            if fm_lines[j].strip():
+                                block_lines.append(fm_lines[j].strip())
+                            j += 1
+                        fields[key] = " ".join(block_lines).strip()
+                        i = j
+                        continue
+                    fields[key] = val.strip("\"'")
+                i += 1
+            self.assertTrue(fields.get("name"), f"{rel} frontmatter must define a non-empty 'name'")
+            self.assertTrue(fields.get("description"), f"{rel} frontmatter must define a non-empty 'description'")
+
     def test_github_human_review_preset_inherits_github_default_and_human_approval(self) -> None:
         preset = json.loads(
             (REPO_ROOT / "presets" / "github-human-review" / "preset.json").read_text(encoding="utf-8")

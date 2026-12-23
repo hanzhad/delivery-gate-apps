@@ -1,3 +1,11 @@
+---
+name: test-writer
+description: >-
+  Runs a separate test-writer agent before implementation to lock failing
+  executable tests against task Acceptance Criteria in a `[test-writer] `
+  commit. Use before production code edits when `test-writer` is active.
+---
+
 # test-writer Skill
 
 Run a separate `test-writer` agent before implementation to lock failing executable tests against the task `Acceptance Criteria`.
