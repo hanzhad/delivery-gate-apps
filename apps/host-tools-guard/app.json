@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "host-tools-guard",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "api_version": 1,
   "kind": "guard",
   "provides": [
@@ -11,7 +11,10 @@
     "global",
     "project"
   ],
-  "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
+  "option_weakening": {
+    "allow_sudo_prefixes": "subset_of_base"
+  },
+  "summary": "Confirm host-level sudo, wsl root, winget, and choco commands with segment-aware read-only allowlists.",
   "tags": [
     "system-tools",
     "installers",
@@ -19,22 +22,43 @@
     "host-security"
   ],
   "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
   "guard": {
-    "ask_rules": [
-      {
-        "action": "ask",
-        "exec_only": true,
-        "pattern": "(?i)(?:^|\\s|[/\\\\])(?:sudo|winget|choco)(?:\\.exe|\\.cmd|\\.bat)?(?:\\s|$)",
-        "reason": "Confirm host tool invocation (sudo, winget, or choco)"
-      }
-    ]
+    "needs_tickets": false,
+    "trigger_on_exec": true
+  },
+  "artifacts": {
+    "windows-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-windows-amd64.zip",
+      "sha256": "",
+      "entrypoint": "host-tools-guard.exe"
+    },
+    "linux-amd64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-linux-amd64.tar.gz",
+      "sha256": "",
+      "entrypoint": "host-tools-guard"
+    },
+    "darwin-arm64": {
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-darwin-arm64.tar.gz",
+      "sha256": "",
+      "entrypoint": "host-tools-guard"
+    }
   },
   "agent": {
-    "when_to_use": "Enable host-tools-guard globally or in a project to require confirmation before running sudo, winget, or choco.",
+    "when_to_use": "Enable host-tools-guard globally or in a project to confirm host-level sudo, wsl root, winget, and choco commands while allowing vetted read-only inspections.",
     "prerequisites": [],
     "options_schema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "allow_sudo_prefixes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        }
+      },
       "additionalProperties": false
     },
     "config_example": {

@@ -72,8 +72,9 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "lockfile-integrity-guard": REPO_ROOT / "apps" / "lockfile-integrity-guard" / "main.go",
     "archive-ingress-guard": REPO_ROOT / "apps" / "archive-ingress-guard" / "main.go",
     "destructive-cmd-guard": REPO_ROOT / "apps" / "destructive-cmd-guard" / "main.go",
+    "host-tools-guard": REPO_ROOT / "apps" / "host-tools-guard" / "main.go",
 }
-DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
+DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
     {"host-barrier", "coordinator-barrier", "engine-self-protection"}
 )
@@ -146,8 +147,8 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 31)
-        self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
+        self.assertEqual(len(APP_ENTRYPOINTS), 32)
+        self.assertEqual(len(DECLARATIVE_GUARD_APPS), 5)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
             all(path.suffix == ".go" and path.is_file() for path in APP_ENTRYPOINTS.values()),
@@ -499,6 +500,13 @@ class CatalogValidationTests(unittest.TestCase):
                     },
                 ),
                 "destructive-cmd-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "bash",
+                        "args": {"command": "git status"},
+                    },
+                ),
+                "host-tools-guard": (
                     "guard.eval",
                     {
                         "tool_name": "bash",
@@ -1533,17 +1541,6 @@ class CatalogValidationTests(unittest.TestCase):
         for miss in (".env.example", ".env.sample", ".env.template"):
             self.assertFalse(_matches_any("secrets-guard", miss), f"secrets-guard must ignore {miss!r}")
 
-        # host-tools-guard: exec_only=True, action="ask", matches sudo/winget/choco.
-        for rule, _ in compiled_rules["host-tools-guard"]:
-            self.assertIs(rule.get("exec_only"), True, f"host-tools-guard rule must set exec_only=true: {rule}")
-            self.assertEqual(rule.get("action"), "ask", f"host-tools-guard rule must set action='ask': {rule}")
-        for hit in ("sudo apt update", "winget install foo", "choco install bar"):
-            self.assertTrue(
-                _matches_any("host-tools-guard", hit),
-                f"host-tools-guard should match {hit!r}",
-            )
-        self.assertFalse(_matches_any("host-tools-guard", "git status"))
-
     def test_secrets_guard_targets_and_narrowed_pem_key_regex(self) -> None:
         manifest = json.loads(
             (REPO_ROOT / "apps" / "secrets-guard" / "app.json").read_text(encoding="utf-8")
@@ -2228,6 +2225,7 @@ class CatalogValidationTests(unittest.TestCase):
         expected_enabled = {
             "engine-self-protection",
             "secrets-guard",
+            "destructive-cmd-guard",
             "host-tools-guard",
             "untrusted-repo-guard",
             "osv-pkg-guard",

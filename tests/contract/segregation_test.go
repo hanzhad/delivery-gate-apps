@@ -68,7 +68,6 @@ var declarativeGuardApps = map[string]bool{
 	"coordinator-barrier":    true,
 	"engine-self-protection": true,
 	"host-barrier":           true,
-	"host-tools-guard":       true,
 	"secrets-guard":          true,
 	"ssh-guard":              true,
 }

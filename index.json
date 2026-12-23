@@ -889,7 +889,7 @@
       ]
     },
     "host-tools-guard": {
-      "version": "0.1.0",
+      "version": "1.0.0",
       "api_version": 1,
       "kind": "guard",
       "provides": [
@@ -898,7 +898,7 @@
       "aliases": [],
       "default": false,
       "required": false,
-      "summary": "Require owner confirmation before running sudo, winget, or choco commands.",
+      "summary": "Confirm host-level sudo, wsl root, winget, and choco commands with segment-aware read-only allowlists.",
       "tags": [
         "system-tools",
         "installers",
@@ -908,11 +908,27 @@
       "readme": "apps/host-tools-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-tools-guard/app.json",
-      "manifest_sha256": "6dc3d1179c6e41386db98cbf124884e49b419f36dfe677a5076b0d1d01400739",
+      "manifest_sha256": "d49225e42305c09b60ce410eea372eef401fe6283a212626f366a27334252870",
       "files": {
-        "AGENTS.md": "0639b4fd324fae0b4f6cdf12e287d4184f95ddefc627a9b0f808980cb3e37353"
+        "AGENTS.md": "b6e4ecc762f001eeb685d5be7ef5acdc51a441f57010127901c5fea5b988660f"
       },
-      "artifacts": {},
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-windows-amd64.zip",
+          "sha256": "",
+          "entrypoint": "host-tools-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-linux-amd64.tar.gz",
+          "sha256": "",
+          "entrypoint": "host-tools-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/host-tools-guard-1.0.0-darwin-arm64.tar.gz",
+          "sha256": "",
+          "entrypoint": "host-tools-guard"
+        }
+      },
       "scopes": [
         "global",
         "project"
@@ -1864,13 +1880,14 @@
       "requires_apps": [
         "engine-self-protection",
         "secrets-guard",
+        "destructive-cmd-guard",
         "host-tools-guard",
         "untrusted-repo-guard",
         "osv-pkg-guard",
         "host-node-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/base-security/preset.json",
-      "sha256": "a38381c66e851a8bd1c1bc044ce67506c6d63eee045107b17e09c22b06351733",
+      "sha256": "376eb4e5a81b58bf8e60336673b352d80a2676b0a6996fee0a8afc33253a9560",
       "optional_apps": [
         "socket-pkg-guard"
       ]
