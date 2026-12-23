@@ -14,8 +14,9 @@ You do not need to edit any JSON file.
 
 ## Elevated Path Note
 
-Use `--elevated-path` when a harness command intercepts a package manager or tool on a privileged path.
-This flag lets `delivery-gate` evaluate the elevated target path explicitly instead of bypassing the guard.
+`--elevated-path` is an opt-in flag on `delivery-gate shell-harness install` and `uninstall`.
+It writes or restores the Windows `HKLM` system `PATH` to avoid `HKCU` shadowing.
+The command fails with `ELEVATION_REQUIRED` when you do not run it as Administrator.
 
 ## What It Includes
 
