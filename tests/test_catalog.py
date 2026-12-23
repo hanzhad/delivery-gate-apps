@@ -856,6 +856,7 @@ class CatalogValidationTests(unittest.TestCase):
             "github-default",
             "github-human-review",
             "github-strict",
+            "host-security-basic",
             "local-worktree-github",
             "pr-slicing",
         }
@@ -2203,6 +2204,84 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertNotIn(barrier, meta.get("optional_apps", []))
         self.assertEqual(meta.get("sha256"), _sha256(preset_path))
         self.assertEqual(meta.get("readme"), "presets/base-security/README.md")
+
+    def test_host_security_basic_preset(self) -> None:
+        preset_dir = REPO_ROOT / "presets" / "host-security-basic"
+        preset_path = preset_dir / "preset.json"
+        readme_path = preset_dir / "README.md"
+
+        self.assertTrue(preset_path.is_file(), f"missing preset.json: {preset_path}")
+        self.assertTrue(readme_path.is_file(), f"missing README.md: {readme_path}")
+
+        preset_raw = preset_path.read_bytes()
+        readme_raw = readme_path.read_bytes()
+        self.assertNotIn(b"\r\n", preset_raw, "presets/host-security-basic/preset.json must use LF")
+        self.assertNotIn(b"\r\n", readme_raw, "presets/host-security-basic/README.md must use LF")
+
+        readme_text = readme_raw.decode("utf-8").strip()
+        self.assertTrue(readme_text, "presets/host-security-basic/README.md must not be empty")
+        self.assertTrue(
+            readme_text.splitlines()[0].strip() == "# host-security-basic",
+            "README.md must start with '# host-security-basic'",
+        )
+        self.assertIn("shell-harness uninstall", readme_text)
+
+        preset_text = preset_raw.decode("utf-8")
+        self.assertNotIn("https://", preset_text, "preset.json must not contain https:// URLs")
+        self.assertNotIn("http://", preset_text, "preset.json must not contain http:// URLs")
+
+        preset = json.loads(preset_text)
+        self.assertIsInstance(preset, dict)
+        self.assertEqual(preset.get("version"), 4)
+        self.assertNotIn("pr_gate_required", preset)
+        for legacy_key in build_index.LEGACY_V2_PRESET_KEYS:
+            self.assertNotIn(legacy_key, preset)
+        self.assertTrue(set(preset).issubset(build_index.ALLOWED_V4_PRESET_KEYS))
+        for val in _walk_strings(preset):
+            self.assertNotRegex(val, URL_SCHEME_RE, f"URL scheme forbidden: {val!r}")
+            self.assertNotIn("/", val, f"path separator forbidden in declarative preset: {val!r}")
+            self.assertNotIn("\\", val, f"backslash path forbidden in declarative preset: {val!r}")
+            self.assertFalse(val.startswith("~"), f"home path forbidden in declarative preset: {val!r}")
+            self.assertNotRegex(
+                val,
+                r"\b(sh|bash|pwsh|powershell|cmd|python3?|node|curl|wget|npm|npx)\s",
+                f"executable command forbidden in declarative preset: {val!r}",
+            )
+
+        self.assertEqual(
+            preset.get("tags"),
+            ["security", "host-security", "echelon1", "supply-chain"],
+        )
+
+        expected_apps = {
+            "engine-self-protection": {},
+            "secrets-guard": {},
+            "host-tools-guard": {},
+            "untrusted-repo-guard": {"options": {"scan_profile": "echelon1"}},
+            "osv-pkg-guard": {"options": {"install_script_mode": "smart"}},
+            "ai-config-guard": {},
+            "host-shell-exec-guard": {},
+            "host-node-guard": {"options": {"mode": "ask"}},
+        }
+        apps_cfg = preset.get("apps")
+        self.assertEqual(apps_cfg, expected_apps)
+
+        for barrier in ("host-barrier", "coordinator-barrier"):
+            self.assertNotIn(barrier, apps_cfg)
+
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        for app_name in expected_apps:
+            manifest_path = REPO_ROOT / "apps" / app_name / "app.json"
+            self.assertTrue(manifest_path.is_file(), f"missing E1 app manifest: {manifest_path}")
+            self.assertIn(app_name, index.get("apps", {}), f"{app_name} missing from index.json")
+
+        self.assertIn("host-security-basic", index.get("presets", {}))
+        meta = index["presets"]["host-security-basic"]
+        self.assertEqual(meta.get("version"), 4)
+        self.assertEqual(meta.get("tags"), preset["tags"])
+        self.assertEqual(set(meta.get("requires_apps", [])), set(expected_apps))
+        self.assertEqual(meta.get("sha256"), _sha256(preset_path))
+        self.assertEqual(meta.get("readme"), "presets/host-security-basic/README.md")
 
 if __name__ == "__main__":
     unittest.main()
