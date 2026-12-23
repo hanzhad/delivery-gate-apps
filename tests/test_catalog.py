@@ -2496,5 +2496,30 @@ class CatalogValidationTests(unittest.TestCase):
                 f"{preset}: must document 'delivery-gate shell-harness uninstall'",
             )
 
+    def test_review_dispute_and_ci_rerun_guidance_docs(self) -> None:
+        auto_review_path = REPO_ROOT / "apps" / "auto-review" / "AGENTS.md"
+        check_run_path = REPO_ROOT / "apps" / "check-run" / "AGENTS.md"
+        slot_delivery_path = (
+            REPO_ROOT / "apps" / "antigravity" / "bundle" / "skills" / "slot-delivery" / "SKILL.md"
+        )
+        for path in (auto_review_path, check_run_path, slot_delivery_path):
+            self.assertNotIn(b"\r\n", path.read_bytes(), f"{path} must use LF line endings")
+
+        auto_review = auto_review_path.read_text(encoding="utf-8")
+        self.assertIn("/pulls/", auto_review)
+        self.assertIn("comments", auto_review)
+        self.assertIn("/re-review", auto_review)
+        self.assertIn("allow_neutral", auto_review)
+        self.assertIn("neutral", auto_review)
+
+        check_run = check_run_path.read_text(encoding="utf-8")
+        self.assertIn("gh run rerun", check_run)
+        self.assertIn("BLOCKED_INFRA", check_run)
+
+        slot_delivery = slot_delivery_path.read_text(encoding="utf-8")
+        self.assertIn("/re-review", slot_delivery)
+        self.assertIn("gh run rerun", slot_delivery)
+        self.assertIn("BLOCKED_INFRA", slot_delivery)
+
 if __name__ == "__main__":
     unittest.main()

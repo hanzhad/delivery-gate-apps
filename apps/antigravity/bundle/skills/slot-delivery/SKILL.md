@@ -47,7 +47,9 @@ Configure active apps under `apps.<id>` in `.delivery-gate/config.json` (`versio
 
 - `0|OK` / `0|READY_NO_MERGE`: Gate passed; merge via `gate_merge` or `delivery-gate <PR> --merge` (when policy allows).
 - `2|WAIT_*`: CI or reviewers are still running; continue `delivery-gate --watch`.
-- `3|FIX_*`: CI failure, conflict, or review finding; fix in the workspace and push.
+- `3|FIX_*`: Fix CI failures, conflicts, or valid review findings in the workspace, then push.
+- **Review disputes:** Inspect inline comments, reply with evidence, and post `/re-review` (max 2 per commit SHA).
+- **CI infra reruns:** Run `gh run rerun <run_id> --failed` (max 2 per commit SHA), else escalate `BLOCKED_INFRA`.
 - `4|NEEDS_META`: Missing required check or metadata; park the workspace and report to the owner.
 - `5|NEEDS_OWNER`: Protected path or owner approval gate; confirm with the owner before `gate_merge` (`confirm_owner: true`), or release.
 - `5|PR_TOO_LARGE` / `5|CIRCUIT_BREAKER` / `7|BLOCKED_INFRA`: Park the workspace and surface the exact reason and recovery command to the owner.
