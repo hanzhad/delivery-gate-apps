@@ -40,7 +40,7 @@ func TestRegistryMetadata_NPMInstallScriptsAskAndAllowlist(t *testing.T) {
 				"tokens":    []any{"npm", "install", "esbuild@0.24.0"},
 				"args":      map[string]any{"command": "npm install esbuild@0.24.0"},
 				"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
-				"options":   map[string]any{},
+				"options":   map[string]any{"install_script_mode": "ask_all"},
 			})
 			action, reason := extractGuardDecision(t, resp)
 			if action != "ask" {
@@ -225,7 +225,7 @@ func TestRegistryMetadata_NonExactVersionResolvesAndChecksScripts(t *testing.T) 
 		ep.NPMRegistryURL = npmRegSrv.URL
 		app := newOSVPkgGuardApp(ep)
 
-		ver, warn, err := app.checkRegistry(context.Background(), pkgSpec{Ecosystem: "npm", Name: "range-pkg", Version: "1.x"}, guardOptions{}, true)
+		ver, warn, err := app.checkRegistry(context.Background(), pkgSpec{Ecosystem: "npm", Name: "range-pkg", Version: "1.x"}, guardOptions{"install_script_mode": "ask_all"}, true)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -320,7 +320,7 @@ func TestRegistryMetadata_CaretAndTildeRangeResolvesLatest(t *testing.T) {
 			"tokens":    []any{"npm", "install", "foo@^1.2.3"},
 			"args":      map[string]any{"command": "npm install foo@^1.2.3"},
 			"context":   map[string]any{"cwd": t.TempDir(), "state_dir": t.TempDir()},
-			"options":   map[string]any{},
+			"options":   map[string]any{"install_script_mode": "ask_all"},
 		})
 		action, reason := extractGuardDecision(t, resp)
 		if action != "ask" || !strings.Contains(strings.ToLower(reason), "postinstall") {
