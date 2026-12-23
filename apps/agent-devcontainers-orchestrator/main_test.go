@@ -725,3 +725,100 @@ func TestStatusWithWorkspaceIDUsesSlotIDPayload(t *testing.T) {
 		t.Errorf("repo = %#v, want %q", lease["repo"], "hanzhad/delivery-gate-apps")
 	}
 }
+
+func TestStatusWithWorkspaceIDHandlesSingleSlotPayload(t *testing.T) {
+	cases := []struct {
+		name     string
+		wid      string
+		response map[string]any
+		wantBr   string
+		wantRepo string
+	}{
+		{
+			name: "root slot_id with nested branches and repos",
+			wid:  "slot-single-1",
+			response: map[string]any{
+				"slot_id":        "slot-single-1",
+				"holder":         "root-1",
+				"session_sha256": "deadbeef",
+				"state":          "active",
+				"repo_root":      "/projects/hanzhad/delivery-gate-apps",
+				"branches":       map[string]any{"delivery-gate-apps": "fix/ado-single-slot"},
+				"repos": []any{
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/hanzhad/handbook.git", "branch": "main"},
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git", "branch": "fix/ado-single-slot"},
+				},
+			},
+			wantBr:   "fix/ado-single-slot",
+			wantRepo: "hanzhad/delivery-gate-apps",
+		},
+		{
+			name: "root slot alias with flat branch and repo",
+			wid:  "slot-single-2",
+			response: map[string]any{
+				"slot":           "slot-single-2",
+				"holder":         "root-2",
+				"session_sha256": "cafebabe",
+				"state":          "parked",
+				"branch":         "feat/slot-alias",
+				"repo":           "acme/slot-repo",
+			},
+			wantBr:   "feat/slot-alias",
+			wantRepo: "acme/slot-repo",
+		},
+		{
+			name: "root id alias with flat branch and repo",
+			wid:  "slot-single-3",
+			response: map[string]any{
+				"id":             "slot-single-3",
+				"holder":         "root-3",
+				"session_sha256": "01234567",
+				"state":          "creating",
+				"branch":         "feat/id-alias",
+				"repo":           "acme/id-repo",
+			},
+			wantBr:   "feat/id-alias",
+			wantRepo: "acme/id-repo",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []recordedIPC
+			_, app := makeApp(t, func(cmd []string, stdin string) (int, string, string, error) {
+				method, pl := decodeIPC(t, cmd, stdin)
+				calls = append(calls, recordedIPC{cmd: cmd, method: method, payload: pl})
+				if method != "status" {
+					t.Fatalf("unexpected ipc method %q", method)
+				}
+				return 0, ipcOK(tc.response), "", nil
+			})
+			initApp(t, app, map[string]any{"options": map[string]any{"transport": "docker"}}, map[string]any{})
+
+			res, perr := rpc(t, app, "workspace.status", map[string]any{
+				"project_root": "hanzhad/delivery-gate",
+				"workspace_id": tc.wid,
+			})
+			if perr != nil {
+				t.Fatalf("workspace.status failed: %v", perr)
+			}
+			if len(calls) != 1 || calls[0].payload["slot_id"] != tc.wid || len(calls[0].payload) != 1 {
+				t.Fatalf("expected single {slot_id: %q} status IPC call, got %#v", tc.wid, calls)
+			}
+			leases, ok := res["workspaces"].([]any)
+			if !ok || len(leases) != 1 {
+				t.Fatalf("expected 1 lease, got %#v", res["workspaces"])
+			}
+			lease := leases[0].(map[string]any)
+			if lease["workspace_id"] != tc.wid {
+				t.Errorf("workspace_id = %#v, want %q", lease["workspace_id"], tc.wid)
+			}
+			if lease["branch"] != tc.wantBr {
+				t.Errorf("branch = %#v, want %q", lease["branch"], tc.wantBr)
+			}
+			if lease["repo"] != tc.wantRepo {
+				t.Errorf("repo = %#v, want %q", lease["repo"], tc.wantRepo)
+			}
+		})
+	}
+}

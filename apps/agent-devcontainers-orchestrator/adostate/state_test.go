@@ -300,3 +300,218 @@ func TestSlotRepoAndCollectLeasesRealPayloads(t *testing.T) {
 		t.Fatalf("expected repo_root fallback in lease[1], got %#v", leases[1])
 	}
 }
+
+func TestCollectLeasesAndFindSlotSingleSlotPayloads(t *testing.T) {
+	cases := []struct {
+		name      string
+		payload   map[string]any
+		targetWID string
+		wantCount int
+		wantWID   string
+		wantRoot  string
+		wantState string
+		wantBr    string
+		wantRepo  string
+		wantFound bool
+	}{
+		{
+			name: "wrapped slots list",
+			payload: map[string]any{
+				"slots": []any{
+					map[string]any{
+						"slot_id":        "slot-wrap-1",
+						"holder":         "h-wrap",
+						"session_sha256": "sha-wrap",
+						"state":          "parked",
+						"branch":         "feat/wrap",
+						"repo":           "acme/wrap",
+					},
+				},
+			},
+			targetWID: "slot-wrap-1",
+			wantCount: 1,
+			wantWID:   "slot-wrap-1",
+			wantRoot:  "/projects/fallback",
+			wantState: "parked",
+			wantBr:    "feat/wrap",
+			wantRepo:  "acme/wrap",
+			wantFound: true,
+		},
+		{
+			name: "top-level slot_id with flat fields",
+			payload: map[string]any{
+				"slot_id":        "slot-top-1",
+				"holder":         "h-1",
+				"session_sha256": "sha-1",
+				"state":          "creating",
+				"branch":         "feat/single",
+				"repo":           "hanzhad/delivery-gate-apps",
+			},
+			targetWID: "slot-top-1",
+			wantCount: 1,
+			wantWID:   "slot-top-1",
+			wantRoot:  "/projects/fallback",
+			wantState: "active",
+			wantBr:    "feat/single",
+			wantRepo:  "hanzhad/delivery-gate-apps",
+			wantFound: true,
+		},
+		{
+			name: "top-level slot alias with nested branches and repos",
+			payload: map[string]any{
+				"slot":           "slot-top-2",
+				"holder":         "h-2",
+				"session_sha256": "sha-2",
+				"state":          "active",
+				"repo_root":      "/projects/hanzhad/delivery-gate-apps",
+				"branches":       map[string]any{"delivery-gate-apps": "fix/single-slot"},
+				"repos": []any{
+					map[string]any{"mode": "ro", "remote_url": "https://github.com/hanzhad/handbook.git", "branch": "main"},
+					map[string]any{"mode": "rw", "remote_url": "https://github.com/hanzhad/delivery-gate-apps.git", "branch": "fix/single-slot"},
+				},
+			},
+			targetWID: "slot-top-2",
+			wantCount: 1,
+			wantWID:   "slot-top-2",
+			wantRoot:  "/projects/hanzhad/delivery-gate-apps",
+			wantState: "active",
+			wantBr:    "fix/single-slot",
+			wantRepo:  "hanzhad/delivery-gate-apps",
+			wantFound: true,
+		},
+		{
+			name: "top-level id alias with repo_root fallback",
+			payload: map[string]any{
+				"id":        "slot-top-3",
+				"holder":    "h-3",
+				"state":     "active",
+				"repo_root": "/projects/hanzhad/delivery-gate",
+				"repos": []any{
+					map[string]any{"mode": "rw", "branch": "fix/id-alias"},
+				},
+			},
+			targetWID: "",
+			wantCount: 1,
+			wantWID:   "slot-top-3",
+			wantRoot:  "/projects/hanzhad/delivery-gate",
+			wantState: "active",
+			wantBr:    "fix/id-alias",
+			wantRepo:  "hanzhad/delivery-gate",
+			wantFound: true,
+		},
+		{
+			name: "top-level slot_id when slots key is null",
+			payload: map[string]any{
+				"slots":   nil,
+				"slot_id": "slot-null-slots",
+				"holder":  "h-4",
+				"state":   "active",
+				"branch":  "feat/null",
+				"repo":    "acme/null",
+			},
+			targetWID: "slot-null-slots",
+			wantCount: 1,
+			wantWID:   "slot-null-slots",
+			wantRoot:  "/projects/fallback",
+			wantState: "active",
+			wantBr:    "feat/null",
+			wantRepo:  "acme/null",
+			wantFound: true,
+		},
+		{
+			name: "top-level slot_id does not match targetWID",
+			payload: map[string]any{
+				"slot_id": "slot-other",
+				"holder":  "h-5",
+				"state":   "active",
+				"branch":  "feat/other",
+				"repo":    "acme/other",
+			},
+			targetWID: "slot-want",
+			wantCount: 0,
+			wantFound: false,
+		},
+		{
+			name: "explicit empty slots slice does not fall back to root id",
+			payload: map[string]any{
+				"slots": []any{},
+				"id":    "req-meta-1",
+			},
+			targetWID: "req-meta-1",
+			wantCount: 0,
+			wantFound: false,
+		},
+		{
+			name: "whitespace slot_id ignored",
+			payload: map[string]any{
+				"slot_id": "   ",
+				"holder":  "h-6",
+				"state":   "active",
+			},
+			targetWID: "",
+			wantCount: 0,
+			wantFound: false,
+		},
+		{
+			name: "metadata-only payload without slots or slot id",
+			payload: map[string]any{
+				"version": "v1",
+				"paused":  false,
+			},
+			targetWID: "",
+			wantCount: 0,
+			wantFound: false,
+		},
+		{
+			name:      "nil payload",
+			payload:   nil,
+			targetWID: "",
+			wantCount: 0,
+			wantFound: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			leases := CollectLeases(tc.payload, "/projects/fallback", tc.targetWID)
+			if len(leases) != tc.wantCount {
+				t.Fatalf("CollectLeases() len = %d, want %d (%#v)", len(leases), tc.wantCount, leases)
+			}
+			if tc.wantCount == 1 {
+				got := leases[0]
+				if got["workspace_id"] != tc.wantWID {
+					t.Errorf("workspace_id = %#v, want %q", got["workspace_id"], tc.wantWID)
+				}
+				if got["project_root"] != tc.wantRoot {
+					t.Errorf("project_root = %#v, want %q", got["project_root"], tc.wantRoot)
+				}
+				if got["state"] != tc.wantState {
+					t.Errorf("state = %#v, want %q", got["state"], tc.wantState)
+				}
+				if got["branch"] != tc.wantBr {
+					t.Errorf("branch = %#v, want %q", got["branch"], tc.wantBr)
+				}
+				if got["repo"] != tc.wantRepo {
+					t.Errorf("repo = %#v, want %q", got["repo"], tc.wantRepo)
+				}
+			}
+
+			found := FindSlot(tc.payload, tc.targetWID)
+			if (found != nil) != tc.wantFound {
+				t.Fatalf("FindSlot() found = %v, want %v (%#v)", found != nil, tc.wantFound, found)
+			}
+			if tc.wantFound {
+				gotID := strings.TrimSpace(firstNonEmpty(strVal(found["slot_id"]), strVal(found["slot"]), strVal(found["id"])))
+				if gotID != tc.wantWID {
+					t.Errorf("FindSlot() id = %q, want %q", gotID, tc.wantWID)
+				}
+				if gotBr := SlotBranch(found); gotBr != tc.wantBr {
+					t.Errorf("FindSlot() branch = %q, want %q", gotBr, tc.wantBr)
+				}
+				if gotRepo := SlotRepo(found); gotRepo != tc.wantRepo {
+					t.Errorf("FindSlot() repo = %q, want %q", gotRepo, tc.wantRepo)
+				}
+			}
+		})
+	}
+}
