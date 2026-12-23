@@ -139,6 +139,72 @@ func TestParseAmbiguousContextAsks(t *testing.T) {
 	assertAsk(t, "context.parse_ambiguous=true", res)
 }
 
+func TestParseAmbiguousWithHostToolRefAsks(t *testing.T) {
+	cases := []struct {
+		name string
+		cmd  string
+	}{
+		{name: "sudo_ref", cmd: "sudo -n true"},
+		{name: "wsl_ref", cmd: "wsl --status"},
+		{name: "winget_ref", cmd: "winget list"},
+		{name: "choco_ref", cmd: "choco list"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := evalGuard(t, map[string]any{
+				"tool_name": "run_command",
+				"args":      map[string]any{"CommandLine": tc.cmd},
+				"context":   map[string]any{"parse_ambiguous": true},
+				"options":   map[string]any{},
+			})
+			assertAsk(t, tc.name, res)
+		})
+	}
+}
+
+func TestParseAmbiguousWithoutHostToolRefAllowed(t *testing.T) {
+	res := evalGuard(t, map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "gh pr create --body @'\nIt's a test body\n'@"},
+		"context":   map[string]any{"parse_ambiguous": true},
+		"options":   map[string]any{},
+	})
+	assertAllowed(t, "ambiguous non-host-tool command", res)
+}
+
+func TestCommandSegmentsConsumedWhenParseStatusOK(t *testing.T) {
+	cmd := "git commit -m @'\ndon't mention sudo\n'@"
+	res := evalGuard(t, map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": cmd},
+		"context": map[string]any{
+			"is_exec":         true,
+			"shell_dialect":   "powershell",
+			"parse_status":    "ok",
+			"parse_ambiguous": false,
+			"raw_commands":    []string{cmd},
+			"command_segments": []any{
+				map[string]any{
+					"tokens":          []string{"git", "commit", "-m", "don't mention sudo"},
+					"raw_tokens":      []string{"git", "commit", "-m", "@'\ndon't mention sudo\n'@"},
+					"joiner_after":    "",
+					"has_redirect":    false,
+					"redirections":    []any{},
+					"wrapper_prefix":  []string{},
+					"env_assignments": []any{},
+					"dialect":         "powershell",
+					"parse_ambiguous": false,
+					"has_subexpr":     false,
+					"has_backtick":    false,
+				},
+			},
+		},
+		"options": map[string]any{},
+	})
+	assertAllowed(t, "command_segments parse_status=ok with quoted sudo", res)
+}
+
 func TestAllowSudoPrefixesExactMatch(t *testing.T) {
 	opts := map[string]any{
 		"allow_sudo_prefixes": []any{
