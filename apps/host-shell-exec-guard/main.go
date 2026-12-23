@@ -750,7 +750,7 @@ func extractWrappedCommand(stmt string) (string, bool) {
 				if rest[0] == '"' || rest[0] == '\'' {
 					arg, _, ok := nextShellToken(stmt, pos)
 					if ok {
-						return arg, false
+						return arg, true
 					}
 				}
 				return rest, true
