@@ -1936,6 +1936,33 @@
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-basic/preset.json",
       "sha256": "f03ba103b434852d369300bd5ac99cf7aea70e792aadd6ae9e84fec72ba03d8a"
     },
+    "host-security-strict": {
+      "version": 4,
+      "summary": "Provides the Echelon 2 host security pack for strict supply-chain protection.",
+      "tags": [
+        "security",
+        "host-security",
+        "echelon2",
+        "strict",
+        "supply-chain"
+      ],
+      "default_global": false,
+      "readme": "presets/host-security-strict/README.md",
+      "requires_apps": [
+        "engine-self-protection",
+        "secrets-guard",
+        "host-tools-guard",
+        "untrusted-repo-guard",
+        "osv-pkg-guard",
+        "ai-config-guard",
+        "host-shell-exec-guard",
+        "lockfile-integrity-guard",
+        "archive-ingress-guard",
+        "host-node-guard"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-strict/preset.json",
+      "sha256": "2297b4e055c76b2e3fbc6d22fe8fe08621ecd4a5e7f706ee133834253fef72ea"
+    },
     "local-worktree-github": {
       "version": 4,
       "summary": "Runs repository work in isolated local git worktrees and merges pull requests on GitHub.",

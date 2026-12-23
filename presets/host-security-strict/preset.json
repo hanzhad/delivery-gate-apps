@@ -1,0 +1,35 @@
+{
+  "version": 4,
+  "tags": [
+    "security",
+    "host-security",
+    "echelon2",
+    "strict",
+    "supply-chain"
+  ],
+  "apps": {
+    "engine-self-protection": {},
+    "secrets-guard": {},
+    "host-tools-guard": {},
+    "untrusted-repo-guard": {
+      "options": {
+        "scan_profile": "echelon2"
+      }
+    },
+    "osv-pkg-guard": {
+      "options": {
+        "install_script_mode": "ask_all",
+        "on_offline": "deny"
+      }
+    },
+    "ai-config-guard": {},
+    "host-shell-exec-guard": {},
+    "lockfile-integrity-guard": {},
+    "archive-ingress-guard": {},
+    "host-node-guard": {
+      "options": {
+        "mode": "ask"
+      }
+    }
+  }
+}
