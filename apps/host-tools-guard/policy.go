@@ -150,8 +150,32 @@ func hasPwshEncodedFlag(cmd string) bool {
 	return false
 }
 
+func hasBacktickSplitHostTool(tokens []string) bool {
+	for _, tok := range tokens {
+		if strings.Contains(tok, "`") && hasRawHostToolRef(tok) && !hasRawHostToolRefExact(tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func isExemptContainerExec(toks []string, info cmdInfo) bool {
+	if info.hasSubshell || info.hasBacktick || info.hasRedirect || len(toks) < 4 {
+		return false
+	}
+	if (toks[0] != "ado" && toks[0] != "devcontainer-orchestrator") || toks[1] != "exec" {
+		return false
+	}
+	for i := 2; i+1 < len(toks); i++ {
+		if toks[i] == "--" {
+			return true
+		}
+	}
+	return false
+}
+
 func hasEvalObfuscation(cmd string) bool {
-	low := strings.ToLower(cmd)
+	low := strings.ToLower(stripObfuscationChars(cmd))
 	if !hasWordMatch(low, evalKeywords) {
 		return false
 	}
@@ -167,16 +191,22 @@ func hasEvalObfuscation(cmd string) bool {
 }
 
 func hasIncompleteWrapperFlag(cmd string) bool {
-	fields := strings.Fields(strings.ToLower(cmd))
-	if len(fields) < 2 {
-		return false
-	}
-	last := fields[len(fields)-1]
-	if last == "-o" || last == "-O" || last == "--rcfile" || last == "--init-file" {
-		return posixShells[baseNameLower(fields[len(fields)-2])]
-	}
-	if last == "-d" || last == "-u" || last == "--user" || last == "--distribution" || last == "--cd" || last == "--shell-type" || last == "--distribution-id" {
-		return baseNameLower(fields[len(fields)-2]) == "wsl"
+	parts := strings.FieldsFunc(strings.ToLower(cmd), func(r rune) bool {
+		return r == ';' || r == '|' || r == '&' || r == '\n'
+	})
+	for _, p := range parts {
+		fields := strings.Fields(p)
+		if len(fields) < 2 {
+			continue
+		}
+		bin := baseNameLower(fields[0])
+		last := fields[len(fields)-1]
+		if (last == "-o" || last == "--rcfile" || last == "--init-file") && posixShells[bin] {
+			return true
+		}
+		if (last == "-d" || last == "-u" || last == "--user" || last == "--distribution" || last == "--cd" || last == "--shell-type" || last == "--distribution-id") && bin == "wsl" {
+			return true
+		}
 	}
 	return false
 }
@@ -520,21 +550,46 @@ func evalContextSegments(segs []parsedSegment, cfg guardConfig, ctxAmb bool, dep
 			continue
 		}
 		joined := strings.Join(toks, " ")
-		if hasPwshEncodedFlag(joined) {
+		rawJoined := strings.Join(seg.rawTokens, " ")
+		if hasPwshEncodedFlag(joined) || (rawJoined != "" && hasPwshEncodedFlag(rawJoined)) {
 			return "PowerShell encoded command requires confirmation"
 		}
-		if hasEvalObfuscation(joined) {
+		if hasEvalObfuscation(joined) || (rawJoined != "" && hasEvalObfuscation(rawJoined)) {
 			return "dynamic code execution obfuscation requires confirmation"
 		}
-		if (ctxAmb || seg.parseAmbig) && hasNormalizedHostToolRef(joined) {
+		if (ctxAmb || seg.parseAmbig) && (hasNormalizedHostToolRef(joined) || (rawJoined != "" && hasNormalizedHostToolRef(rawJoined))) {
 			return "ambiguous command parse context with host tool requires confirmation"
 		}
+		if hasBacktickSplitHostTool(toks) || hasBacktickSplitHostTool(seg.rawTokens) {
+			return "backtick-split host tool obfuscation requires confirmation"
+		}
 		if seg.hasSubexpr {
-			for _, inner := range extractSubshells(joined) {
-				if r := evalCommandWithContext(inner, cfg, ctxAmb, depth+1); r != "" {
-					return r
+			for _, s := range []string{joined, rawJoined} {
+				if s == "" {
+					continue
+				}
+				for _, inner := range extractSubshells(s) {
+					if r := evalCommandWithContext(inner, cfg, ctxAmb, depth+1); r != "" {
+						return r
+					}
 				}
 			}
+		}
+		if seg.hasBacktick {
+			for _, s := range []string{joined, rawJoined} {
+				if s == "" {
+					continue
+				}
+				for _, inner := range extractBacktickSubs(s) {
+					if r := evalCommandWithContext(inner, cfg, ctxAmb, depth+1); r != "" {
+						return r
+					}
+				}
+			}
+		}
+		info := cmdInfo{hasSubshell: seg.hasSubexpr, hasBacktick: seg.hasBacktick, hasRedirect: seg.hasRedirect}
+		if single && isExemptContainerExec(toks, info) {
+			return ""
 		}
 		if isDynamicHostToolCall(toks) {
 			return "dynamic invocation of host tool requires confirmation"
@@ -546,10 +601,9 @@ func evalContextSegments(segs []parsedSegment, cfg guardConfig, ctxAmb bool, dep
 		} else {
 			pipeHasHostTool = false
 		}
-		if hasNormalizedHostToolRef(joined) {
+		if hasNormalizedHostToolRef(joined) || (rawJoined != "" && hasNormalizedHostToolRef(rawJoined)) {
 			pipeHasHostTool = true
 		}
-		info := cmdInfo{hasSubshell: seg.hasSubexpr, hasBacktick: seg.hasBacktick, hasRedirect: seg.hasRedirect}
 		if r := evalSegment(toks, single, info, cfg, ctxAmb, depth); r != "" {
 			return r
 		}
@@ -584,7 +638,7 @@ func evalCommandWithContext(cmd string, cfg guardConfig, ctxAmb bool, depth int)
 	if !ok {
 		return "ambiguous or unclosed quote requires confirmation"
 	}
-	if info.hasBacktick && hasRawHostToolRef(cmd) && !hasRawHostToolRefExact(cmd) {
+	if info.hasBacktick && hasBacktickSplitHostTool(strings.Fields(cmd)) {
 		return "backtick-split host tool obfuscation requires confirmation"
 	}
 	if info.hasSubshell {
@@ -602,12 +656,8 @@ func evalCommandWithContext(cmd string, cfg guardConfig, ctxAmb bool, depth int)
 		}
 	}
 	single := len(segs) == 1
-	if single && !info.hasSubshell && !info.hasBacktick && !info.hasRedirect && len(segs[0].tokens) >= 4 && (segs[0].tokens[0] == "ado" || segs[0].tokens[0] == "devcontainer-orchestrator") && segs[0].tokens[1] == "exec" {
-		for i := 2; i+1 < len(segs[0].tokens); i++ {
-			if segs[0].tokens[i] == "--" {
-				return ""
-			}
-		}
+	if single && isExemptContainerExec(segs[0].tokens, info) {
+		return ""
 	}
 	pipeHasHostTool := false
 	for i, seg := range segs {

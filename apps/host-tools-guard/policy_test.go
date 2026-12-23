@@ -113,6 +113,12 @@ func TestSecurityInvariantsAsk(t *testing.T) {
 		{name: "echo_sudo_id_pipe_bash", cmd: `echo "sudo id" | bash`},
 		{name: "get_command_winget_foreach_invoke", cmd: `Get-Command winget | % { & $_ install Foo }`},
 		{name: "sudo_unclosed_quote", cmd: `sudo -n true "unclosed`},
+		{name: "wsl_list_and_backtick_winget", cmd: "wsl -l; win`get install Foo"},
+		{name: "echo_sudo_and_backtick_winget", cmd: "echo sudo; win`get install Foo"},
+		{name: "bash_e_incomplete_o", cmd: "bash -e -o"},
+		{name: "sh_login_incomplete_rcfile", cmd: "sh --login --rcfile"},
+		{name: "iex_single_quote_split_concat", cmd: `i'e'x ('su' + 'do id')`},
+		{name: "iex_backtick_split_concat", cmd: "i`ex ('su' + 'do id')"},
 	}
 
 	for _, tc := range cases {
@@ -125,4 +131,51 @@ func TestSecurityInvariantsAsk(t *testing.T) {
 			assertAsk(t, tc.cmd, res)
 		})
 	}
+}
+
+func TestContextSegmentsReviewRegressions(t *testing.T) {
+	t.Run("raw_tokens_backtick_winget_asks", func(t *testing.T) {
+		res := evalGuard(t, map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": "win`get install Foo"},
+			"context": map[string]any{
+				"is_exec":         true,
+				"parse_status":    "ok",
+				"parse_ambiguous": false,
+				"command_segments": []any{
+					map[string]any{
+						"tokens":       []string{"echo", "ok"},
+						"raw_tokens":   []string{"win`get", "install", "Foo"},
+						"has_backtick": true,
+					},
+				},
+			},
+			"options": map[string]any{},
+		})
+		assertAsk(t, "context raw_tokens backtick winget", res)
+	})
+
+	t.Run("single_ado_exec_exempt_allowed", func(t *testing.T) {
+		res := evalGuard(t, map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": "ado exec -slot s1 -- bash -c 'sudo apt-get update'"},
+			"context": map[string]any{
+				"is_exec":         true,
+				"parse_status":    "ok",
+				"parse_ambiguous": false,
+				"command_segments": []any{
+					map[string]any{
+						"tokens":          []string{"ado", "exec", "-slot", "s1", "--", "bash", "-c", "sudo apt-get update"},
+						"raw_tokens":      []string{"ado", "exec", "-slot", "s1", "--", "bash", "-c", "'sudo apt-get update'"},
+						"has_redirect":    false,
+						"has_subexpr":     false,
+						"has_backtick":    false,
+						"parse_ambiguous": false,
+					},
+				},
+			},
+			"options": map[string]any{},
+		})
+		assertAllowed(t, "context single ado exec exempt", res)
+	})
 }
