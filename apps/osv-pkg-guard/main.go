@@ -182,12 +182,32 @@ func (a *osvPkgGuardApp) verifyWithMeta(ctx context.Context, pkgs []pkgSpec, o g
 			}(i, p, !allowed)
 		}
 		wg.Wait()
+		var rootErr, canceledErr error
 		for i, r := range results {
 			if r.err != nil {
-				return "", "", nil, r.err
+				var ne net.Error
+				if errors.Is(r.err, context.DeadlineExceeded) || (errors.As(r.err, &ne) && ne.Timeout()) {
+					return "", "", nil, r.err
+				} else if errors.Is(r.err, context.Canceled) {
+					if canceledErr == nil {
+						canceledErr = r.err
+					}
+				} else if rootErr == nil {
+					rootErr = r.err
+				}
+				continue
 			}
 			resolved[i].Version = r.ver
 			regWarn = firstStr(regWarn, r.warn)
+		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return "", "", nil, ctx.Err()
+		}
+		if rootErr != nil {
+			return "", "", nil, rootErr
+		}
+		if canceledErr != nil {
+			return "", "", nil, canceledErr
 		}
 	}
 	findings, err := a.queryOSV(ctx, resolved, o.b("block_critical_cves", true))
