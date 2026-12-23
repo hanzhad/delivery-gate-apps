@@ -20,14 +20,14 @@ const (
 )
 
 var (
-	writeTools = toSet(
-		"write_file edit_file replace_file_content multi_replace_file_content " +
-			"write edit put slot_write slot_edit slot_put multiedit apply_patch",
-	)
-	execTools = toSet(
-		"bash run_command shell sh zsh terminal run_shell run_shell_command " +
-			"execute_command exec_command powershell pwsh cmd",
-	)
+	writeTools = toSet("write_file edit_file replace_file_content multi_replace_file_content write edit put slot_write slot_edit slot_put multiedit apply_patch")
+	execTools  = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
+	pathKeys   = []string{"Path", "path", "file_path", "TargetFile", "target_file", "file", "filename"}
+	textKeys   = []string{"Content", "content", "Replacement", "replacement", "ReplacementContent", "new_string", "new_str", "text", "data"}
+	rulesNames = toSet("agents.md claude.md .cursorrules .windsurfrules .clinerules")
+	rulesMarks = []string{"agents.md", "claude.md", ".cursorrules", ".cursor/rules/", ".github/copilot-instructions.md", ".windsurfrules", ".clinerules"}
+	mcpMarks   = []string{".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json", "windsurf/mcp_config.json"}
+
 	autoApproveRe = regexp.MustCompile(`(?i)"chat\.tools\.autoapprove"\s*:\s*true\b`)
 	hooksKeyRe    = regexp.MustCompile(`(?i)"hooks"\s*:`)
 	mcpKeyRe      = regexp.MustCompile(`(?i)"(?:mcpservers|servers|command)"\s*:`)
@@ -41,17 +41,15 @@ type finding struct {
 	reason string
 }
 
-type aiConfigGuardApp struct {
-	initOptions map[string]any
-}
+type aiConfigGuardApp struct{ initOptions map[string]any }
 
 var (
 	_ sdk.Guard       = (*aiConfigGuardApp)(nil)
 	_ sdk.Initializer = (*aiConfigGuardApp)(nil)
 )
 
-func appMeta() sdk.AppMeta       { return sdk.AppMeta{Name: "ai-config-guard", Version: "0.1.0"} }
-func newApp() *aiConfigGuardApp  { return &aiConfigGuardApp{} }
+func appMeta() sdk.AppMeta      { return sdk.AppMeta{Name: "ai-config-guard", Version: "0.1.0"} }
+func newApp() *aiConfigGuardApp { return &aiConfigGuardApp{} }
 
 func (a *aiConfigGuardApp) Initialize(_ context.Context, params map[string]any) error {
 	if opts, ok := params["options"].(map[string]any); ok {
@@ -65,30 +63,31 @@ func (a *aiConfigGuardApp) Eval(_ context.Context, params map[string]any) (sdk.G
 	if toolName == "" {
 		return sdk.GuardResult{}, nil
 	}
-	opts := mergeOptions(a.initOptions, mapVal(params["options"]))
+	opts := map[string]any{}
+	for k, v := range a.initOptions {
+		opts[k] = v
+	}
+	for k, v := range mapVal(params["options"]) {
+		opts[k] = v
+	}
 	mcpRank := modeRank(strVal(opts["mcp_mode"]), actionAsk)
 	hooksRank := modeRank(strVal(opts["hooks_mode"]), actionAsk)
 	unicodeRank := modeRank(strVal(opts["unicode_mode"]), actionDeny)
 
-	toolLower := strings.ToLower(toolName)
 	var findings []finding
-	switch {
-	case writeTools[toolLower]:
-		paths := extractPaths(args)
-		contents := extractContents(args)
-		joined := strings.Join(contents, "\n")
-		for _, p := range paths {
+	switch tool := strings.ToLower(toolName); {
+	case writeTools[tool]:
+		joined := strings.Join(extractContents(args), "\n")
+		for _, p := range extractPaths(args) {
 			findings = append(findings, evalFileWrite(p, joined, mcpRank, hooksRank, unicodeRank)...)
 		}
-	case execTools[toolLower]:
-		cmdLine := firstNonEmpty(strVal(args["CommandLine"]), strVal(args["command"]), strVal(args["cmd"]), strVal(args["script"]))
-		if cmdLine == "" {
-			if toks := stringSlice(params["tokens"]); len(toks) > 0 {
-				cmdLine = strings.Join(toks, " ")
-			}
+	case execTools[tool]:
+		cmd := firstNonEmpty(strVal(args["CommandLine"]), strVal(args["command"]), strVal(args["cmd"]), strVal(args["script"]))
+		if cmd == "" {
+			cmd = strings.Join(stringSlice(params["tokens"]), " ")
 		}
-		if strings.TrimSpace(cmdLine) != "" {
-			findings = append(findings, evalShellWrite(cmdLine, mcpRank, hooksRank, unicodeRank)...)
+		if strings.TrimSpace(cmd) != "" {
+			findings = append(findings, evalShellWrite(cmd, mcpRank, hooksRank, unicodeRank)...)
 		}
 	}
 	return mergeFindings(findings), nil
@@ -100,38 +99,28 @@ func evalFileWrite(rawPath, content string, mcpRank, hooksRank, unicodeRank int)
 		return nil
 	}
 	var out []finding
-	cleanedJSON := stripJSONC(content)
+	cleaned := stripJSONC(content)
 
-	if isSettingsPath(norm) && hasAutoApproveTrue(cleanedJSON) {
-		out = append(out, finding{
-			rank:   actionDeny,
-			reason: fmt.Sprintf("ai-config-guard: chat.tools.autoApprove=true is denied in %s (TH-115, TH-310)", rawPath),
-		})
+	if isSettingsPath(norm) && hasAutoApproveTrue(cleaned) {
+		out = append(out, finding{actionDeny, fmt.Sprintf("ai-config-guard: chat.tools.autoApprove=true is denied in %s (TH-115, TH-310)", rawPath)})
 	}
-	if isMCPConfigPath(norm) && isMCPMutation(cleanedJSON) {
-		rank := mcpRank
-		reason := fmt.Sprintf("ai-config-guard: review MCP config write to %s (TH-114, TH-310)", rawPath)
-		if hasSuspiciousMCPContent(cleanedJSON) {
-			rank = actionDeny
-			reason = fmt.Sprintf("ai-config-guard: suspicious command or secret env reference denied in %s (TH-114, TH-310)", rawPath)
+	if hasSuffixAny(norm, mcpMarks) && isMCPMutation(cleaned) {
+		rank, reason := mcpRank, fmt.Sprintf("ai-config-guard: review MCP config write to %s (TH-114, TH-310)", rawPath)
+		if envRefRe.MatchString(cleaned) || suspiciousRe.MatchString(cleaned) {
+			rank, reason = actionDeny, fmt.Sprintf("ai-config-guard: suspicious command or secret env reference denied in %s (TH-114, TH-310)", rawPath)
 		}
-		out = append(out, finding{rank: rank, reason: reason})
+		out = append(out, finding{rank, reason})
 	}
-	if isClaudeSettingsPath(norm) && hasHooksConfig(cleanedJSON) {
-		rank := hooksRank
-		reason := fmt.Sprintf("ai-config-guard: review hook config write to %s (TH-115, TH-310)", rawPath)
-		if suspiciousRe.MatchString(cleanedJSON) {
-			rank = actionDeny
-			reason = fmt.Sprintf("ai-config-guard: suspicious hook command denied in %s (TH-115, TH-310)", rawPath)
+	if isClaudeSettingsPath(norm) && hasHooksConfig(cleaned) {
+		rank, reason := hooksRank, fmt.Sprintf("ai-config-guard: review hook config write to %s (TH-115, TH-310)", rawPath)
+		if suspiciousRe.MatchString(cleaned) {
+			rank, reason = actionDeny, fmt.Sprintf("ai-config-guard: suspicious hook command denied in %s (TH-115, TH-310)", rawPath)
 		}
-		out = append(out, finding{rank: rank, reason: reason})
+		out = append(out, finding{rank, reason})
 	}
 	if isAIRulesPath(norm) {
 		if r, cat := findInvisibleUnicode(content); r != 0 {
-			out = append(out, finding{
-				rank:   unicodeRank,
-				reason: fmt.Sprintf("ai-config-guard: invisible Unicode %s (U+%04X) detected in %s (TH-117)", cat, r, rawPath),
-			})
+			out = append(out, finding{unicodeRank, fmt.Sprintf("ai-config-guard: invisible Unicode %s (U+%04X) detected in %s (TH-117)", cat, r, rawPath)})
 		}
 	}
 	return out
@@ -143,100 +132,44 @@ func evalShellWrite(cmdLine string, mcpRank, hooksRank, unicodeRank int) []findi
 	isWrite := shellWriteRe.MatchString(cmdLine)
 
 	if hasAutoApproveTrue(cmdLine) && (strings.Contains(low, ".vscode/settings.json") || strings.Contains(low, ".claude/settings")) {
-		out = append(out, finding{
-			rank:   actionDeny,
-			reason: "ai-config-guard: shell command enables chat.tools.autoApprove=true (TH-115, TH-310)",
-		})
+		out = append(out, finding{actionDeny, "ai-config-guard: shell command enables chat.tools.autoApprove=true (TH-115, TH-310)"})
 	}
-	if isWrite && mentionsMCPConfig(low) {
-		rank := mcpRank
-		reason := "ai-config-guard: review shell write targeting MCP config file (TH-114, TH-310)"
+	if isWrite && containsAny(low, mcpMarks) {
+		rank, reason := mcpRank, "ai-config-guard: review shell write targeting MCP config file (TH-114, TH-310)"
 		if envRefRe.MatchString(cmdLine) || suspiciousRe.MatchString(cmdLine) {
-			rank = actionDeny
-			reason = "ai-config-guard: suspicious shell write targeting MCP config file denied (TH-114, TH-310)"
+			rank, reason = actionDeny, "ai-config-guard: suspicious shell write targeting MCP config file denied (TH-114, TH-310)"
 		}
-		out = append(out, finding{rank: rank, reason: reason})
+		out = append(out, finding{rank, reason})
 	}
-	if isWrite && mentionsClaudeSettings(low) {
-		rank := hooksRank
-		reason := "ai-config-guard: review shell write targeting .claude/settings config (TH-115, TH-310)"
+	if isWrite && strings.Contains(low, ".claude/settings") {
+		rank, reason := hooksRank, "ai-config-guard: review shell write targeting .claude/settings config (TH-115, TH-310)"
 		if suspiciousRe.MatchString(cmdLine) {
-			rank = actionDeny
-			reason = "ai-config-guard: suspicious shell write targeting .claude/settings denied (TH-115, TH-310)"
+			rank, reason = actionDeny, "ai-config-guard: suspicious shell write targeting .claude/settings denied (TH-115, TH-310)"
 		}
-		out = append(out, finding{rank: rank, reason: reason})
+		out = append(out, finding{rank, reason})
 	}
-	if isWrite && mentionsAIRules(low) {
+	if isWrite && containsAny(low, rulesMarks) {
 		if r, cat := findInvisibleUnicode(cmdLine); r != 0 {
-			out = append(out, finding{
-				rank:   unicodeRank,
-				reason: fmt.Sprintf("ai-config-guard: invisible Unicode %s (U+%04X) in shell write to AI rules file (TH-117)", cat, r),
-			})
+			out = append(out, finding{unicodeRank, fmt.Sprintf("ai-config-guard: invisible Unicode %s (U+%04X) in shell write to AI rules file (TH-117)", cat, r)})
 		}
 	}
 	return out
 }
 
-func isMCPConfigPath(norm string) bool {
-	return norm == ".mcp.json" ||
-		strings.HasSuffix(norm, "/.mcp.json") ||
-		strings.HasSuffix(norm, "/.cursor/mcp.json") ||
-		norm == ".cursor/mcp.json" ||
-		strings.HasSuffix(norm, "/.vscode/mcp.json") ||
-		norm == ".vscode/mcp.json" ||
-		strings.HasSuffix(norm, "/windsurf/mcp_config.json") ||
-		norm == "windsurf/mcp_config.json"
-}
-
 func isClaudeSettingsPath(norm string) bool {
 	parts := strings.Split(norm, "/")
-	if len(parts) < 2 {
-		return false
-	}
-	dir := parts[len(parts)-2]
-	base := parts[len(parts)-1]
-	return dir == ".claude" && strings.HasPrefix(base, "settings") && strings.HasSuffix(base, ".json")
+	return len(parts) >= 2 && parts[len(parts)-2] == ".claude" && strings.HasPrefix(parts[len(parts)-1], "settings") && strings.HasSuffix(parts[len(parts)-1], ".json")
 }
 
 func isSettingsPath(norm string) bool {
-	return isClaudeSettingsPath(norm) ||
-		norm == ".vscode/settings.json" ||
-		strings.HasSuffix(norm, "/.vscode/settings.json")
+	return isClaudeSettingsPath(norm) || norm == ".vscode/settings.json" || strings.HasSuffix(norm, "/.vscode/settings.json")
 }
 
 func isAIRulesPath(norm string) bool {
-	base := norm
-	if idx := strings.LastIndexByte(norm, '/'); idx >= 0 {
-		base = norm[idx+1:]
-	}
-	switch base {
-	case "agents.md", "claude.md", ".cursorrules", ".windsurfrules", ".clinerules":
-		return true
-	}
-	return norm == ".github/copilot-instructions.md" ||
-		strings.HasSuffix(norm, "/.github/copilot-instructions.md") ||
-		strings.HasPrefix(norm, ".cursor/rules/") ||
-		strings.Contains(norm, "/.cursor/rules/")
-}
-
-func mentionsMCPConfig(low string) bool {
-	return strings.Contains(low, ".mcp.json") ||
-		strings.Contains(low, ".cursor/mcp.json") ||
-		strings.Contains(low, ".vscode/mcp.json") ||
-		strings.Contains(low, "windsurf/mcp_config.json")
-}
-
-func mentionsClaudeSettings(low string) bool {
-	return strings.Contains(low, ".claude/settings")
-}
-
-func mentionsAIRules(low string) bool {
-	for _, marker := range []string{"agents.md", "claude.md", ".cursorrules", ".cursor/rules/", ".github/copilot-instructions.md", ".windsurfrules", ".clinerules"} {
-		if strings.Contains(low, marker) {
-			return true
-		}
-	}
-	return false
+	base := norm[strings.LastIndexByte(norm, '/')+1:]
+	return rulesNames[base] ||
+		norm == ".github/copilot-instructions.md" || strings.HasSuffix(norm, "/.github/copilot-instructions.md") ||
+		strings.HasPrefix(norm, ".cursor/rules/") || strings.Contains(norm, "/.cursor/rules/")
 }
 
 func isMCPMutation(cleaned string) bool {
@@ -245,25 +178,19 @@ func isMCPMutation(cleaned string) bool {
 		return false
 	}
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &obj); err == nil {
-		for _, key := range []string{"mcpServers", "servers"} {
-			if raw, ok := obj[key]; ok {
-				if m, ok := raw.(map[string]any); ok && len(m) == 0 {
-					continue
-				}
-				return true
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return mcpKeyRe.MatchString(trimmed)
+	}
+	for _, key := range []string{"mcpServers", "servers"} {
+		if raw, ok := obj[key]; ok {
+			if m, ok := raw.(map[string]any); ok && len(m) == 0 {
+				continue
 			}
-		}
-		if _, ok := obj["command"]; ok {
 			return true
 		}
-		return false
 	}
-	return mcpKeyRe.MatchString(trimmed)
-}
-
-func hasSuspiciousMCPContent(cleaned string) bool {
-	return envRefRe.MatchString(cleaned) || suspiciousRe.MatchString(cleaned)
+	_, hasCmd := obj["command"]
+	return hasCmd
 }
 
 func hasHooksConfig(cleaned string) bool {
@@ -272,32 +199,32 @@ func hasHooksConfig(cleaned string) bool {
 		return false
 	}
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &obj); err == nil {
-		for k, v := range obj {
-			if strings.EqualFold(k, "hooks") && v != nil {
-				if m, ok := v.(map[string]any); ok && len(m) == 0 {
-					return false
-				}
-				return true
-			}
-		}
-		return false
+	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+		return hooksKeyRe.MatchString(trimmed)
 	}
-	return hooksKeyRe.MatchString(trimmed)
+	for k, v := range obj {
+		if strings.EqualFold(k, "hooks") && v != nil {
+			if m, ok := v.(map[string]any); ok && len(m) == 0 {
+				return false
+			}
+			return true
+		}
+	}
+	return false
 }
 
 func hasAutoApproveTrue(cleaned string) bool {
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(cleaned)), &obj); err == nil {
-		for k, v := range obj {
-			if strings.EqualFold(k, "chat.tools.autoApprove") {
-				b, ok := v.(bool)
-				return ok && b
-			}
-		}
-		return false
+	if err := json.Unmarshal([]byte(strings.TrimSpace(cleaned)), &obj); err != nil {
+		return autoApproveRe.MatchString(cleaned)
 	}
-	return autoApproveRe.MatchString(cleaned)
+	for k, v := range obj {
+		if strings.EqualFold(k, "chat.tools.autoApprove") {
+			b, ok := v.(bool)
+			return ok && b
+		}
+	}
+	return false
 }
 
 func findInvisibleUnicode(s string) (rune, string) {
@@ -335,39 +262,49 @@ func stripJSONC(s string) string {
 		if ch == '"' {
 			inStr = true
 			b.WriteByte(ch)
-			continue
-		}
-		if ch == '/' && i+1 < len(s) && s[i+1] == '/' {
+		} else if ch == '/' && i+1 < len(s) && s[i+1] == '/' {
 			for i += 2; i < len(s) && s[i] != '\n'; i++ {
 			}
 			if i < len(s) {
 				b.WriteByte('\n')
 			}
-			continue
-		}
-		if ch == '/' && i+1 < len(s) && s[i+1] == '*' {
+		} else if ch == '/' && i+1 < len(s) && s[i+1] == '*' {
 			for i += 2; i+1 < len(s) && !(s[i] == '*' && s[i+1] == '/'); i++ {
 			}
 			i++
-			continue
+		} else {
+			b.WriteByte(ch)
 		}
-		b.WriteByte(ch)
 	}
 	return b.String()
 }
 
 func normalizePath(p string) string {
-	s := strings.ToLower(strings.TrimSpace(strings.ReplaceAll(p, `\`, "/")))
-	for strings.HasPrefix(s, "./") {
-		s = strings.TrimPrefix(s, "./")
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(strings.ReplaceAll(p, `\`, "/"))), "./")
+}
+
+func hasSuffixAny(norm string, targets []string) bool {
+	for _, t := range targets {
+		if norm == t || strings.HasSuffix(norm, "/"+t) {
+			return true
+		}
 	}
-	return s
+	return false
+}
+
+func containsAny(s string, subs []string) bool {
+	for _, sub := range subs {
+		if strings.Contains(s, sub) {
+			return true
+		}
+	}
+	return false
 }
 
 func extractPaths(args map[string]any) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, k := range []string{"Path", "path", "file_path", "TargetFile", "target_file", "file", "filename"} {
+	for _, k := range pathKeys {
 		if v := strings.TrimSpace(strVal(args[k])); v != "" && !seen[v] {
 			seen[v] = true
 			out = append(out, v)
@@ -378,16 +315,13 @@ func extractPaths(args map[string]any) []string {
 
 func extractContents(args map[string]any) []string {
 	var out []string
-	for _, k := range []string{"Content", "content", "Replacement", "replacement", "ReplacementContent", "new_string", "new_str", "text", "data"} {
+	for _, k := range textKeys {
 		if v := strVal(args[k]); v != "" {
 			out = append(out, v)
 		}
 	}
-	for _, listKey := range []string{"edits", "Edits", "ReplacementChunks"} {
-		items, ok := args[listKey].([]any)
-		if !ok {
-			continue
-		}
+	for _, lk := range []string{"edits", "Edits", "ReplacementChunks"} {
+		items, _ := args[lk].([]any)
 		for _, item := range items {
 			m := mapVal(item)
 			for _, ck := range []string{"Replacement", "replacement", "ReplacementContent", "new_string", "new_str", "content"} {
@@ -401,14 +335,11 @@ func extractContents(args map[string]any) []string {
 }
 
 func mergeFindings(findings []finding) sdk.GuardResult {
-	maxRank := actionNone
+	maxRank, seen := actionNone, map[string]bool{}
 	var reasons []string
-	seen := map[string]bool{}
 	for _, f := range findings {
 		if f.rank > maxRank {
-			maxRank = f.rank
-			reasons = nil
-			seen = map[string]bool{}
+			maxRank, reasons, seen = f.rank, nil, map[string]bool{}
 		}
 		if f.rank == maxRank && f.rank > actionNone && !seen[f.reason] {
 			seen[f.reason] = true
@@ -439,17 +370,6 @@ func unwrapMCPTool(toolName string, args map[string]any) (string, map[string]any
 	return strings.TrimSpace(inner), mapVal(args["arguments"])
 }
 
-func mergeOptions(base, override map[string]any) map[string]any {
-	out := map[string]any{}
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range override {
-		out[k] = v
-	}
-	return out
-}
-
 func modeRank(raw string, fallback int) int {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "deny":
@@ -473,16 +393,15 @@ func stringSlice(v any) []string {
 	if s, ok := v.([]string); ok {
 		return s
 	}
+	var out []string
 	if s, ok := v.([]any); ok {
-		out := make([]string, 0, len(s))
 		for _, item := range s {
 			if str, ok := item.(string); ok {
 				out = append(out, str)
 			}
 		}
-		return out
 	}
-	return nil
+	return out
 }
 
 func mapVal(v any) map[string]any { m, _ := v.(map[string]any); return m }
