@@ -424,3 +424,66 @@ func TestGuardCorruptQuarantineFailClosed(t *testing.T) {
 		t.Fatalf("expected allow when fail_closed=false, got %q", action)
 	}
 }
+
+func TestGuardTrustedOwnersDangerousCloneConfigDenied(t *testing.T) {
+	stateDir := t.TempDir()
+	workDir := t.TempDir()
+	initOpts := map[string]any{
+		"trusted_owners": []string{"hanzhad"},
+	}
+
+	denied := []struct {
+		name string
+		cmd  string
+	}{
+		{"clone -c core.fsmonitor", "git clone -c core.fsmonitor=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c attached core.sshCommand", "git clone -ccore.sshCommand=id https://github.com/hanzhad/delivery-gate.git"},
+		{"global -c core.fsmonitor before clone", "git -c core.fsmonitor=id clone https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c core.hooksPath", "git clone -c core.hooksPath=/tmp/hooks https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c core.gitProxy", "git clone -c core.gitProxy=/tmp/proxy https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c core.pager", "git clone -c core.pager=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c protocol.ext.allow", "git clone -c protocol.ext.allow=always https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c credential.helper", "git clone -c credential.helper=!id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c filter.*.smudge", "git clone -c filter.evil.smudge=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone -c filter.*.clean", "git clone -c filter.evil.clean=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone --config core.fsmonitor", "git clone --config core.fsmonitor=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone --config=core.sshCommand", "git clone --config=core.sshCommand=id https://github.com/hanzhad/delivery-gate.git"},
+		{"clone --config-env=core.fsmonitor", "git clone --config-env=core.fsmonitor=MY_VAR https://github.com/hanzhad/delivery-gate.git"},
+		{"clone ext protocol", "git clone ext::sh -c id /tmp/out"},
+		{"clone fd protocol", "git clone fd::0 /tmp/out"},
+		{"case-insensitive core.FSMONITOR", "git clone -c CORE.FSMONITOR=id https://github.com/hanzhad/delivery-gate.git"},
+	}
+
+	for _, tc := range denied {
+		t.Run("deny_"+tc.name, func(t *testing.T) {
+			res := evalGuard(t, stateDir, initOpts, "Bash", map[string]any{"command": tc.cmd}, strings.Fields(tc.cmd), workDir, nil)
+			action, reason := decisionActionAndReason(t, res)
+			if action != "deny" {
+				t.Fatalf("expected deny for %q with trusted owner, got action=%q reason=%q", tc.cmd, action, reason)
+			}
+			if !strings.Contains(reason, "TH-104") {
+				t.Fatalf("expected TH-104 in deny reason for %q, got %q", tc.cmd, reason)
+			}
+		})
+	}
+
+	allowed := []struct {
+		name string
+		cmd  string
+	}{
+		{"clean trusted clone", "git clone https://github.com/hanzhad/delivery-gate.git"},
+		{"safe disabling overrides", "git clone -c core.fsmonitor=false -c core.sshCommand=false -c core.hooksPath=/dev/null -c core.gitProxy=none -c core.pager=cat -c protocol.ext.allow=never https://github.com/hanzhad/delivery-gate.git"},
+		{"empty credential helper", "git clone -c credential.helper= https://github.com/hanzhad/delivery-gate.git"},
+		{"empty filter smudge and clean", "git clone -c filter.lfs.smudge= -c filter.lfs.clean= https://github.com/hanzhad/delivery-gate.git"},
+	}
+
+	for _, tc := range allowed {
+		t.Run("allow_"+tc.name, func(t *testing.T) {
+			res := evalGuard(t, stateDir, initOpts, "Bash", map[string]any{"command": tc.cmd}, strings.Fields(tc.cmd), workDir, nil)
+			action, reason := decisionActionAndReason(t, res)
+			if action != "" && action != "allow" {
+				t.Fatalf("expected allow for %q with trusted owner, got action=%q reason=%q", tc.cmd, action, reason)
+			}
+		})
+	}
+}
