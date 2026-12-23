@@ -1,45 +1,92 @@
 {
   "schema": 1,
   "name": "archive-ingress-guard",
-  "version": "0.1.0",
+  "version": "1.3.0",
   "api_version": 1,
   "kind": "guard",
-  "provides": ["guard"],
-  "scopes": ["global", "project"],
+  "provides": [
+    "guard"
+  ],
+  "scopes": [
+    "global",
+    "project"
+  ],
   "option_weakening": {
-    "zip_slip_mode": {"mode": "rank", "order": ["deny", "ask"]},
-    "symlink_mode": {"mode": "rank", "order": ["deny", "ask"]},
-    "hidden_entry_mode": {"mode": "rank", "order": ["deny", "ask"]},
-    "bomb_mode": {"mode": "rank", "order": ["deny", "ask"]},
+    "zip_slip_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "symlink_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "hidden_entry_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
+    "bomb_mode": {
+      "mode": "rank",
+      "order": [
+        "deny",
+        "ask"
+      ]
+    },
     "max_entries": "increase",
     "max_uncompressed_bytes": "increase"
   },
   "summary": "Inspect archive headers before extraction to block zip-slip, escaping symlinks, hidden config entries, and archive bombs.",
-  "tags": ["archive", "zip-slip", "supply-chain", "host-security"],
+  "tags": [
+    "archive",
+    "zip-slip",
+    "supply-chain",
+    "host-security"
+  ],
   "license": "MIT",
   "env_allowlist": [],
   "env_prefixes": [],
   "guard": {
     "trigger_commands": [
-      "unzip", "tar", "bsdtar", "gtar", "expand-archive",
-      "7z", "7za", "7zz", "sh", "bash", "zsh", "dash", "pwsh", "powershell", "cmd"
+      "unzip",
+      "tar",
+      "bsdtar",
+      "gtar",
+      "expand-archive",
+      "7z",
+      "7za",
+      "7zz",
+      "sh",
+      "bash",
+      "zsh",
+      "dash",
+      "pwsh",
+      "powershell",
+      "cmd"
     ],
     "needs_tickets": false
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-windows-amd64.zip",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.0/archive-ingress-guard-1.3.0-windows-amd64.zip",
+      "sha256": "c90c9871f4ab45903a9b10bfeab594619b8e22790bd40b182bedb191edf2f9ed",
       "entrypoint": "archive-ingress-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-linux-amd64.tar.gz",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.0/archive-ingress-guard-1.3.0-linux-amd64.tar.gz",
+      "sha256": "83543d8c54c9d70d4e4972fda84dd463975a6f121830fde134edb5a9675c8dba",
       "entrypoint": "archive-ingress-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-darwin-arm64.tar.gz",
-      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.3.0/archive-ingress-guard-1.3.0-darwin-arm64.tar.gz",
+      "sha256": "67929315f530b578217fa7d8f42c39e3a7c6484703ddfb566b612d977c9d4119",
       "entrypoint": "archive-ingress-guard"
     }
   },
@@ -49,12 +96,54 @@
     "options_schema": {
       "type": "object",
       "properties": {
-        "zip_slip_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision for zip-slip or absolute paths."},
-        "symlink_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision for escaping symlinks or hardlinks."},
-        "hidden_entry_mode": {"type": "string", "enum": ["ask", "deny"], "default": "ask", "description": "Decision for hidden IDE, AI, git, or executable entries."},
-        "bomb_mode": {"type": "string", "enum": ["deny", "ask"], "default": "deny", "description": "Decision when entry or byte limits are exceeded."},
-        "max_entries": {"type": "integer", "minimum": 1, "default": 10000, "description": "Maximum allowed archive entry count."},
-        "max_uncompressed_bytes": {"type": "integer", "minimum": 1, "default": 524288000, "description": "Maximum allowed total uncompressed bytes."}
+        "zip_slip_mode": {
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask"
+          ],
+          "default": "deny",
+          "description": "Decision for zip-slip or absolute paths."
+        },
+        "symlink_mode": {
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask"
+          ],
+          "default": "deny",
+          "description": "Decision for escaping symlinks or hardlinks."
+        },
+        "hidden_entry_mode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "deny"
+          ],
+          "default": "ask",
+          "description": "Decision for hidden IDE, AI, git, or executable entries."
+        },
+        "bomb_mode": {
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask"
+          ],
+          "default": "deny",
+          "description": "Decision when entry or byte limits are exceeded."
+        },
+        "max_entries": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10000,
+          "description": "Maximum allowed archive entry count."
+        },
+        "max_uncompressed_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 524288000,
+          "description": "Maximum allowed total uncompressed bytes."
+        }
       },
       "additionalProperties": false
     },
