@@ -2,6 +2,7 @@
   "version": 4,
   "tags": [
     "security",
+    "baseline",
     "host-security",
     "echelon1",
     "supply-chain"
@@ -9,6 +10,7 @@
   "apps": {
     "engine-self-protection": {},
     "secrets-guard": {},
+    "destructive-cmd-guard": {},
     "host-tools-guard": {},
     "untrusted-repo-guard": {
       "options": {
@@ -22,10 +24,7 @@
     },
     "ai-config-guard": {},
     "host-shell-exec-guard": {},
-    "host-node-guard": {
-      "options": {
-        "mode": "ask"
-      }
-    }
+    "lockfile-integrity-guard": {},
+    "archive-ingress-guard": {}
   }
 }

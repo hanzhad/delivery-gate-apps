@@ -6,7 +6,7 @@
     "github-default"
   ],
   "default_global_presets": [
-    "base-security"
+    "host-security-basic"
   ],
   "default_apps": [
     "engine-self-protection",
@@ -1866,32 +1866,6 @@
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
       "sha256": "36944d933bbab043771dc51d3bec0d997611b5b2b7d474012bd1a88c1b9c6d3e"
     },
-    "base-security": {
-      "version": 4,
-      "summary": "Provides the default global security baseline for your machine and package installs.",
-      "tags": [
-        "security",
-        "baseline",
-        "supply-chain",
-        "host-security"
-      ],
-      "default_global": true,
-      "readme": "presets/base-security/README.md",
-      "requires_apps": [
-        "engine-self-protection",
-        "secrets-guard",
-        "destructive-cmd-guard",
-        "host-tools-guard",
-        "untrusted-repo-guard",
-        "osv-pkg-guard",
-        "host-node-guard"
-      ],
-      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/base-security/preset.json",
-      "sha256": "376eb4e5a81b58bf8e60336673b352d80a2676b0a6996fee0a8afc33253a9560",
-      "optional_apps": [
-        "socket-pkg-guard"
-      ]
-    },
     "github-auto-review": {
       "version": 4,
       "summary": "Adds automated pull request review checks to the default GitHub merge gate.",
@@ -1976,27 +1950,30 @@
     },
     "host-security-basic": {
       "version": 4,
-      "summary": "Provides the Echelon 1 host security pack for everyday development.",
+      "summary": "Provides the default global Echelon 1 host security pack for everyday development.",
       "tags": [
         "security",
+        "baseline",
         "host-security",
         "echelon1",
         "supply-chain"
       ],
-      "default_global": false,
+      "default_global": true,
       "readme": "presets/host-security-basic/README.md",
       "requires_apps": [
         "engine-self-protection",
         "secrets-guard",
+        "destructive-cmd-guard",
         "host-tools-guard",
         "untrusted-repo-guard",
         "osv-pkg-guard",
         "ai-config-guard",
         "host-shell-exec-guard",
-        "host-node-guard"
+        "lockfile-integrity-guard",
+        "archive-ingress-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-basic/preset.json",
-      "sha256": "f03ba103b434852d369300bd5ac99cf7aea70e792aadd6ae9e84fec72ba03d8a"
+      "sha256": "590907d561a14cf22d3daa05d56d1606bb050cca735c7f5258e84c0a38c09275"
     },
     "host-security-strict": {
       "version": 4,
@@ -2013,6 +1990,7 @@
       "requires_apps": [
         "engine-self-protection",
         "secrets-guard",
+        "destructive-cmd-guard",
         "host-tools-guard",
         "untrusted-repo-guard",
         "osv-pkg-guard",
@@ -2023,7 +2001,7 @@
         "host-node-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-strict/preset.json",
-      "sha256": "2297b4e055c76b2e3fbc6d22fe8fe08621ecd4a5e7f706ee133834253fef72ea"
+      "sha256": "1f51079f25d03ebbeb921dc54a417bc9f517c8f90833d508fd713625f22b1f81"
     },
     "local-worktree-github": {
       "version": 4,
