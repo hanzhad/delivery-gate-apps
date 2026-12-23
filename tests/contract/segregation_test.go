@@ -22,6 +22,7 @@ var expectedCatalogApps = []string{
 	"agent-devcontainers-orchestrator",
 	"ai-config-guard",
 	"antigravity",
+	"archive-ingress-guard",
 	"auto-review",
 	"breaker-auto-park",
 	"check-run",

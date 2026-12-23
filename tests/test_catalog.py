@@ -58,6 +58,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "ai-config-guard": REPO_ROOT / "apps" / "ai-config-guard" / "main.go",
     "host-shell-exec-guard": REPO_ROOT / "apps" / "host-shell-exec-guard" / "main.go",
     "lockfile-integrity-guard": REPO_ROOT / "apps" / "lockfile-integrity-guard" / "main.go",
+    "archive-ingress-guard": REPO_ROOT / "apps" / "archive-ingress-guard" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -132,7 +133,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 29)
+        self.assertEqual(len(APP_ENTRYPOINTS), 30)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -467,6 +468,7 @@ class CatalogValidationTests(unittest.TestCase):
                         "args": {"command": "git status"},
                     },
                 ),
+<<<<<<< HEAD
                 "lockfile-integrity-guard": (
                     "guard.eval",
                     {
@@ -475,6 +477,13 @@ class CatalogValidationTests(unittest.TestCase):
                             "Path": ".npmrc",
                             "Content": "registry=https://registry.npmjs.org/\n",
                         },
+=======
+                "archive-ingress-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "bash",
+                        "args": {"command": "echo ok"},
+>>>>>>> e00f1be ([test-writer] test(archive-ingress-guard): add header-only archive guard tests)
                     },
                 ),
             }
