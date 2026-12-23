@@ -165,7 +165,7 @@ func stripComments(line, ext string, state *string) string {
 	b.WriteString(line[last:])
 	return b.String()
 }
-func analyzePatch(patch, p string) (newA, oldA, skips int, shebang bool) {
+func analyzePatch(patch, p string) (newA, oldA, addedA, skips int, shebang bool) {
 	trimmed := strings.TrimSuffix(patch, "\n")
 	if trimmed == "" {
 		return
@@ -181,6 +181,9 @@ func analyzePatch(patch, p string) (newA, oldA, skips int, shebang bool) {
 				code := stripComments(raw, ext, &newSt)
 				if assertionRe.MatchString(code) {
 					newA++
+					if tag == '+' {
+						addedA++
+					}
 				}
 				if tag == '+' && skipMarkerRe.MatchString(code) {
 					skips++
@@ -221,7 +224,7 @@ func validateTestWriter(commits []CommitInfo, baseToT, tToHead []ChangedFile, po
 		if bucket != "test" {
 			continue
 		}
-		newA, oldA, skips, shebang := analyzePatch(cf.Patch, p)
+		newA, _, addedA, skips, shebang := analyzePatch(cf.Patch, p)
 		if skips > 0 {
 			return fail(fmt.Sprintf("[test-writer] added skip marker in '%s'", p))
 		}
@@ -234,7 +237,7 @@ func validateTestWriter(commits []CommitInfo, baseToT, tToHead []ChangedFile, po
 				execTests++
 			}
 		}
-		addedAsserts += newA - oldA
+		addedAsserts += addedA
 	}
 	if execTests < 1 {
 		return fail("[test-writer] must touch >= 1 executable test file")
@@ -252,7 +255,7 @@ func validateTestWriter(commits []CommitInfo, baseToT, tToHead []ChangedFile, po
 			return fail(fmt.Sprintf("post-[test-writer] %s test file '%s'", verb, firstNonEmpty(prev, p)))
 		}
 		if tSet[p] || tSet[prev] {
-			newA, oldA, skips, _ := analyzePatch(cf.Patch, p)
+			newA, oldA, _, skips, _ := analyzePatch(cf.Patch, p)
 			if skips > 0 {
 				return fail(fmt.Sprintf("post-[test-writer] added skip marker in '%s'", p))
 			}

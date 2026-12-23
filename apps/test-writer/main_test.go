@@ -319,3 +319,131 @@ func TestSDKAppContract(t *testing.T) {
 	a := newApp()
 	sdktest.RunContract(t, a, appMeta(), "app.json", appServeOpts(a)...)
 }
+
+func makeChangedFile(p string, added, removed []string) ChangedFile {
+	raw := makePatch(p, added, removed)
+	return ChangedFile{
+		Path:      p,
+		Additions: len(added),
+		Status:    "modified",
+		Patch:     raw["patch"].(string),
+	}
+}
+
+func TestValidateTestWriterAddedAssertions(t *testing.T) {
+	twSHA := strings.Repeat("a", 40)
+	baseSHA := strings.Repeat("0", 40)
+	headSHA := strings.Repeat("b", 40)
+	baseCommits := []CommitInfo{
+		{SHA: twSHA, Message: "[test-writer] update tests", Parents: []string{baseSHA}},
+		{SHA: headSHA, Message: "feat: implement", Parents: []string{twSHA}},
+	}
+
+	cases := []struct {
+		name               string
+		baseToT            []ChangedFile
+		tToHead            []ChangedFile
+		wantValid          bool
+		wantAddedAsserts   int
+		wantReasonExact    string
+		wantReasonContains string
+	}{
+		{
+			name: "deletes more assertions than it adds",
+			baseToT: []ChangedFile{
+				makeChangedFile(
+					"tests/test_example.py",
+					[]string{"assert new_1 == 1", "assert new_2 == 2"},
+					[]string{"assert old_1 == 1", "assert old_2 == 2", "assert old_3 == 3", "assert old_4 == 4", "assert old_5 == 5"},
+				),
+			},
+			wantValid:        true,
+			wantAddedAsserts: 2,
+		},
+		{
+			name: "removes assertions with zero added",
+			baseToT: []ChangedFile{
+				makeChangedFile(
+					"tests/test_example.py",
+					[]string{"pass"},
+					[]string{"assert old_1 == 1", "assert old_2 == 2", "assert old_3 == 3"},
+				),
+			},
+			wantValid:       false,
+			wantReasonExact: "[test-writer] must add >= 1 non-commented assertion",
+		},
+		{
+			name: "post-test-writer commit decreases assertions",
+			baseToT: []ChangedFile{
+				makeChangedFile(
+					"tests/test_example.py",
+					[]string{"def test_ok():", "    assert 1 == 1"},
+					nil,
+				),
+			},
+			tToHead: []ChangedFile{
+				makeChangedFile(
+					"tests/test_example.py",
+					[]string{"    pass"},
+					[]string{"    assert 1 == 1"},
+				),
+			},
+			wantValid:          false,
+			wantReasonContains: "post-[test-writer] decreased assertions",
+		},
+		{
+			name: "context line assertion does not satisfy zero added assertions",
+			baseToT: []ChangedFile{
+				{
+					Path:      "tests/test_example.py",
+					Additions: 1,
+					Status:    "modified",
+					Patch: strings.Join([]string{
+						"@@ -1,2 +1,2 @@",
+						"     assert 1 == 1",
+						"-    assert old_1 == 1",
+						"+    pass",
+					}, "\n"),
+				},
+			},
+			wantValid:       false,
+			wantReasonExact: "[test-writer] must add >= 1 non-commented assertion",
+		},
+		{
+			name: "counts only added assertions when context line has assertion",
+			baseToT: []ChangedFile{
+				{
+					Path:      "tests/test_example.py",
+					Additions: 1,
+					Status:    "modified",
+					Patch: strings.Join([]string{
+						"@@ -1,2 +1,2 @@",
+						"     assert 1 == 1",
+						"-    assert old_1 == 1",
+						"+    assert new_1 == 1",
+					}, "\n"),
+				},
+			},
+			wantValid:        true,
+			wantAddedAsserts: 1,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := validateTestWriter(baseCommits, tc.baseToT, tc.tToHead, nil)
+			if got.Valid != tc.wantValid {
+				t.Fatalf("Valid = %v, want %v (reason=%q added=%d)", got.Valid, tc.wantValid, got.Reason, got.AddedAssertions)
+			}
+			if tc.wantValid && got.AddedAssertions != tc.wantAddedAsserts {
+				t.Fatalf("AddedAssertions = %d, want %d", got.AddedAssertions, tc.wantAddedAsserts)
+			}
+			if tc.wantReasonExact != "" && got.Reason != tc.wantReasonExact {
+				t.Fatalf("Reason = %q, want %q", got.Reason, tc.wantReasonExact)
+			}
+			if tc.wantReasonContains != "" && !strings.Contains(got.Reason, tc.wantReasonContains) {
+				t.Fatalf("Reason = %q, want substring %q", got.Reason, tc.wantReasonContains)
+			}
+		})
+	}
+}
