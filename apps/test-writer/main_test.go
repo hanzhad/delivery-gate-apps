@@ -391,6 +391,42 @@ func TestValidateTestWriterAddedAssertions(t *testing.T) {
 			wantValid:          false,
 			wantReasonContains: "post-[test-writer] decreased assertions",
 		},
+		{
+			name: "context line assertion does not satisfy zero added assertions",
+			baseToT: []ChangedFile{
+				{
+					Path:      "tests/test_example.py",
+					Additions: 1,
+					Status:    "modified",
+					Patch: strings.Join([]string{
+						"@@ -1,2 +1,2 @@",
+						"     assert 1 == 1",
+						"-    assert old_1 == 1",
+						"+    pass",
+					}, "\n"),
+				},
+			},
+			wantValid:       false,
+			wantReasonExact: "[test-writer] must add >= 1 non-commented assertion",
+		},
+		{
+			name: "counts only added assertions when context line has assertion",
+			baseToT: []ChangedFile{
+				{
+					Path:      "tests/test_example.py",
+					Additions: 1,
+					Status:    "modified",
+					Patch: strings.Join([]string{
+						"@@ -1,2 +1,2 @@",
+						"     assert 1 == 1",
+						"-    assert old_1 == 1",
+						"+    assert new_1 == 1",
+					}, "\n"),
+				},
+			},
+			wantValid:        true,
+			wantAddedAsserts: 1,
+		},
 	}
 
 	for _, tc := range cases {
