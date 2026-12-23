@@ -11,6 +11,8 @@ func TestReviewOptionBypassCasesAsk(t *testing.T) {
 		{name: "wsl_distribution_user_eq_0_sh_c", cmd: `wsl --distribution Ubuntu --user=0 -- sh -c "id"`},
 		{name: "bash_o_pipefail_c_sudo", cmd: `bash -o pipefail -c 'sudo cat /etc/shadow'`},
 		{name: "bash_c_o_errexit_sudo", cmd: `bash -c -o errexit 'sudo cat /etc/shadow'`},
+		{name: "bash_eo_pipefail_c_sudo", cmd: `bash -eo pipefail -c 'sudo cat /etc/shadow'`},
+		{name: "bash_co_errexit_sudo", cmd: `bash -co errexit 'sudo cat /etc/shadow'`},
 		{name: "bash_incomplete_o", cmd: "bash -o"},
 		{name: "wsl_incomplete_d", cmd: "wsl -d"},
 	}

@@ -238,13 +238,17 @@ func evalSegment(toks []string, single bool, info cmdInfo, cfg guardConfig, dept
 				}
 				break
 			}
-			if a == "-o" || a == "+o" || a == "-O" || a == "+O" {
-				if i+1 >= len(args) {
-					return "confirm shell command with incomplete option"
+			if len(a) > 1 && (a[0] == '-' || a[0] == '+') {
+				for _, r := range a[1:] {
+					if a[0] == '-' && r == 'c' {
+						foundC = true
+					} else if r == 'o' || r == 'O' {
+						if i+1 >= len(args) {
+							return "confirm shell command with incomplete option"
+						}
+						i++
+					}
 				}
-				i++
-			} else if len(a) > 1 && (a[0] == '-' || a[0] == '+') {
-				foundC = foundC || (a[0] == '-' && strings.ContainsRune(a[1:], 'c'))
 			} else if foundC {
 				return evalCommand(a, cfg, depth+1)
 			} else {
