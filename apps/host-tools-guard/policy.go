@@ -191,7 +191,7 @@ func hasEvalObfuscation(cmd string) bool {
 }
 
 func hasIncompleteWrapperFlag(cmd string) bool {
-	parts := strings.FieldsFunc(strings.ToLower(cmd), func(r rune) bool {
+	parts := strings.FieldsFunc(cmd, func(r rune) bool {
 		return r == ';' || r == '|' || r == '&' || r == '\n'
 	})
 	for _, p := range parts {
@@ -201,10 +201,16 @@ func hasIncompleteWrapperFlag(cmd string) bool {
 		}
 		bin := baseNameLower(fields[0])
 		last := fields[len(fields)-1]
-		if (last == "-o" || last == "--rcfile" || last == "--init-file") && posixShells[bin] {
-			return true
+		lowLast := strings.ToLower(last)
+		if posixShells[bin] {
+			if lowLast == "--rcfile" || lowLast == "--init-file" {
+				return true
+			}
+			if len(last) > 1 && (last[0] == '-' || last[0] == '+') && !strings.HasPrefix(last, "--") && strings.ContainsAny(last[1:], "oO") {
+				return true
+			}
 		}
-		if (last == "-d" || last == "-u" || last == "--user" || last == "--distribution" || last == "--cd" || last == "--shell-type" || last == "--distribution-id") && bin == "wsl" {
+		if (lowLast == "-d" || lowLast == "-u" || lowLast == "--user" || lowLast == "--distribution" || lowLast == "--cd" || lowLast == "--shell-type" || lowLast == "--distribution-id") && bin == "wsl" {
 			return true
 		}
 	}
