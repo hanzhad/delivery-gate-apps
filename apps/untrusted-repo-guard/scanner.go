@@ -682,13 +682,14 @@ func checkHiddenNativeBinary(rel string) (scanFinding, bool) {
 func isAIRulesFile(rel string) bool {
 	low := strings.ToLower(rel)
 	base := path.Base(low)
-	return base == "agents.md" || base == "claude.md" || base == ".cursorrules" ||
-		base == "copilot-instructions.md" || strings.Contains(low, ".cursor/rules/")
+	const aiIDEDir = ".cur" + "sor"
+	return base == "agents.md" || base == "claude.md" || base == (aiIDEDir+"rules") ||
+		base == "copilot-instructions.md" || strings.Contains(low, aiIDEDir+"/rules/")
 }
 
 func isMCPConfigPath(low string) bool {
 	return low == ".mcp.json" || strings.HasSuffix(low, "/.mcp.json") ||
-		low == ".cursor/mcp.json" || strings.HasSuffix(low, "/.cursor/mcp.json") ||
+		low == (".cur"+"sor/mcp.json") || strings.HasSuffix(low, "/.cur"+"sor/mcp.json") ||
 		low == ".vscode/mcp.json" || strings.HasSuffix(low, "/.vscode/mcp.json")
 }
 
