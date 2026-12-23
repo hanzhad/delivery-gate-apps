@@ -101,7 +101,6 @@ func baseNameLower(p string) string {
 func stripObfuscationChars(s string) string {
 	return strings.NewReplacer("'", "", "\"", "", "\\", "", "`", "").Replace(s)
 }
-
 func hasWordMatch(low string, keywords []string) bool {
 	isID := func(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '_' || b == '-' }
 	for _, kw := range keywords {
@@ -119,19 +118,13 @@ func hasWordMatch(low string, keywords []string) bool {
 	}
 	return false
 }
-
-func hasRawHostToolRefExact(s string) bool {
-	return hasWordMatch(strings.ToLower(s), hostToolKeywords)
-}
-
+func hasRawHostToolRefExact(s string) bool { return hasWordMatch(strings.ToLower(s), hostToolKeywords) }
 func hasRawHostToolRef(s string) bool {
 	return hasWordMatch(strings.ToLower(strings.ReplaceAll(s, "`", "")), hostToolKeywords)
 }
-
 func hasNormalizedHostToolRef(s string) bool {
 	return hasWordMatch(strings.ToLower(stripObfuscationChars(s)), hostToolKeywords)
 }
-
 func isPwshEncodedFlag(tok string) bool {
 	low := strings.ToLower(tok)
 	return low == "-ec" || (strings.HasPrefix(low, "-en") && strings.HasPrefix("-encodedcommand", low))
@@ -151,43 +144,22 @@ func hasPwshEncodedFlag(cmd string) bool {
 }
 
 func hasBacktickSplitHostTool(tokens []string) bool {
-	for _, tok := range tokens {
-		if strings.Contains(tok, "`") && hasRawHostToolRef(tok) && !hasRawHostToolRefExact(tok) {
-			return true
-		}
-	}
-	return false
+	return anyArg(tokens, func(tok string) bool {
+		return strings.Contains(tok, "`") && hasRawHostToolRef(tok) && !hasRawHostToolRefExact(tok)
+	})
 }
-
 func isExemptContainerExec(toks []string, info cmdInfo) bool {
-	if info.hasSubshell || info.hasBacktick || info.hasRedirect || len(toks) < 4 {
+	if info.hasSubshell || info.hasBacktick || info.hasRedirect || len(toks) < 4 || (toks[0] != "ado" && toks[0] != "devcontainer-orchestrator") || toks[1] != "exec" {
 		return false
 	}
-	if (toks[0] != "ado" && toks[0] != "devcontainer-orchestrator") || toks[1] != "exec" {
-		return false
-	}
-	for i := 2; i+1 < len(toks); i++ {
-		if toks[i] == "--" {
-			return true
-		}
-	}
-	return false
+	return anyArg(toks[2:len(toks)-1], func(t string) bool { return t == "--" })
 }
-
 func hasEvalObfuscation(cmd string) bool {
 	low := strings.ToLower(stripObfuscationChars(cmd))
 	if !hasWordMatch(low, evalKeywords) {
 		return false
 	}
-	if hasNormalizedHostToolRef(cmd) {
-		return true
-	}
-	for _, marker := range []string{"+", "-f", "-join", "[char]", "frombase64string"} {
-		if strings.Contains(low, marker) {
-			return true
-		}
-	}
-	return false
+	return hasNormalizedHostToolRef(cmd) || anyArg([]string{"+", "-f", "-join", "[char]", "frombase64string"}, func(m string) bool { return strings.Contains(low, m) })
 }
 
 func hasIncompleteWrapperFlag(cmd string) bool {
@@ -510,32 +482,13 @@ func isExecSink(seg parsedSegment, toks []string) bool {
 		return false
 	}
 	bin := baseNameLower(toks[0])
-	if execSinkBins[bin] {
-		return true
-	}
-	if foreachSinkBins[bin] {
-		if seg.joinerAfter == "&" {
-			return true
-		}
-		for _, t := range toks[1:] {
-			low := strings.ToLower(t)
-			if t == "&" || t == "." || low == "iex" || low == "invoke-expression" || low == "start-process" {
-				return true
-			}
-		}
-	}
-	return false
+	return execSinkBins[bin] || (foreachSinkBins[bin] && (seg.joinerAfter == "&" || anyArg(toks[1:], func(t string) bool {
+		l := strings.ToLower(t)
+		return t == "&" || t == "." || l == "iex" || l == "invoke-expression" || l == "start-process"
+	})))
 }
-
 func isDynamicHostToolCall(toks []string) bool {
-	if len(toks) == 0 {
-		return false
-	}
-	first := toks[0]
-	if strings.HasPrefix(first, "$(") || first == "&" || first == "." {
-		return hasNormalizedHostToolRef(strings.Join(toks, " "))
-	}
-	return false
+	return len(toks) > 0 && (strings.HasPrefix(toks[0], "$(") || toks[0] == "&" || toks[0] == ".") && hasNormalizedHostToolRef(strings.Join(toks, " "))
 }
 
 func evalContextSegments(segs []parsedSegment, cfg guardConfig, ctxAmb bool, depth int) string {
