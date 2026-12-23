@@ -9,22 +9,15 @@ import (
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-type destructiveCmdGuardApp struct {
-	initOptions map[string]any
-}
+type destructiveCmdGuardApp struct{ initOptions map[string]any }
 
 var (
 	_ sdk.Guard       = (*destructiveCmdGuardApp)(nil)
 	_ sdk.Initializer = (*destructiveCmdGuardApp)(nil)
 )
 
-func appMeta() sdk.AppMeta {
-	return sdk.AppMeta{Name: "destructive-cmd-guard", Version: "1.0.0"}
-}
-
-func newApp() *destructiveCmdGuardApp {
-	return &destructiveCmdGuardApp{}
-}
+func appMeta() sdk.AppMeta            { return sdk.AppMeta{Name: "destructive-cmd-guard", Version: "1.0.0"} }
+func newApp() *destructiveCmdGuardApp { return &destructiveCmdGuardApp{} }
 
 func (a *destructiveCmdGuardApp) Initialize(_ context.Context, params map[string]any) error {
 	if opts, ok := params["options"].(map[string]any); ok {
@@ -35,44 +28,20 @@ func (a *destructiveCmdGuardApp) Initialize(_ context.Context, params map[string
 
 func (a *destructiveCmdGuardApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
 	_, args := unwrapMCPTool(strings.TrimSpace(strVal(params["tool_name"])), mapVal(params["args"]))
-	if reason := evaluateParams(params, args); reason != "" {
-		return sdk.GuardDenyResult("destructive-cmd-guard: " + reason), nil
+	for _, key := range []string{"command", "cmd", "command_line", "CommandLine", "script", "commands"} {
+		if r := checkCandidate(args[key], false); r != "" {
+			return sdk.GuardDenyResult("destructive-cmd-guard: " + r), nil
+		}
+	}
+	for _, raw := range []any{args["argv"], params["tokens"]} {
+		if r := checkCandidate(raw, true); r != "" {
+			return sdk.GuardDenyResult("destructive-cmd-guard: " + r), nil
+		}
+	}
+	if r := checkCandidate(mapVal(params["context"])["exec_pipeline"], false); r != "" {
+		return sdk.GuardDenyResult("destructive-cmd-guard: " + r), nil
 	}
 	return sdk.GuardResult{}, nil
-}
-
-func evaluateParams(params, args map[string]any) string {
-	stringKeys := []string{"command", "cmd", "command_line", "CommandLine", "script"}
-	for _, key := range stringKeys {
-		if raw, ok := args[key]; ok {
-			if reason := checkCandidate(raw, false); reason != "" {
-				return reason
-			}
-		}
-	}
-	if raw, ok := args["commands"]; ok {
-		if reason := checkCandidate(raw, false); reason != "" {
-			return reason
-		}
-	}
-	if raw, ok := args["argv"]; ok {
-		if reason := checkCandidate(raw, true); reason != "" {
-			return reason
-		}
-	}
-	if raw, ok := params["tokens"]; ok {
-		if reason := checkCandidate(raw, true); reason != "" {
-			return reason
-		}
-	}
-	if ctxMap := mapVal(params["context"]); len(ctxMap) > 0 {
-		if raw, ok := ctxMap["exec_pipeline"]; ok {
-			if reason := checkCandidate(raw, false); reason != "" {
-				return reason
-			}
-		}
-	}
-	return ""
 }
 
 func checkCandidate(raw any, isArgv bool) string {
@@ -83,9 +52,9 @@ func checkCandidate(raw any, isArgv bool) string {
 		if isArgv {
 			return detectCatastrophicTokens(v, 0)
 		}
-		for _, item := range v {
-			if reason := detectCatastrophicCommand(item, 0); reason != "" {
-				return reason
+		for _, s := range v {
+			if r := detectCatastrophicCommand(s, 0); r != "" {
+				return r
 			}
 		}
 	case []any:
@@ -95,14 +64,7 @@ func checkCandidate(raw any, isArgv bool) string {
 				toks = append(toks, s)
 			}
 		}
-		if isArgv {
-			return detectCatastrophicTokens(toks, 0)
-		}
-		for _, item := range toks {
-			if reason := detectCatastrophicCommand(item, 0); reason != "" {
-				return reason
-			}
-		}
+		return checkCandidate(toks, isArgv)
 	}
 	return ""
 }
@@ -123,7 +85,6 @@ func unwrapMCPTool(toolName string, args map[string]any) (string, map[string]any
 
 func mapVal(v any) map[string]any { m, _ := v.(map[string]any); return m }
 func strVal(v any) string         { s, _ := v.(string); return s }
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {
@@ -132,5 +93,4 @@ func firstNonEmpty(vals ...string) string {
 	}
 	return ""
 }
-
 func main() { os.Exit(sdk.RunCLI(newApp(), appMeta(), os.Args[1:], os.Stdin, os.Stdout)) }
