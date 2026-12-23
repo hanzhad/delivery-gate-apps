@@ -548,11 +548,89 @@ func isHereStringEnd(s string, i int, delim byte) bool {
 	return s[i] == delim && i+1 < len(s) && s[i+1] == '@' && i > 0 && (s[i-1] == '\n' || s[i-1] == '\r')
 }
 
+type quoteScanner struct {
+	quote   int
+	escaped bool
+	isPS    bool
+}
+
+// step advances over s[i] (and optionally s[i+1]) for quote/escape tracking.
+// Returns (nextIndex, consumed, emitRaw, closedQuote).
+func (q *quoteScanner) step(s string, i int) (int, bool, bool, bool) {
+	ch := s[i]
+	if q.escaped {
+		q.escaped = false
+		return i, true, q.quote == quoteNone, false
+	}
+	switch q.quote {
+	case quoteHereSingle:
+		if isHereStringEnd(s, i, '\'') {
+			q.quote = quoteNone
+			return i + 1, true, false, true
+		}
+		return i, true, false, false
+	case quoteHereDouble:
+		if ((ch == '\\' && !q.isPS) || (ch == '`' && q.isPS)) && i+1 < len(s) {
+			q.escaped = true
+			return i, true, false, false
+		}
+		if isHereStringEnd(s, i, '"') {
+			q.quote = quoteNone
+			return i + 1, true, false, true
+		}
+		return i, true, false, false
+	case quoteSingle:
+		if ch == '\'' {
+			if i+1 < len(s) && s[i+1] == '\'' {
+				return i + 1, true, false, false
+			}
+			q.quote = quoteNone
+			return i, true, false, true
+		}
+		return i, true, false, false
+	case quoteDouble:
+		if (ch == '\\' && !q.isPS) || (ch == '`' && q.isPS) {
+			q.escaped = true
+			return i, true, false, false
+		}
+		if ch == '"' {
+			q.quote = quoteNone
+			return i, true, false, true
+		}
+		return i, true, false, false
+	}
+	if ch == '\\' && !q.isPS {
+		q.escaped = true
+		return i, true, true, false
+	}
+	if q.isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
+		q.escaped = true
+		return i, true, false, false
+	}
+	if q.isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
+		if s[i+1] == '\'' {
+			q.quote = quoteHereSingle
+		} else {
+			q.quote = quoteHereDouble
+		}
+		return i + 1, true, false, false
+	}
+	if ch == '\'' {
+		q.quote = quoteSingle
+		return i, true, false, false
+	}
+	if ch == '"' {
+		q.quote = quoteDouble
+		return i, true, false, false
+	}
+	return i, false, true, false
+}
+
 func splitShellStatements(s string, isPS bool) []string {
 	var parts []string
 	var cur strings.Builder
-	quote := quoteNone
-	escaped := false
+	var qs quoteScanner
+	qs.isPS = isPS
 	flush := func() {
 		if t := strings.TrimSpace(cur.String()); t != "" {
 			parts = append(parts, t)
@@ -560,90 +638,13 @@ func splitShellStatements(s string, isPS bool) []string {
 		cur.Reset()
 	}
 	for i := 0; i < len(s); i++ {
+		next, consumed, _, _ := qs.step(s, i)
+		if consumed {
+			cur.WriteString(s[i : next+1])
+			i = next
+			continue
+		}
 		ch := s[i]
-		if escaped {
-			cur.WriteByte(ch)
-			escaped = false
-			continue
-		}
-		if quote == quoteHereSingle {
-			cur.WriteByte(ch)
-			if isHereStringEnd(s, i, '\'') {
-				i++
-				cur.WriteByte('@')
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteHereDouble {
-			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
-				cur.WriteByte(ch)
-				escaped = true
-				continue
-			}
-			cur.WriteByte(ch)
-			if isHereStringEnd(s, i, '"') {
-				i++
-				cur.WriteByte('@')
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteSingle {
-			cur.WriteByte(ch)
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					i++
-					cur.WriteByte('\'')
-					continue
-				}
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteDouble {
-			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
-				cur.WriteByte(ch)
-				escaped = true
-				continue
-			}
-			cur.WriteByte(ch)
-			if ch == '"' {
-				quote = quoteNone
-			}
-			continue
-		}
-		if ch == '\\' && !isPS {
-			cur.WriteByte(ch)
-			escaped = true
-			continue
-		}
-		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
-			cur.WriteByte(ch)
-			escaped = true
-			continue
-		}
-		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
-			if s[i+1] == '\'' {
-				quote = quoteHereSingle
-			} else {
-				quote = quoteHereDouble
-			}
-			cur.WriteByte(ch)
-			i++
-			cur.WriteByte(s[i])
-			continue
-		}
-		if ch == '\'' {
-			quote = quoteSingle
-			cur.WriteByte(ch)
-			continue
-		}
-		if ch == '"' {
-			quote = quoteDouble
-			cur.WriteByte(ch)
-			continue
-		}
 		if ch == ';' || ch == '\n' || ch == '\r' {
 			flush()
 			continue
@@ -855,90 +856,20 @@ func trimOuterQuotes(s string) string {
 func stripQuoted(s string, isPS bool) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	quote := quoteNone
-	escaped := false
+	qs := quoteScanner{isPS: isPS}
 	for i := 0; i < len(s); i++ {
-		ch := s[i]
-		if escaped {
-			if quote == quoteNone {
-				b.WriteByte(ch)
-			}
-			escaped = false
-			continue
-		}
-		if quote == quoteHereSingle {
-			if isHereStringEnd(s, i, '\'') {
-				i++
-				quote = quoteNone
+		prev := qs.quote
+		next, consumed, emitRaw, closed := qs.step(s, i)
+		if consumed {
+			if emitRaw {
+				b.WriteByte(s[i])
+			} else if closed || (prev == quoteNone && qs.quote != quoteNone) {
 				b.WriteByte(' ')
 			}
+			i = next
 			continue
 		}
-		if quote == quoteHereDouble {
-			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
-				escaped = true
-				continue
-			}
-			if isHereStringEnd(s, i, '"') {
-				i++
-				quote = quoteNone
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if quote == quoteSingle {
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					i++
-					continue
-				}
-				quote = quoteNone
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if quote == quoteDouble {
-			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
-				escaped = true
-				continue
-			}
-			if ch == '"' {
-				quote = quoteNone
-				b.WriteByte(' ')
-			}
-			continue
-		}
-		if ch == '\\' && !isPS {
-			escaped = true
-			b.WriteByte(ch)
-			continue
-		}
-		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
-			i++
-			b.WriteByte(' ')
-			continue
-		}
-		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
-			if s[i+1] == '\'' {
-				quote = quoteHereSingle
-			} else {
-				quote = quoteHereDouble
-			}
-			i++
-			b.WriteByte(' ')
-			continue
-		}
-		if ch == '\'' {
-			quote = quoteSingle
-			b.WriteByte(' ')
-			continue
-		}
-		if ch == '"' {
-			quote = quoteDouble
-			b.WriteByte(' ')
-			continue
-		}
-		b.WriteByte(ch)
+		b.WriteByte(s[i])
 	}
 	return b.String()
 }
@@ -946,93 +877,15 @@ func stripQuoted(s string, isPS bool) string {
 func splitUnquotedPipes(s string, isPS bool) []string {
 	var parts []string
 	var cur strings.Builder
-	quote := quoteNone
-	escaped := false
+	qs := quoteScanner{isPS: isPS}
 	for i := 0; i < len(s); i++ {
+		next, consumed, _, _ := qs.step(s, i)
+		if consumed {
+			cur.WriteString(s[i : next+1])
+			i = next
+			continue
+		}
 		ch := s[i]
-		if escaped {
-			cur.WriteByte(ch)
-			escaped = false
-			continue
-		}
-		if quote == quoteHereSingle {
-			cur.WriteByte(ch)
-			if isHereStringEnd(s, i, '\'') {
-				i++
-				cur.WriteByte('@')
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteHereDouble {
-			if ((ch == '\\' && !isPS) || (ch == '`' && isPS)) && i+1 < len(s) {
-				cur.WriteByte(ch)
-				escaped = true
-				continue
-			}
-			cur.WriteByte(ch)
-			if isHereStringEnd(s, i, '"') {
-				i++
-				cur.WriteByte('@')
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteSingle {
-			cur.WriteByte(ch)
-			if ch == '\'' {
-				if i+1 < len(s) && s[i+1] == '\'' {
-					i++
-					cur.WriteByte('\'')
-					continue
-				}
-				quote = quoteNone
-			}
-			continue
-		}
-		if quote == quoteDouble {
-			if (ch == '\\' && !isPS) || (ch == '`' && isPS) {
-				cur.WriteByte(ch)
-				escaped = true
-				continue
-			}
-			cur.WriteByte(ch)
-			if ch == '"' {
-				quote = quoteNone
-			}
-			continue
-		}
-		if ch == '\\' && !isPS {
-			cur.WriteByte(ch)
-			escaped = true
-			continue
-		}
-		if isPS && ch == '`' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"' || s[i+1] == '`') {
-			cur.WriteByte(ch)
-			escaped = true
-			continue
-		}
-		if isPS && ch == '@' && i+1 < len(s) && (s[i+1] == '\'' || s[i+1] == '"') {
-			if s[i+1] == '\'' {
-				quote = quoteHereSingle
-			} else {
-				quote = quoteHereDouble
-			}
-			cur.WriteByte(ch)
-			i++
-			cur.WriteByte(s[i])
-			continue
-		}
-		if ch == '\'' {
-			quote = quoteSingle
-			cur.WriteByte(ch)
-			continue
-		}
-		if ch == '"' {
-			quote = quoteDouble
-			cur.WriteByte(ch)
-			continue
-		}
 		if ch == '|' {
 			if i+1 < len(s) && s[i+1] == '|' {
 				cur.WriteString("||")
