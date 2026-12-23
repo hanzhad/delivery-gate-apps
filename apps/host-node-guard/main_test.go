@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"testing"
 
@@ -459,6 +460,72 @@ func TestStdioGuardEvalProtocol(t *testing.T) {
 	_ = inW.Close()
 	if err := <-errCh; err != nil {
 		t.Fatalf("sdk.Serve exited with error: %v", err)
+	}
+}
+
+func TestDefaultExemptToolsIncludeShellExec(t *testing.T) {
+	want := []string{"exec", "slot_exec", "shell_exec"}
+	codeSet := mapSet(defaultExemptTools, func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
+	for _, tool := range want {
+		if !codeSet[tool] {
+			t.Fatalf("defaultExemptTools = %v, missing %q", defaultExemptTools, tool)
+		}
+	}
+
+	raw, err := os.ReadFile("app.json")
+	if err != nil {
+		t.Fatalf("read app.json: %v", err)
+	}
+	var manifest struct {
+		Agent struct {
+			OptionsSchema struct {
+				Properties struct {
+					ExemptTools struct {
+						Default []string `json:"default"`
+					} `json:"exempt_tools"`
+				} `json:"properties"`
+			} `json:"options_schema"`
+		} `json:"agent"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("unmarshal app.json: %v", err)
+	}
+	schemaSet := mapSet(manifest.Agent.OptionsSchema.Properties.ExemptTools.Default, func(s string) string { return strings.ToLower(strings.TrimSpace(s)) })
+	for _, tool := range want {
+		if !schemaSet[tool] {
+			t.Fatalf("app.json exempt_tools.default = %v, missing %q", manifest.Agent.OptionsSchema.Properties.ExemptTools.Default, tool)
+		}
+	}
+}
+
+func TestShellExecExemptWhileHostExecStaysGuarded(t *testing.T) {
+	for _, mode := range []string{"ask", "deny"} {
+		for _, exemptTool := range []string{"exec", "slot_exec", "shell_exec"} {
+			res := evalGuard(t, map[string]any{
+				"tool_name": exemptTool,
+				"tokens":    []string{"node", "index.js"},
+				"args":      map[string]any{"command": "node index.js"},
+				"options":   map[string]any{"mode": mode},
+			})
+			assertAllowed(t, exemptTool+"/"+mode, res)
+		}
+
+		for _, hostTool := range []struct {
+			name   string
+			argKey string
+		}{
+			{name: "Bash", argKey: "command"},
+			{name: "run_command", argKey: "CommandLine"},
+			{name: "Shell", argKey: "command"},
+		} {
+			res := evalGuard(t, map[string]any{
+				"tool_name": hostTool.name,
+				"tokens":    []string{"node", "index.js"},
+				"args":      map[string]any{hostTool.argKey: "node index.js"},
+				"options":   map[string]any{"mode": mode},
+			})
+			assertDecisionAction(t, hostTool.name+"/"+mode, res, mode)
+		}
 	}
 }
 

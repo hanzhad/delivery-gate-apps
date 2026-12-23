@@ -679,7 +679,7 @@
       "readme": "apps/host-node-guard/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/host-node-guard/app.json",
-      "manifest_sha256": "84c091aa00c8301fdafdb459999a4c722982b8a0e3d77e01ca34c948970cf8d0",
+      "manifest_sha256": "e9efbc893c2ca8eaa84da57bf5e71e9fd84040a75e9c05ab428a693bd7f2663d",
       "files": {
         "AGENTS.md": "0f834d6c0087d052f9d7bacc8c66dc432b897f3969ad96c661d4a977670c7d68"
       },

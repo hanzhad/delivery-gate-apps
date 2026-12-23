@@ -14,7 +14,7 @@ const maxNestDepth = 8
 
 var (
 	defaultBinaries    = []string{"node", "npm", "npx", "yarn", "pnpm", "bun", "deno"}
-	defaultExemptTools = []string{"exec", "slot_exec"}
+	defaultExemptTools = []string{"exec", "slot_exec", "shell_exec"}
 	hostExecTools      = toSet("bash run_command shell sh zsh terminal run_shell run_shell_command execute_command exec_command powershell pwsh cmd")
 	nestedShells       = toSet("sh bash zsh dash pwsh powershell cmd")
 	wrapperValFlags    = map[string]map[string]bool{
