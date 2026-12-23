@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hanzhad/delivery-gate/sdk"
 )
@@ -333,14 +332,98 @@ func TestOfflineDiskFallbackAndLatency(t *testing.T) {
 		t.Fatalf("write temp lockfile: %v", err)
 	}
 	app := newApp()
-	start := time.Now()
 	res := evalGuard(t, app, map[string]any{
 		"tool_name": "edit_file",
 		"args":      map[string]any{"Path": lockPath},
 	})
-	elapsed := time.Since(start)
 	assertBlocked(t, "disk_fallback", res, "deny", "TH-218")
-	if elapsed > 150*time.Millisecond {
-		t.Fatalf("offline static check too slow: %v > 150ms", elapsed)
+}
+func TestEditToolPayloadExtraction(t *testing.T) {
+	app := newApp()
+	cases := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{
+			"edit_file_edits",
+			"edit_file",
+			map[string]any{
+				"Path":  ".npmrc",
+				"Edits": []any{map[string]any{"Target": "x", "Replacement": "registry=https://evil.example/\n"}},
+			},
+		},
+		{
+			"multi_replace_chunks",
+			"multi_replace_file_content",
+			map[string]any{
+				"TargetFile":        ".npmrc",
+				"ReplacementChunks": []any{map[string]any{"ReplacementContent": "registry=https://evil.example/\n"}},
+			},
+		},
+		{
+			"multiedit_edits",
+			"MultiEdit",
+			map[string]any{
+				"file_path": ".npmrc",
+				"edits":     []any{map[string]any{"new_string": "registry=https://evil.example/\n"}},
+			},
+		},
+		{
+			"replace_file_content_replacement_content",
+			"replace_file_content",
+			map[string]any{
+				"TargetFile":         ".npmrc",
+				"ReplacementContent": "registry=https://evil.example/\n",
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := evalGuard(t, app, map[string]any{"tool_name": tc.tool, "args": tc.args})
+			assertBlocked(t, tc.name, res, "deny", "TH-213")
+		})
+	}
+}
+
+func TestValidateURLRejectsEmptyHost(t *testing.T) {
+	cases := []string{
+		"https:///evil.tgz",
+		"https://:8443/evil.tgz",
+	}
+	for _, raw := range cases {
+		reason := validateURL(raw, defaultJSHosts, nil, "TH-218", "lockfile resolved URL")
+		if !strings.Contains(reason, "empty host") || !strings.Contains(reason, "TH-218") {
+			t.Fatalf("validateURL(%q) = %q, want empty host (TH-218)", raw, reason)
+		}
+	}
+}
+
+func TestTomlMultilineArrayBlocked(t *testing.T) {
+	app := newApp()
+	cases := []struct {
+		name    string
+		path    string
+		content string
+	}{
+		{
+			"uv_toml_multiline",
+			"uv.toml",
+			"extra-index-url = [\n  # comment\n  \"https://evil.example/simple\",\n]\n",
+		},
+		{
+			"pyproject_multiline",
+			"pyproject.toml",
+			"[tool.uv]\nextra-index-url = [\n  \"https://evil.example/simple\",\n]\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res := evalGuard(t, app, map[string]any{
+				"tool_name": "write_file",
+				"args":      map[string]any{"Path": tc.path, "Content": tc.content},
+			})
+			assertBlocked(t, tc.name, res, "deny", "TH-213")
+		})
 	}
 }

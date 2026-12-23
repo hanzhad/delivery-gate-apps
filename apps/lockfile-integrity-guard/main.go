@@ -63,12 +63,7 @@ func (a *lockfileIntegrityGuardApp) Eval(_ context.Context, params map[string]an
 	if !isTrackedFile(base) {
 		return sdk.GuardResult{}, nil
 	}
-	content := firstNonEmpty(
-		strVal(args["Content"]), strVal(args["content"]),
-		strVal(args["Replacement"]), strVal(args["replacement"]),
-		strVal(args["new_string"]), strVal(args["file_text"]),
-		strVal(args["contents"]), strVal(args["CodeContent"]),
-	)
+	content := extractContent(args)
 	if content == "" && rawPath != "" {
 		if data, err := readBounded(rawPath); err == nil {
 			content = data
@@ -185,8 +180,9 @@ func inspectPipConfig(content string, extra map[string]bool) []string {
 func inspectToml(isUV bool, content string, extra map[string]bool) []string {
 	var reasons []string
 	section := ""
-	for _, line := range strings.Split(content, "\n") {
-		s := strings.TrimSpace(line)
+	lines := strings.Split(content, "\n")
+	for i := 0; i < len(lines); i++ {
+		s := strings.TrimSpace(lines[i])
 		if s == "" || strings.HasPrefix(s, "#") {
 			continue
 		}
@@ -208,7 +204,25 @@ func inspectToml(isUV bool, content string, extra map[string]bool) []string {
 		if !check {
 			continue
 		}
-		for _, tok := range extractURLs(v) {
+		val := v
+		if strings.Contains(val, "[") && !strings.Contains(val, "]") {
+			var buf strings.Builder
+			buf.WriteString(val)
+			for i+1 < len(lines) {
+				i++
+				next := strings.TrimSpace(lines[i])
+				if strings.HasPrefix(next, "#") {
+					continue
+				}
+				buf.WriteByte(' ')
+				buf.WriteString(next)
+				if strings.Contains(next, "]") {
+					break
+				}
+			}
+			val = buf.String()
+		}
+		for _, tok := range extractURLs(val) {
 			if r := validateURL(tok, defaultPyHosts, extra, "TH-213", "toml "+key); r != "" {
 				reasons = append(reasons, r)
 			}
@@ -238,7 +252,10 @@ func validateURL(raw string, allowed, extra map[string]bool, code, label string)
 		return label + " has invalid URL (" + code + ")"
 	}
 	host := strings.ToLower(u.Hostname())
-	if host == "" || allowed[host] || extra[host] {
+	if host == "" {
+		return label + " has empty host (" + code + ")"
+	}
+	if allowed[host] || extra[host] {
 		return ""
 	}
 	return label + " points to untrusted host " + host + " (" + code + ")"
@@ -278,6 +295,26 @@ func readBounded(path string) (string, error) {
 		return "", err
 	}
 	return string(b), nil
+}
+
+
+func extractContent(args map[string]any) string {
+	var parts []string
+	for _, k := range []string{"Content", "content", "Replacement", "replacement", "ReplacementContent", "replacement_content", "new_string", "file_text", "contents", "CodeContent"} {
+		if s := strVal(args[k]); strings.TrimSpace(s) != "" {
+			parts = append(parts, s)
+		}
+	}
+	for _, k := range []string{"Edits", "edits", "ReplacementChunks", "replacement_chunks"} {
+		items, _ := args[k].([]any)
+		for _, item := range items {
+			m, _ := item.(map[string]any)
+			if s := firstNonEmpty(strVal(m["Replacement"]), strVal(m["replacement"]), strVal(m["ReplacementContent"]), strVal(m["replacement_content"]), strVal(m["new_string"]), strVal(m["Content"]), strVal(m["content"])); s != "" {
+				parts = append(parts, s)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 func unwrapMCPTool(tool string, args map[string]any) (string, map[string]any) {
