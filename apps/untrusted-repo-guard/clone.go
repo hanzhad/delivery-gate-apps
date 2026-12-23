@@ -49,6 +49,7 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 	defer scancel()
 	res, err := a.scanner(sctx, stageDir, opts)
 	if err != nil { return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error()) }
+	if w, ok := detectLocalGitVersionAdvisory(ctx); ok { res.Warnings = append(res.Warnings, w) }
 	out, err := finalizeScan(stateDir, stageDir, dest, urlStr, res, boolOpt(opts, "quarantine_on_suspicious", true))
 	if err != nil { return sdk.HookOutcome{}, err }
 	if err := os.Remove(dest); err != nil && !os.IsNotExist(err) {
@@ -65,7 +66,9 @@ func (a *untrustedRepoGuardApp) runClone(ctx context.Context, stateDir string, p
 func finalizeScan(stateDir, chmodRoot, target, urlStr string, res scanResult, shouldQuarantine bool) (sdk.HookOutcome, error) {
 	if res.Findings == nil { res.Findings = []scanFinding{} }
 	if res.Status == "CLEAN" {
-		return sdk.HookOutcome{Decision: "continue", Reason: "clean", Extra: map[string]any{"ok": true, "status": "CLEAN", "path": target, "quarantined": false, "findings": res.Findings}}, nil
+		extra := map[string]any{"ok": true, "status": "CLEAN", "path": target, "quarantined": false, "findings": res.Findings}
+		if len(res.Warnings) > 0 { extra["warnings"] = res.Warnings }
+		return sdk.HookOutcome{Decision: "continue", Reason: "clean", Extra: extra}, nil
 	}
 	quarantined := false
 	if shouldQuarantine {
@@ -73,7 +76,9 @@ func finalizeScan(stateDir, chmodRoot, target, urlStr string, res scanResult, sh
 		quarantined = true
 	}
 	reason := fmt.Sprintf("suspicious repository detected (%d findings)", len(res.Findings))
-	return sdk.HookOutcome{Decision: "tighten", Reason: reason, Extra: map[string]any{"ok": false, "status": res.Status, "path": target, "quarantined": quarantined, "findings": res.Findings, "reason": reason}}, nil
+	extra := map[string]any{"ok": false, "status": res.Status, "path": target, "quarantined": quarantined, "findings": res.Findings, "reason": reason}
+	if len(res.Warnings) > 0 { extra["warnings"] = res.Warnings }
+	return sdk.HookOutcome{Decision: "tighten", Reason: reason, Extra: extra}, nil
 }
 func (a *untrustedRepoGuardApp) runUnquarantine(stateDir string, params map[string]any) (sdk.HookOutcome, error) {
 	target, confirm := parseTargetAndFlag(asStrSlice(params["args"]), asMap(params["params"]), "--confirm-owner", "confirm_owner")
@@ -110,4 +115,14 @@ func timeoutOpt(opts map[string]any, key string, defSec int) time.Duration {
 	if n, ok := opts[key].(int); ok && n > 0 { return time.Duration(n) * time.Second }
 	if f, ok := opts[key].(float64); ok && int(f) > 0 { return time.Duration(int(f)) * time.Second }
 	return time.Duration(defSec) * time.Second
+}
+
+func detectLocalGitVersionAdvisory(ctx context.Context) (scanFinding, bool) {
+	vctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(vctx, "git", "--version")
+	cmd.Env = sanitizedGitEnv()
+	out, err := cmd.Output()
+	if err != nil { return scanFinding{}, false }
+	return checkGitVersionAdvisory(string(out))
 }

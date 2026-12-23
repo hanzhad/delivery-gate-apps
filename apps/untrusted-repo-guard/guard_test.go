@@ -198,11 +198,11 @@ func TestGuardCloneInterceptionGitGhAndMCP(t *testing.T) {
 			wantSub:  "delivery-gate app run untrusted-repo-guard clone",
 		},
 		{
-			name:     "ext protocol treated as untrusted",
+			name:     "ext protocol hard denied",
 			toolName: "Bash",
 			args:     map[string]any{"command": "git clone ext::sh -c id /tmp/out"},
 			tokens:   []string{"git", "clone", "ext::sh -c id", "/tmp/out"},
-			wantSub:  "delivery-gate app run untrusted-repo-guard clone",
+			wantSub:  "TH-104",
 		},
 		{
 			name:     "mcp project_clone repo arg",

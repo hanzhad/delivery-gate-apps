@@ -133,6 +133,15 @@
           "type": "integer",
           "default": 2097152,
           "description": "Maximum number of bytes read per file during static scanning."
+        },
+        "scan_profile": {
+          "type": "string",
+          "enum": [
+            "echelon1",
+            "echelon2"
+          ],
+          "default": "echelon1",
+          "description": "Static scan profile controlling which rule sets run."
         }
       }
     },
