@@ -158,6 +158,52 @@
         "session_transcript"
       ]
     },
+    "archive-ingress-guard": {
+      "version": "0.1.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Inspect archive headers before extraction to block zip-slip, escaping symlinks, hidden config entries, and archive bombs.",
+      "tags": [
+        "archive",
+        "zip-slip",
+        "supply-chain",
+        "host-security"
+      ],
+      "readme": "apps/archive-ingress-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/archive-ingress-guard/app.json",
+      "manifest_sha256": "2913eba89e556af8883cf03112a12c3f24065ec80938d0b83b00d1d78a06ff47",
+      "files": {
+        "AGENTS.md": "002b8dd538030927e09994feb3bb1941840f34f3bdb53a7c025c5162e987292b"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "archive-ingress-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "archive-ingress-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v0.1.0/archive-ingress-guard-0.1.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "archive-ingress-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "auto-review": {
       "version": "1.2.3",
       "api_version": 1,

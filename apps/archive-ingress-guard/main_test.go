@@ -124,7 +124,10 @@ func evalCmd(t *testing.T, cwd, cmd string, opts map[string]any) (string, string
 	if err != nil {
 		t.Fatalf("eval %q: %v", cmd, err)
 	}
-	return res.Decision, res.Reason
+	if res.Decision == nil {
+		return "", ""
+	}
+	return res.Decision.Action, res.Decision.Reason
 }
 
 func TestCleanArchivesAllowedAndNoDiskExtraction(t *testing.T) {
@@ -439,8 +442,14 @@ func TestUnwrapMCPToolWrapperKeys(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: eval error: %v", tc.name, err)
 		}
-		if res.Decision != "deny" {
-			t.Errorf("%s: got decision=%q reason=%q, want deny", tc.name, res.Decision, res.Reason)
+		action := ""
+		reason := ""
+		if res.Decision != nil {
+			action = res.Decision.Action
+			reason = res.Decision.Reason
+		}
+		if action != "deny" {
+			t.Errorf("%s: got decision=%q reason=%q, want deny", tc.name, action, reason)
 		}
 	}
 }
