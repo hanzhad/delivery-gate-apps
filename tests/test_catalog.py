@@ -71,6 +71,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "host-shell-exec-guard": REPO_ROOT / "apps" / "host-shell-exec-guard" / "main.go",
     "lockfile-integrity-guard": REPO_ROOT / "apps" / "lockfile-integrity-guard" / "main.go",
     "archive-ingress-guard": REPO_ROOT / "apps" / "archive-ingress-guard" / "main.go",
+    "destructive-cmd-guard": REPO_ROOT / "apps" / "destructive-cmd-guard" / "main.go",
 }
 DECLARATIVE_ASK_RULE_GUARD_APPS = frozenset({"ssh-guard", "secrets-guard", "host-tools-guard"})
 DECLARATIVE_BARRIER_GUARD_APPS = frozenset(
@@ -145,7 +146,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 30)
+        self.assertEqual(len(APP_ENTRYPOINTS), 31)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 6)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -495,6 +496,13 @@ class CatalogValidationTests(unittest.TestCase):
                     {
                         "tool_name": "bash",
                         "args": {"command": "echo ok"},
+                    },
+                ),
+                "destructive-cmd-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "bash",
+                        "args": {"command": "git status"},
                     },
                 ),
             }

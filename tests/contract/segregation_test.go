@@ -29,6 +29,7 @@ var expectedCatalogApps = []string{
 	"claude-code",
 	"coordinator-barrier",
 	"cursor",
+	"destructive-cmd-guard",
 	"diff-budget",
 	"downstream-remind",
 	"engine-self-protection",

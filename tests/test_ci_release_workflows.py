@@ -146,7 +146,7 @@ class TestCIAndReleaseWorkflows(unittest.TestCase):
             "ui-delivery",
         }
         app_manifests = sorted((REPO_ROOT / "apps").glob("*/app.json"))
-        self.assertEqual(len(app_manifests), 42, "Expected 42 apps under apps/*/app.json")
+        self.assertEqual(len(app_manifests), 43, "Expected 43 apps under apps/*/app.json")
         self.assertEqual(
             list((REPO_ROOT / "apps").rglob("*.py")),
             [],
