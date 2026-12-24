@@ -8,6 +8,9 @@
   "default_global_presets": [
     "host-security-basic"
   ],
+  "default_global_disabled_presets": [
+    "host-security-strict"
+  ],
   "default_apps": [
     "engine-self-protection",
     "github",
@@ -1855,6 +1858,7 @@
         "isolation"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/agent-devcontainers-github/README.md",
       "requires_apps": [
         "agent-devcontainers-orchestrator",
@@ -1876,6 +1880,7 @@
         "merge-checks"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/github-auto-review/README.md",
       "requires_apps": [
         "github",
@@ -1896,6 +1901,7 @@
         "starter"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/github-default/README.md",
       "requires_apps": [
         "github",
@@ -1915,6 +1921,7 @@
         "merge-checks"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/github-human-review/README.md",
       "requires_apps": [
         "github",
@@ -1936,6 +1943,7 @@
         "diff-size"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/github-strict/README.md",
       "requires_apps": [
         "github",
@@ -1959,6 +1967,7 @@
         "supply-chain"
       ],
       "default_global": true,
+      "default_global_disabled": false,
       "readme": "presets/host-security-basic/README.md",
       "requires_apps": [
         "engine-self-protection",
@@ -1986,6 +1995,7 @@
         "supply-chain"
       ],
       "default_global": false,
+      "default_global_disabled": true,
       "readme": "presets/host-security-strict/README.md",
       "requires_apps": [
         "engine-self-protection",
@@ -2013,6 +2023,7 @@
         "isolation"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/local-worktree-github/README.md",
       "requires_apps": [
         "local-worktree",
@@ -2034,6 +2045,7 @@
         "code-quality"
       ],
       "default_global": false,
+      "default_global_disabled": false,
       "readme": "presets/pr-slicing/README.md",
       "requires_apps": [
         "pr-slicing",
