@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "osv-pkg-guard",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "api_version": 1,
   "kind": "guard",
   "provides": [
@@ -66,18 +66,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/osv-pkg-guard-1.4.0-windows-amd64.zip",
-      "sha256": "f86e1144fe26e7832f0bd1b27735a1b4d520cc3c288c215911c864f491c4ff07",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/osv-pkg-guard-1.4.1-windows-amd64.zip",
+      "sha256": "640a9b6b01c6111100200b341550721dee9b2c7a34c60cbe5f1ebacd7416fc4d",
       "entrypoint": "osv-pkg-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/osv-pkg-guard-1.4.0-linux-amd64.tar.gz",
-      "sha256": "a4633e1f81fc7754678b47ce5d3f141bc352fe039235690596f95312e5dad077",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/osv-pkg-guard-1.4.1-linux-amd64.tar.gz",
+      "sha256": "a93b1c5a79c587e9e5f67c244dd4683d332eb6d4575fbdb64ee88aace18c7216",
       "entrypoint": "osv-pkg-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/osv-pkg-guard-1.4.0-darwin-arm64.tar.gz",
-      "sha256": "2ab0bdace3865e40f8dc1be57bd4060b00ab5acc2eb8c8bdaf93fe6e9c12dd63",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/osv-pkg-guard-1.4.1-darwin-arm64.tar.gz",
+      "sha256": "27806892de5d1ac27003cb59be630fe3567ed187774e40e13f4f4584e82e98f7",
       "entrypoint": "osv-pkg-guard"
     }
   },

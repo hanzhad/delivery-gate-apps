@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "ai-config-guard",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "api_version": 1,
   "kind": "guard",
   "provides": [
@@ -81,18 +81,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/ai-config-guard-1.4.0-windows-amd64.zip",
-      "sha256": "8f7ad266201bdff0a7b84580fbebeac66304a6c92a9064a656fdf28d8e2ef92f",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/ai-config-guard-1.4.1-windows-amd64.zip",
+      "sha256": "492aeb37b812f30ec78d0850f0e01e8cff482c4f97b40ab1ddc732e364b1a76b",
       "entrypoint": "ai-config-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/ai-config-guard-1.4.0-linux-amd64.tar.gz",
-      "sha256": "f80203b498431b83c545d8b2e3e4f5526f9cb3b576bc3e3d88c5b9c9f977062f",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/ai-config-guard-1.4.1-linux-amd64.tar.gz",
+      "sha256": "be27c88c2636759f002efef2f00c0329ee4133e2fabdb0f2968781dc0f9761e3",
       "entrypoint": "ai-config-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.0/ai-config-guard-1.4.0-darwin-arm64.tar.gz",
-      "sha256": "aabbfe393051b3f06369215b6938fa33f6d0beea93fdceb1ab5462126ad766b2",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/ai-config-guard-1.4.1-darwin-arm64.tar.gz",
+      "sha256": "9b287e09d5d50ad89a84638bf8fca8966dff3a5d2c1a72bd5cf2e33f414ce525",
       "entrypoint": "ai-config-guard"
     }
   },
