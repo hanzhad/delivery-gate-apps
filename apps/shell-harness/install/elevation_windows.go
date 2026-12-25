@@ -67,13 +67,7 @@ func defaultIsElevated() bool {
 }
 
 func quoteWinArg(s string) string {
-	if s == "" {
-		return `""`
-	}
-	if !strings.ContainsAny(s, " \t\"") {
-		return s
-	}
-	return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"`
+	return syscall.EscapeArg(s)
 }
 
 func defaultElevateSelf(binPath string, args []string) error {
