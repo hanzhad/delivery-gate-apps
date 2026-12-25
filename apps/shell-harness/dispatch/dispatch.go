@@ -181,7 +181,11 @@ func ExecNative(opts ExecOptions) int {
 		}
 	}
 	cmd := exec.Command(opts.Binary, opts.Argv...)
-	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Cwd, StripBypassEnv(opts.Env), opts.Stdin, opts.Stdout, stderr
+	env := opts.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = opts.Cwd, StripBypassEnv(env), opts.Stdin, opts.Stdout, stderr
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
