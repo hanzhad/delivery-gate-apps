@@ -36,6 +36,7 @@
       "slot_diff",
       "slot_park",
       "slot_put",
+      "slot_renew",
       "acquire",
       "release",
       "status",
@@ -48,7 +49,8 @@
       "glob",
       "diff",
       "park",
-      "put"
+      "put",
+      "renew"
     ],
     "mutating_tools": [
       "slot_write",
@@ -100,6 +102,7 @@
       "slot_diff",
       "slot_park",
       "slot_put",
+      "slot_renew",
       "acquire",
       "release",
       "status",
@@ -112,11 +115,30 @@
       "glob",
       "diff",
       "park",
-      "put"
+      "put",
+      "renew"
     ],
     "trigger_commands": [
       "devcontainer-orchestrator",
       "ado"
+    ],
+    "ask_rules": [
+      {
+        "action": "ask",
+        "target": "all_args",
+        "tools": [
+          "acquire",
+          "slot_acquire"
+        ],
+        "pattern": "(?i)^\\s*dedicated\\s*$",
+        "reason": "Dedicated slot acquisition requires owner approval"
+      },
+      {
+        "action": "ask",
+        "target": "exec",
+        "pattern": "(?is)(?:\\b(?:ado|devcontainer-orchestrator)\\b.*(?:--slot-class(?:=|\\s+)(?:\"[\\s]*dedicated[\\s]*\"|'[\\s]*dedicated[\\s]*'|dedicated(?:[\\s;&|]|$))|\"slot_class\"\\s*:\\s*\"\\s*dedicated\\s*\")|\"slot_class\"\\s*:\\s*\"\\s*dedicated\\s*\".*\\b(?:ado|devcontainer-orchestrator)\\b)",
+        "reason": "Dedicated slot acquisition requires owner approval"
+      }
     ],
     "needs_tickets": false
   },
