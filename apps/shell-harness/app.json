@@ -68,5 +68,6 @@
     "config_example": {
       "version": 4
     }
-  }
+  },
+  "artifacts": {}
 }

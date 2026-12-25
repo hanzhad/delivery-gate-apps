@@ -1409,6 +1409,37 @@
         "project"
       ]
     },
+    "shell-harness": {
+      "version": "1.0.0",
+      "api_version": 1,
+      "kind": "harness",
+      "provides": [
+        "harness"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Install opt-in PATH shims, shell profile entries, and interactive global guard prompts for CLI tools.",
+      "tags": [
+        "shell",
+        "shims",
+        "path",
+        "guard",
+        "harness"
+      ],
+      "readme": "apps/shell-harness/README.md",
+      "prerequisites": [
+        "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin or on PATH"
+      ],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/shell-harness/app.json",
+      "manifest_sha256": "139ec69d22c72ba28af847a78ca8e345564a631268df73a5c871b3302a4daa71",
+      "files": {},
+      "artifacts": {},
+      "scopes": [
+        "global"
+      ],
+      "capabilities": []
+    },
     "skill-authoring": {
       "version": "0.1.0",
       "api_version": 1,
