@@ -127,7 +127,11 @@ func VerdictFromGuardCheckResponse(resp guardCheckResponse) ux.GuardVerdict {
 		action = ux.GuardAction(strings.ToLower(strings.TrimSpace(resp.Decision)))
 	}
 	if action == "" {
-		action = ux.GuardActionAllow
+		return ux.GuardVerdict{
+			Action:     ux.GuardActionDeny,
+			Reason:     "guard check response missing action",
+			InfraError: errors.New("guard check response missing action"),
+		}
 	}
 	v := ux.GuardVerdict{
 		Action: action,
@@ -175,14 +179,18 @@ func VerdictFromGuardCheckResponse(resp guardCheckResponse) ux.GuardVerdict {
 		}
 		if meta.AllowOverride != nil {
 			allowOverride := *meta.AllowOverride
-			v.AllowOverride = &allowOverride
+			if v.AllowOverride == nil || !allowOverride {
+				v.AllowOverride = &allowOverride
+			}
 			if !allowOverride {
 				v.HardBlock = true
 			}
 		}
 		if meta.AllowTrustPersist != nil {
 			allowTrust := *meta.AllowTrustPersist
-			v.AllowTrustPersist = &allowTrust
+			if v.AllowTrustPersist == nil || !allowTrust {
+				v.AllowTrustPersist = &allowTrust
+			}
 		}
 		if meta.SupportsQuarantine && !v.SupportsQuarantine {
 			v.SupportsQuarantine = true
@@ -312,7 +320,9 @@ func (r cliQuarantineRunner) RunQuarantineClone(ctx context.Context, req ux.Quar
 	}
 	var raw map[string]any
 	if len(bytes.TrimSpace(stdout.Bytes())) > 0 {
-		_ = json.Unmarshal(stdout.Bytes(), &raw)
+		if uerr := json.Unmarshal(stdout.Bytes(), &raw); uerr != nil {
+			return ux.QuarantineResult{}, fmt.Errorf("invalid quarantine JSON response: %w", uerr)
+		}
 	}
 	return ParseQuarantineResult(exitCode, raw), nil
 }
@@ -349,7 +359,10 @@ func fileExists(p string) bool {
 func buildManager(homeDir string) (install.Manager, error) {
 	userHome, _ := os.UserHomeDir()
 	binPath, _ := os.Executable()
-	ps, _ := defaultPathStore()
+	ps, err := defaultPathStore()
+	if err != nil {
+		return install.Manager{}, err
+	}
 	profiles, gitBash := discoverProfiles(userHome)
 	return install.Manager{
 		HomeDir:    homeDir,
