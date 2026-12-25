@@ -1423,18 +1423,34 @@
       "tags": [
         "shell",
         "shims",
-        "path",
-        "guard",
-        "harness"
+        "path"
       ],
       "readme": "apps/shell-harness/README.md",
       "prerequisites": [
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin or on PATH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/shell-harness/app.json",
-      "manifest_sha256": "139ec69d22c72ba28af847a78ca8e345564a631268df73a5c871b3302a4daa71",
-      "files": {},
-      "artifacts": {},
+      "manifest_sha256": "a7cc42b83709a818b78ffd5a566de2724c1b76c564d43a6465dc23590e4f29ba",
+      "files": {
+        "AGENTS.md": "6b95fd67c913f7b0ae3652ecc874af112c2e122068823b4b0b0827b1b53aba4a"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/shell-harness-1.0.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "shell-harness.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/shell-harness-1.0.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "shell-harness"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/shell-harness-1.0.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "shell-harness"
+        }
+      },
       "scopes": [
         "global"
       ],
