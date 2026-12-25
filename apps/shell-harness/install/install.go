@@ -360,11 +360,17 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 		return rb(err)
 	}
 	for _, tool := range tools {
-		if err := m.createShim(m.shimPath(shimsDir, tool), m.BinaryPath); err != nil {
+		sp := m.shimPath(shimsDir, tool)
+		_, statErr := os.Lstat(sp)
+		existed := statErr == nil
+		if err := m.createShim(sp, m.BinaryPath); err != nil {
 			return rb(err)
 		}
 		t := tool
-		mf.Shims, rbs = append(mf.Shims, t), append(rbs, func() error { return m.removeShim(shimsDir, t) })
+		mf.Shims = addWarn(mf.Shims, t)
+		if !existed {
+			rbs = append(rbs, func() error { return m.removeShim(shimsDir, t) })
+		}
 	}
 	if !opts.NoProfile {
 		if err := fail("profile"); err != nil {
@@ -424,7 +430,7 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 				parts = append(parts, t)
 			}
 		}
-		bk, n := &PathBackup{Value: cur, ValueType: typ}, sc.n
+		bk, preAttempt, n := &PathBackup{Value: cur, ValueType: typ}, &PathBackup{Value: cur, ValueType: typ}, sc.n
 		if n == "hkcu" && prev.WindowsUserPath != nil {
 			bk = prev.WindowsUserPath
 		} else if n == "hklm" && prev.WindowsSystemPath != nil {
@@ -436,7 +442,7 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 			}
 			return rb(err)
 		}
-		*sc.d, rbs = bk, append(rbs, func() error { return m.restoreScope(n, bk) })
+		*sc.d, rbs = bk, append(rbs, func() error { return m.restoreScope(n, preAttempt) })
 	}
 	if m.probeShadowed() && !(opts.SystemPath || opts.ElevatedPath) {
 		mf.Shadowed, mf.Warnings = true, addWarn(mf.Warnings, WarnShadowedBySystemPath)

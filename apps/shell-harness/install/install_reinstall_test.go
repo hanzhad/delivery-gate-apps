@@ -1,9 +1,11 @@
 package install
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -51,13 +53,17 @@ func TestReinstallPreservesPriorManifestEntries(t *testing.T) {
 func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "dg-home")
+	store := newFakePathStore()
+	store.entries["hkcu"] = fakePathEntry{value: "orig-user", valueType: "REG_EXPAND_SZ"}
 	m := &Manager{
 		HomeDir:    home,
 		UserHome:   filepath.Join(tmp, "user"),
 		BinaryPath: writeFakeBinary(t, filepath.Join(tmp, "bin")),
-		GOOS:       "linux",
+		GOOS:       "windows",
+		PathStore:  store,
 	}
-	if _, err := m.Install(InstallOptions{ConfirmOwner: true, NoProfile: true}); err != nil {
+	initialMF, err := m.Install(InstallOptions{ConfirmOwner: true, NoProfile: true})
+	if err != nil {
 		t.Fatalf("initial Install failed: %v", err)
 	}
 	mfPath := filepath.Join(home, "shell-harness.json")
@@ -65,6 +71,7 @@ func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read initial manifest: %v", err)
 	}
+	wantShimsDir := filepath.Join(home, "shims")
 
 	m.Faults = &FaultInjector{FailStep: "manifest"}
 	if _, err := m.Install(InstallOptions{ConfirmOwner: true, NoProfile: true}); err == nil {
@@ -76,6 +83,21 @@ func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 	}
 	if string(after) != string(before) {
 		t.Fatalf("manifest changed after rollback:\ngot:  %s\nwant: %s", string(after), string(before))
+	}
+	var restored Manifest
+	if err := json.Unmarshal(after, &restored); err != nil {
+		t.Fatalf("unmarshal restored manifest: %v", err)
+	}
+	if restored.WindowsUserPath == nil || restored.WindowsUserPath.Value != "orig-user" {
+		t.Fatalf("expected restored WindowsUserPath backup orig-user, got %+v", restored.WindowsUserPath)
+	}
+	if got := store.entries["hkcu"].value; !strings.Contains(got, wantShimsDir) {
+		t.Fatalf("expected hkcu PATH to retain %q after failed reinstall, got %q", wantShimsDir, got)
+	}
+	for _, tool := range initialMF.Shims {
+		if _, statErr := os.Lstat(m.shimPath(wantShimsDir, tool)); statErr != nil {
+			t.Fatalf("expected pre-existing shim %q to remain intact after failed reinstall: %v", tool, statErr)
+		}
 	}
 }
 
