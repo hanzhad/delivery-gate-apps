@@ -147,7 +147,7 @@ func (a *osvPkgGuardApp) verify(ctx context.Context, pkgs []pkgSpec, o guardOpti
 	return action, reason, err
 }
 func (a *osvPkgGuardApp) verifyWithMeta(ctx context.Context, pkgs []pkgSpec, o guardOptions, osvOnly bool) (string, string, map[string]any, error) {
-	resolved, regWarn := append([]pkgSpec(nil), pkgs...), ""
+	resolved, regWarn, regWarnPkg := append([]pkgSpec(nil), pkgs...), "", ""
 	if !osvOnly {
 		type regResult struct {
 			ver  string
@@ -198,7 +198,10 @@ func (a *osvPkgGuardApp) verifyWithMeta(ctx context.Context, pkgs []pkgSpec, o g
 				continue
 			}
 			resolved[i].Version = r.ver
-			regWarn = firstStr(regWarn, r.warn)
+			if regWarn == "" && r.warn != "" {
+				regWarn = r.warn
+				regWarnPkg = resolved[i].Ecosystem + ":" + resolved[i].Name
+			}
 		}
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return "", "", nil, ctx.Err()
@@ -223,7 +226,19 @@ func (a *osvPkgGuardApp) verifyWithMeta(ctx context.Context, pkgs []pkgSpec, o g
 		}
 	}
 	if regWarn != "" {
-		return "ask", regWarn, nil, nil
+		meta := map[string]any{
+			"allow_override":      true,
+			"allow_trust_persist": true,
+		}
+		if regWarnPkg != "" {
+			meta["trust_suggestion"] = map[string]any{
+				"config_key":    "allowlisted_packages",
+				"op":            "append",
+				"value":         regWarnPkg,
+				"display_label": fmt.Sprintf("Always allow package %s", regWarnPkg),
+			}
+		}
+		return "ask", regWarn, meta, nil
 	}
 	return "allow", "clean OSV and registry check", nil, nil
 }
