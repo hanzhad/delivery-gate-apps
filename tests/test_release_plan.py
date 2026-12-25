@@ -541,7 +541,7 @@ class ReleasePlanTests(unittest.TestCase):
 
     def test_repo_discovers_all_20_apps_as_go(self) -> None:
         discovered = release_plan.discover_apps(REPO_ROOT)
-        self.assertEqual(len(discovered), 43)
+        self.assertEqual(len(discovered), 44)
         declarative_apps = {name for name, rt in discovered.items() if rt == "declarative"}
         go_apps = {name for name, rt in discovered.items() if rt == "go"}
         self.assertEqual(
@@ -560,7 +560,7 @@ class ReleasePlanTests(unittest.TestCase):
                 "ui-delivery",
             },
         )
-        self.assertEqual(len(go_apps), 32)
+        self.assertEqual(len(go_apps), 33)
 
 
 if __name__ == "__main__":
