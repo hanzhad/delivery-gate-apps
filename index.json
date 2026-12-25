@@ -8,9 +8,6 @@
   "default_global_presets": [
     "host-security-basic"
   ],
-  "default_global_disabled_presets": [
-    "host-security-strict"
-  ],
   "default_apps": [
     "engine-self-protection",
     "github",
@@ -1905,7 +1902,6 @@
         "isolation"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/agent-devcontainers-github/README.md",
       "requires_apps": [
         "agent-devcontainers-orchestrator",
@@ -1927,7 +1923,6 @@
         "merge-checks"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/github-auto-review/README.md",
       "requires_apps": [
         "github",
@@ -1948,7 +1943,6 @@
         "starter"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/github-default/README.md",
       "requires_apps": [
         "github",
@@ -1968,7 +1962,6 @@
         "merge-checks"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/github-human-review/README.md",
       "requires_apps": [
         "github",
@@ -1990,7 +1983,6 @@
         "diff-size"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/github-strict/README.md",
       "requires_apps": [
         "github",
@@ -2014,7 +2006,6 @@
         "supply-chain"
       ],
       "default_global": true,
-      "default_global_disabled": false,
       "readme": "presets/host-security-basic/README.md",
       "requires_apps": [
         "engine-self-protection",
@@ -2026,10 +2017,11 @@
         "ai-config-guard",
         "host-shell-exec-guard",
         "lockfile-integrity-guard",
-        "archive-ingress-guard"
+        "archive-ingress-guard",
+        "shell-harness"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-basic/preset.json",
-      "sha256": "590907d561a14cf22d3daa05d56d1606bb050cca735c7f5258e84c0a38c09275"
+      "sha256": "cab2d930a6a1a2bf830497e28879b3f423588d07399d12cd119c1dbb07442dbd"
     },
     "host-security-strict": {
       "version": 4,
@@ -2042,7 +2034,6 @@
         "supply-chain"
       ],
       "default_global": false,
-      "default_global_disabled": true,
       "readme": "presets/host-security-strict/README.md",
       "requires_apps": [
         "engine-self-protection",
@@ -2055,6 +2046,7 @@
         "host-shell-exec-guard",
         "lockfile-integrity-guard",
         "archive-ingress-guard",
+        "shell-harness",
         "host-node-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-strict/preset.json",
@@ -2070,7 +2062,6 @@
         "isolation"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/local-worktree-github/README.md",
       "requires_apps": [
         "local-worktree",
@@ -2092,7 +2083,6 @@
         "code-quality"
       ],
       "default_global": false,
-      "default_global_disabled": false,
       "readme": "presets/pr-slicing/README.md",
       "requires_apps": [
         "pr-slicing",

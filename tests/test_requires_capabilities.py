@@ -106,7 +106,6 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                 root,
                 default_presets=(),
                 default_global_presets=(),
-                default_global_disabled_presets=(),
                 default_apps=(),
                 default_harness="",
             )
@@ -127,7 +126,6 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                         root,
                         default_presets=(),
                         default_global_presets=(),
-                        default_global_disabled_presets=(),
                         default_apps=(),
                         default_harness="",
                     )
@@ -146,7 +144,6 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                     root,
                     default_presets=(),
                     default_global_presets=(),
-                    default_global_disabled_presets=(),
                     default_apps=(),
                     default_harness="",
                 )
@@ -165,7 +162,6 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                     root,
                     default_presets=(),
                     default_global_presets=(),
-                    default_global_disabled_presets=(),
                     default_apps=(),
                     default_harness="",
                 )
@@ -184,7 +180,6 @@ class TestBuildIndexRequiresCapabilities(unittest.TestCase):
                     root,
                     default_presets=(),
                     default_global_presets=(),
-                    default_global_disabled_presets=(),
                     default_apps=(),
                     default_harness="",
                 )

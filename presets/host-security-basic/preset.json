@@ -25,6 +25,7 @@
     "ai-config-guard": {},
     "host-shell-exec-guard": {},
     "lockfile-integrity-guard": {},
-    "archive-ingress-guard": {}
+    "archive-ingress-guard": {},
+    "shell-harness": {}
   }
 }
