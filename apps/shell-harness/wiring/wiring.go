@@ -22,7 +22,10 @@ import (
 	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/ux"
 )
 
-var malwareIDPattern = regexp.MustCompile(`\bMAL-\d[A-Za-z0-9-]*\b`)
+var (
+	malwareIDPattern   = regexp.MustCompile(`\bMAL-\d[A-Za-z0-9-]*\b`)
+	defaultPathStoreFn = defaultPathStore
+)
 
 type trustSuggestionMeta struct {
 	ConfigKey    string `json:"config_key"`
@@ -359,7 +362,7 @@ func fileExists(p string) bool {
 func buildManager(homeDir string) (install.Manager, error) {
 	userHome, _ := os.UserHomeDir()
 	binPath, _ := os.Executable()
-	ps, err := defaultPathStore()
+	ps, err := defaultPathStoreFn()
 	if err != nil {
 		return install.Manager{}, err
 	}
