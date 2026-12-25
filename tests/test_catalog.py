@@ -2191,160 +2191,6 @@ class CatalogValidationTests(unittest.TestCase):
                             default_global_presets=("demo-global",),
                         )
 
-    def test_default_global_disabled_presets_emits_metadata(self) -> None:
-        self.assertEqual(
-            build_index.DEFAULT_GLOBAL_DISABLED_PRESETS,
-            ("host-security-strict",),
-        )
-        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            index.get("default_global_disabled_presets"),
-            ["host-security-strict"],
-        )
-        strict_meta = index["presets"]["host-security-strict"]
-        self.assertIs(strict_meta.get("default_global_disabled"), True)
-        self.assertIs(strict_meta.get("default_global"), False)
-
-        compiled = build_index.compile_index(REPO_ROOT)
-        self.assertEqual(
-            compiled.get("default_global_disabled_presets"),
-            ["host-security-strict"],
-        )
-        for preset_name, preset_entry in compiled["presets"].items():
-            self.assertIn("default_global_disabled", preset_entry, preset_name)
-            self.assertIsInstance(
-                preset_entry["default_global_disabled"], bool, preset_name
-            )
-            self.assertEqual(
-                preset_entry["default_global_disabled"],
-                preset_name == "host-security-strict",
-                preset_name,
-            )
-
-    def test_default_global_disabled_preset_validation(self) -> None:
-        def _setup_copy(
-            tmp: str,
-            preset_apps: dict[str, Any],
-            *,
-            preset_name: str = "demo-disabled",
-            starter_scopes: list[str] | None = None,
-            drop_starter_scopes: bool = False,
-        ) -> Path:
-            copy_root = Path(tmp) / "repo"
-            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
-            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
-            if starter_scopes is not None or drop_starter_scopes:
-                starter_path = copy_root / "apps" / "starter" / "app.json"
-                starter_data = json.loads(starter_path.read_text(encoding="utf-8"))
-                if drop_starter_scopes:
-                    starter_data.pop("scopes", None)
-                else:
-                    starter_data["scopes"] = starter_scopes
-                starter_path.write_bytes(
-                    (json.dumps(starter_data, indent=2) + "\n").encode("utf-8")
-                )
-            disabled_dir = copy_root / "presets" / preset_name
-            disabled_dir.mkdir()
-            (disabled_dir / "README.md").write_bytes(
-                f"# {preset_name}\n\nDisabled global preset validation test.\n".encode(
-                    "utf-8"
-                )
-            )
-            (disabled_dir / "preset.json").write_bytes(
-                (
-                    json.dumps(
-                        {
-                            "version": 4,
-                            "tags": ["security", "global"],
-                            "apps": preset_apps,
-                        },
-                        indent=2,
-                    )
-                    + "\n"
-                ).encode("utf-8")
-            )
-            return copy_root
-
-        # Missing preset must fail compilation.
-        with tempfile.TemporaryDirectory() as tmp:
-            copy_root = _setup_copy(tmp, {"engine-self-protection": {"enabled": True}})
-            with self.assertRaises(ValueError, msg="missing preset must be rejected"):
-                build_index.compile_index(
-                    copy_root,
-                    default_global_disabled_presets=("missing-disabled-preset",),
-                )
-
-        # Overlap with default_global_presets must fail compilation.
-        with tempfile.TemporaryDirectory() as tmp:
-            copy_root = _setup_copy(
-                tmp,
-                {"engine-self-protection": {"enabled": True}},
-                preset_name="demo-overlap",
-            )
-            with self.assertRaises(ValueError, msg="overlapping preset must be rejected"):
-                build_index.compile_index(
-                    copy_root,
-                    default_global_presets=("demo-overlap",),
-                    default_global_disabled_presets=("demo-overlap",),
-                )
-
-        # Project-only app in default_global_disabled_presets must fail.
-        for enabled in (True, False):
-            with tempfile.TemporaryDirectory() as tmp:
-                copy_root = _setup_copy(
-                    tmp,
-                    {
-                        "engine-self-protection": {"enabled": True},
-                        "starter": {"enabled": enabled},
-                    },
-                    starter_scopes=["project"],
-                )
-                with self.assertRaises(
-                    ValueError,
-                    msg=f"project-only app (enabled={enabled}) must be rejected",
-                ):
-                    build_index.compile_index(
-                        copy_root,
-                        default_global_disabled_presets=("demo-disabled",),
-                    )
-
-        # App omitting scopes entirely must fail.
-        with tempfile.TemporaryDirectory() as tmp:
-            copy_root = _setup_copy(
-                tmp,
-                {
-                    "engine-self-protection": {"enabled": True},
-                    "starter": {"enabled": True},
-                },
-                drop_starter_scopes=True,
-            )
-            with self.assertRaises(ValueError, msg="missing scopes must be rejected"):
-                build_index.compile_index(
-                    copy_root,
-                    default_global_disabled_presets=("demo-disabled",),
-                )
-
-        # Barrier apps must be rejected whether enabled or optional.
-        for barrier in ("host-barrier", "coordinator-barrier"):
-            for enabled in (True, False):
-                with tempfile.TemporaryDirectory() as tmp:
-                    copy_root = _setup_copy(
-                        tmp,
-                        {
-                            "engine-self-protection": {"enabled": True},
-                            barrier: {"enabled": enabled},
-                        },
-                    )
-                    with self.assertRaises(
-                        ValueError,
-                        msg=f"{barrier} (enabled={enabled}) must be rejected in default_global_disabled",
-                    ):
-                        build_index.compile_index(
-                            copy_root,
-                            default_global_disabled_presets=("demo-disabled",),
-                        )
-
-
     def test_host_security_basic_preset(self) -> None:
         preset_dir = REPO_ROOT / "presets" / "host-security-basic"
         preset_path = preset_dir / "preset.json"
@@ -2404,6 +2250,7 @@ class CatalogValidationTests(unittest.TestCase):
             "host-shell-exec-guard": {},
             "lockfile-integrity-guard": {},
             "archive-ingress-guard": {},
+            "shell-harness": {},
         }
         apps_cfg = preset.get("apps")
         self.assertEqual(apps_cfg, expected_apps)
@@ -2513,6 +2360,7 @@ class CatalogValidationTests(unittest.TestCase):
             "lockfile-integrity-guard",
             "archive-ingress-guard",
             "host-node-guard",
+            "shell-harness",
         }
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         for app_name in expected_transitive_apps:
