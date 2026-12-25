@@ -289,8 +289,25 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 		return Manifest{}, err
 	}
 	shimsDir, mfPath := filepath.Join(m.HomeDir, "shims"), filepath.Join(m.HomeDir, "shell-harness.json")
-	prev, _, _ := m.loadMF()
-	mf := Manifest{State: StateInstalled, BinaryPath: m.BinaryPath, ShimsDir: shimsDir}
+	prev, hasPrev, err := m.loadMF()
+	if err != nil {
+		return Manifest{}, err
+	}
+	var prevRaw []byte
+	if hasPrev {
+		if prevRaw, err = os.ReadFile(mfPath); err != nil {
+			return Manifest{}, err
+		}
+	}
+	mf := Manifest{
+		State:             StateInstalled,
+		BinaryPath:        m.BinaryPath,
+		ShimsDir:          shimsDir,
+		Profiles:          slices.Clone(prev.Profiles),
+		GitBashProfiles:   slices.Clone(prev.GitBashProfiles),
+		WindowsUserPath:   prev.WindowsUserPath,
+		WindowsSystemPath: prev.WindowsSystemPath,
+	}
 	if !opts.NoProfile {
 		targets := m.ProfileTargets
 		if m.isWin() {
@@ -321,7 +338,13 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 			_ = m.saveMF(mf)
 			return mf, &Error{Code: ErrRollbackPartial, Message: strings.Join(errs, "; "), Err: cause}
 		}
-		_ = os.Remove(mfPath)
+		if hasPrev {
+			if e := os.WriteFile(mfPath, prevRaw, 0o600); e != nil {
+				return mf, &Error{Code: ErrRollbackPartial, Message: e.Error(), Err: cause}
+			}
+		} else {
+			_ = os.Remove(mfPath)
+		}
 		return Manifest{}, cause
 	}
 	fail := func(step string) error {
@@ -360,7 +383,7 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 				if err != nil {
 					return rb(err)
 				}
-				*grp.dst = append(*grp.dst, p)
+				*grp.dst = addWarn(*grp.dst, p)
 				pc := p
 				rbs = append(rbs, func() error {
 					t, e := resolveProfile(pc, m.UserHome)
@@ -547,6 +570,8 @@ func (m *Manager) RefreshShims() (RefreshResult, error) {
 	} else {
 		mf.Warnings = slices.DeleteFunc(mf.Warnings, func(w string) bool { return w == WarnShimsStale })
 	}
-	_ = m.saveMF(mf)
+	if err := m.saveMF(mf); err != nil {
+		return res, err
+	}
 	return res, nil
 }
