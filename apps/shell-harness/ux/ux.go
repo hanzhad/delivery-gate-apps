@@ -1,7 +1,6 @@
 package ux
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -79,10 +78,13 @@ func decideInteractive(ctx context.Context, in DecisionInput, ports ActionPorts,
 	for i, opt := range options {
 		_, _ = fmt.Fprintf(out, "  %d) %s\n", i+1, opt.label)
 	}
-	lines := startLineReader(in.IO.Stdin)
+	done := make(chan struct{})
+	defer close(done)
+	lines, requestLine := startLineReader(in.IO.Stdin, done)
 	invalidCount := 0
 	for {
 		_, _ = fmt.Fprint(out, "Select action [1]: ")
+		requestLine()
 		line, ok, canceled := readNextLine(ctx, lines)
 		if canceled {
 			_, _ = fmt.Fprintln(out, "\nAborted (interrupted).")
@@ -201,26 +203,61 @@ type lineResult struct {
 	ok   bool
 }
 
-func startLineReader(stdin *os.File) <-chan lineResult {
-	ch := make(chan lineResult, 4)
+func startLineReader(stdin *os.File, done <-chan struct{}) (<-chan lineResult, func()) {
+	ch := make(chan lineResult)
+	next := make(chan struct{}, 1)
+	request := func() {
+		select {
+		case next <- struct{}{}:
+		default:
+		}
+	}
 	go func() {
 		defer close(ch)
 		if stdin == nil {
 			return
 		}
-		reader := bufio.NewReader(stdin)
 		for {
-			line, err := reader.ReadString('\n')
+			select {
+			case <-done:
+				return
+			case <-next:
+			}
+			line, err := readLineUnbuffered(stdin)
 			if err != nil {
 				if line != "" {
-					ch <- lineResult{text: line, ok: true}
+					select {
+					case ch <- lineResult{text: line, ok: true}:
+					case <-done:
+					}
 				}
 				return
 			}
-			ch <- lineResult{text: line, ok: true}
+			select {
+			case ch <- lineResult{text: line, ok: true}:
+			case <-done:
+				return
+			}
 		}
 	}()
-	return ch
+	return ch, request
+}
+
+func readLineUnbuffered(r io.Reader) (string, error) {
+	var buf [1]byte
+	var out []byte
+	for {
+		n, err := r.Read(buf[:])
+		if n > 0 {
+			out = append(out, buf[0])
+			if buf[0] == '\n' {
+				return string(out), nil
+			}
+		}
+		if err != nil {
+			return string(out), err
+		}
+	}
 }
 
 func readNextLine(ctx context.Context, lines <-chan lineResult) (string, bool, bool) {
@@ -233,19 +270,11 @@ func readNextLine(ctx context.Context, lines <-chan lineResult) (string, bool, b
 }
 
 func isHardBlock(v GuardVerdict) bool {
-	if v.HardBlock ||
+	return v.HardBlock ||
 		(v.AllowOverride != nil && !*v.AllowOverride) ||
 		strings.EqualFold(v.Code, "TAMPER_DETECTED") ||
-		strings.EqualFold(v.Code, "MALWARE") ||
-		strings.EqualFold(v.RuleName, "engine_perimeter") {
-		return true
-	}
-	for _, id := range v.AdvisoryIDs {
-		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(id)), "MAL-") {
-			return true
-		}
-	}
-	return false
+		strings.EqualFold(v.RuleName, "engine_perimeter") ||
+		isMalware(v)
 }
 
 func isMalware(v GuardVerdict) bool {
