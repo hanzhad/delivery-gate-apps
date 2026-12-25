@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -521,6 +523,281 @@ func TestEvalStopActiveLeasesRetryCountingAndTerminalStates(t *testing.T) {
 	}, stateDir)
 	if closedRes.Decision == nil || closedRes.Decision.Action != "allow" || !strings.Contains(strings.ToLower(closedRes.Decision.Reason), "no open workspace leases") {
 		t.Fatalf("closed slots: expected allow, got %#v", closedRes.Decision)
+	}
+}
+
+func TestGuardDedicatedSlotAskRuleMCPAndCLI(t *testing.T) {
+	workerCtx := map[string]any{
+		"is_coordinator":  false,
+		"session_id":      "worker-42",
+		"root_session_id": "root-99",
+	}
+
+	// MCP acquire and slot_acquire with slot_class="dedicated" must return ask
+	// even when holder/session_id are omitted (rewrite must not bypass ask).
+	for _, tool := range []string{"acquire", "slot_acquire", "mcp_agent_devcontainers_orchestrator_acquire"} {
+		for _, val := range []string{"dedicated", "DEDICATED", "  dedicated  "} {
+			res := Eval(map[string]any{
+				"tool_name": tool,
+				"args":      map[string]any{"slot_class": val},
+				"context":   workerCtx,
+			}, "")
+			if res.Decision == nil || res.Decision.Action != "ask" {
+				t.Fatalf("expected ask for %s slot_class=%q (omitted session), got %#v", tool, val, res.Decision)
+			}
+
+			resBound := Eval(map[string]any{
+				"tool_name": tool,
+				"args": map[string]any{
+					"slot_class": val,
+					"holder":     "root-99",
+					"session_id": "root-99",
+				},
+				"context": workerCtx,
+			}, "")
+			if resBound.Decision == nil || resBound.Decision.Action != "ask" {
+				t.Fatalf("expected ask for %s slot_class=%q (matching session), got %#v", tool, val, resBound.Decision)
+			}
+		}
+
+		// Deny checks must run before ask on dedicated acquire/slot_acquire.
+		resEmptyCtx := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_class": "dedicated"},
+			"context":   map[string]any{"is_coordinator": false},
+		}, "")
+		if resEmptyCtx.Decision == nil || resEmptyCtx.Decision.Action != "deny" {
+			t.Fatalf("expected deny for %s slot_class=dedicated with empty context, got %#v", tool, resEmptyCtx.Decision)
+		}
+
+		resForeignHolder := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_class": "dedicated", "holder": "foreign-holder", "session_id": "root-99"},
+			"context":   workerCtx,
+		}, "")
+		if resForeignHolder.Decision == nil || resForeignHolder.Decision.Action != "deny" {
+			t.Fatalf("expected deny for %s slot_class=dedicated with foreign holder, got %#v", tool, resForeignHolder.Decision)
+		}
+
+		resForeignSession := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_class": "dedicated", "holder": "root-99", "session_id": "foreign-session"},
+			"context":   workerCtx,
+		}, "")
+		if resForeignSession.Decision == nil || resForeignSession.Decision.Action != "deny" {
+			t.Fatalf("expected deny for %s slot_class=dedicated with foreign session_id, got %#v", tool, resForeignSession.Decision)
+		}
+	}
+
+	// Non-dedicated slot_class values and unrelated keys containing "dedicated" must NOT ask.
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"standard", map[string]any{"slot_class": "standard", "holder": "root-99", "session_id": "root-99"}},
+		{"ephemeral", map[string]any{"slot_class": "ephemeral", "holder": "root-99", "session_id": "root-99"}},
+		{"omitted", map[string]any{"project": "acme/demo", "holder": "root-99", "session_id": "root-99"}},
+		{"project_named_dedicated", map[string]any{"project": "acme/dedicated", "holder": "root-99", "session_id": "root-99"}},
+		{"holder_named_dedicated_no_slot_class", map[string]any{"inline_json": `{"name":"dedicated"}`, "holder": "root-99", "session_id": "root-99"}},
+		{"substring_not_dedicated", map[string]any{"slot_class": "dedicated-ish", "holder": "root-99", "session_id": "root-99"}},
+	} {
+		t.Run("no_ask/"+tc.name, func(t *testing.T) {
+			res := Eval(map[string]any{
+				"tool_name": "acquire",
+				"args":      tc.args,
+				"context":   workerCtx,
+			}, "")
+			if res.Decision != nil && res.Decision.Action == "ask" {
+				t.Fatalf("unexpected ask for %s: %#v", tc.name, res.Decision)
+			}
+		})
+	}
+
+	// CLI acquire with --slot-class dedicated must return ask before rewrite.
+	for _, cmd := range []string{
+		"ado acquire --slot-class dedicated",
+		"ado acquire --slot-class=dedicated",
+		`devcontainer-orchestrator acquire --slot-class "dedicated"`,
+		"ado acquire --slot-class 'DEDICATED' --project acme/demo",
+	} {
+		res := Eval(map[string]any{
+			"tool_name": "run_command",
+			"args":      map[string]any{"CommandLine": cmd},
+			"context":   workerCtx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != "ask" {
+			t.Fatalf("expected ask for CLI %q, got %#v", cmd, res.Decision)
+		}
+	}
+
+	// CLI acquire with --slot-class standard must NOT ask.
+	resStd := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado acquire --slot-class standard --session worker-42"},
+		"context":   workerCtx,
+	}, "")
+	if resStd.Decision != nil {
+		t.Fatalf("expected nil decision for CLI standard acquire, got %#v", resStd.Decision)
+	}
+}
+
+func TestGuardRenewRegisteredAndSessionBound(t *testing.T) {
+	if got := normToolName("mcp_agent_devcontainers_orchestrator_renew"); got != "renew" {
+		t.Fatalf("normToolName(renew) = %q, want %q", got, "renew")
+	}
+	if got := normToolName("mcp_agent_devcontainers_orchestrator_slot_renew"); got != "slot_renew" {
+		t.Fatalf("normToolName(slot_renew) = %q, want %q", got, "slot_renew")
+	}
+
+	workerCtx := map[string]any{
+		"is_coordinator":  false,
+		"session_id":      "worker-42",
+		"root_session_id": "root-99",
+	}
+
+	for _, tool := range []string{"renew", "slot_renew"} {
+		res := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_id": "slot-1"},
+			"context":   workerCtx,
+		}, "")
+		if res.Decision == nil || res.Decision.Action != "rewrite" {
+			t.Fatalf("expected rewrite for %s with omitted holder/session_id, got %#v", tool, res.Decision)
+		}
+		if res.Decision.RewrittenArgs["holder"] != "root-99" || res.Decision.RewrittenArgs["session_id"] != "root-99" {
+			t.Fatalf("unexpected rewritten_args for %s: %#v", tool, res.Decision.RewrittenArgs)
+		}
+
+		resForeign := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_id": "slot-1", "holder": "foreign-1", "session_id": "root-99"},
+			"context":   workerCtx,
+		}, "")
+		if resForeign.Decision == nil || resForeign.Decision.Action != "deny" {
+			t.Fatalf("expected deny for %s with foreign holder, got %#v", tool, resForeign.Decision)
+		}
+
+		resOK := Eval(map[string]any{
+			"tool_name": tool,
+			"args":      map[string]any{"slot_id": "slot-1", "holder": "root-99", "session_id": "root-99"},
+			"context":   workerCtx,
+		}, "")
+		if resOK.Decision != nil {
+			t.Fatalf("expected nil decision for %s with matching holder/session_id, got %#v", tool, resOK.Decision)
+		}
+	}
+
+	// CLI renew injects --session and blocks spoofed --session.
+	resCLI := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado renew slot-1 --ttl 3600"},
+		"context":   workerCtx,
+	}, "")
+	if resCLI.Decision == nil || resCLI.Decision.Action != "rewrite" || !strings.Contains(derefStr(resCLI.Decision.RewrittenCommand), "--session worker-42") {
+		t.Fatalf("expected --session worker-42 rewrite for CLI renew, got %#v", resCLI.Decision)
+	}
+
+	resSpoof := Eval(map[string]any{
+		"tool_name": "run_command",
+		"args":      map[string]any{"CommandLine": "ado renew slot-1 --session evil-9"},
+		"context":   workerCtx,
+	}, "")
+	if resSpoof.Decision == nil || resSpoof.Decision.Action != "deny" {
+		t.Fatalf("expected deny for spoofed --session on CLI renew, got %#v", resSpoof.Decision)
+	}
+}
+
+func TestManifestDedicatedAskRulesAndRenewRegistration(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "app.json"))
+	if err != nil {
+		t.Fatalf("read app.json: %v", err)
+	}
+	var manifest struct {
+		Guard struct {
+			MCPToolSuffixes []string `json:"mcp_tool_suffixes"`
+			TriggerTools    []string `json:"trigger_tools"`
+			AskRules        []struct {
+				Action  string   `json:"action"`
+				Target  string   `json:"target"`
+				Tools   []string `json:"tools"`
+				Pattern string   `json:"pattern"`
+				Reason  string   `json:"reason"`
+			} `json:"ask_rules"`
+		} `json:"guard"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatalf("unmarshal app.json: %v", err)
+	}
+
+	for _, tool := range []string{"renew", "slot_renew"} {
+		if !slices.Contains(manifest.Guard.MCPToolSuffixes, tool) {
+			t.Errorf("mcp_tool_suffixes missing %q", tool)
+		}
+		if !slices.Contains(manifest.Guard.TriggerTools, tool) {
+			t.Errorf("trigger_tools missing %q", tool)
+		}
+	}
+
+	var mcpRe, cliRe *regexp.Regexp
+	for _, r := range manifest.Guard.AskRules {
+		if r.Action != "ask" {
+			t.Errorf("expected ask action on rule %q, got %q", r.Pattern, r.Action)
+		}
+		re, err := regexp.Compile(r.Pattern)
+		if err != nil {
+			t.Fatalf("invalid regex %q: %v", r.Pattern, err)
+		}
+		if r.Target == "all_args" && slices.Contains(r.Tools, "acquire") && slices.Contains(r.Tools, "slot_acquire") {
+			mcpRe = re
+		}
+		if r.Target == "exec" {
+			cliRe = re
+		}
+	}
+	if mcpRe == nil {
+		t.Fatalf("missing all_args ask rule for acquire/slot_acquire in app.json")
+	}
+	if cliRe == nil {
+		t.Fatalf("missing exec ask rule in app.json")
+	}
+
+	for _, s := range []string{"dedicated", "DEDICATED", "  dedicated  "} {
+		if !mcpRe.MatchString(s) {
+			t.Errorf("mcp ask rule should match %q", s)
+		}
+	}
+	for _, s := range []string{"standard", "ephemeral", "dedicated-vm", "my-dedicated"} {
+		if mcpRe.MatchString(s) {
+			t.Errorf("mcp ask rule must NOT match %q", s)
+		}
+	}
+
+	for _, s := range []string{
+		"ado acquire --slot-class dedicated",
+		"ado acquire --slot-class=dedicated",
+		"devcontainer-orchestrator acquire --slot-class 'dedicated'",
+		`devcontainer-orchestrator acquire --slot-class "dedicated"`,
+		`ado acquire --slot-class " dedicated "`,
+		`echo '{"slot_class":"dedicated"}' | ado ipc`,
+		`echo '{"slot_class":" dedicated "}' | ado ipc`,
+		`ado acquire --stdin-json '{"slot_class": "dedicated"}'`,
+		"ado ipc <<'EOF'\n{\"slot_class\": \"dedicated\"}\nEOF",
+	} {
+		if !cliRe.MatchString(s) {
+			t.Errorf("cli ask rule should match %q", s)
+		}
+	}
+	for _, s := range []string{
+		"ado acquire --slot-class standard",
+		"ado acquire --slot-class dedicated-vm",
+		"ado acquire --slot-class=dedicated-ish",
+		"ado acquire --project acme/dedicated",
+		`echo '{"slot_class":"standard"}' | ado ipc`,
+		`echo '{"slot_class":"dedicated-vm"}' | ado ipc`,
+	} {
+		if cliRe.MatchString(s) {
+			t.Errorf("cli ask rule must NOT match %q", s)
+		}
 	}
 }
 

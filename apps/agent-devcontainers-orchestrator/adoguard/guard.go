@@ -20,12 +20,12 @@ var (
 	protectedExtraTokens = []string{"orchestrator.sock", "container_signing"}
 	genericHolders       = setOf("agent", "worker", "coordinator", "subagent", "user", "default", "owner", "main", "assistant")
 	roSearchTools        = setOf("read_file", "grep_search", "find_by_name", "list_dir", "slot_read", "slot_grep", "slot_glob", "read", "grep", "glob")
-	mcpBindTools         = setOf("acquire", "resume", "park", "release", "slot_acquire", "slot_resume", "slot_park", "slot_release")
+	mcpBindTools         = setOf("acquire", "resume", "renew", "park", "release", "slot_acquire", "slot_resume", "slot_renew", "slot_park", "slot_release")
 	mcpSessionTools      = setOf("exec", "write", "edit", "put", "read", "grep", "glob", "diff", "slot_exec", "slot_write", "slot_edit", "slot_put", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_status")
 	coordMutTools        = setOf("slot_write", "slot_edit", "slot_put", "write", "edit", "put")
 	slotExecTools        = setOf("slot_exec", "exec")
 	cliOperatorBlocked   = setOf("auth-unlock", "auth-lock", "auth-status", "core", "quiesce", "daemon", "pause", "quota", "rescue", "reap", "gc")
-	cliSessionBound      = setOf("acquire", "resume", "status", "park", "release", "exec", "read", "write", "edit", "put", "grep", "glob", "diff")
+	cliSessionBound      = setOf("acquire", "resume", "renew", "status", "park", "release", "exec", "read", "write", "edit", "put", "grep", "glob", "diff")
 	mutatingCmds         = setOf("rm", "mv", "cp", "tee", "chmod", "chown", "ln", "touch", "mkdir", "rmdir", "truncate", "dd", "install", "patch", "mktemp")
 	mutatingGit          = setOf("add", "commit", "apply", "checkout", "switch", "restore", "reset", "clean", "rebase", "merge", "cherry-pick", "revert", "rm", "mv", "push")
 	shellBins            = setOf("sh", "bash", "dash", "zsh")
@@ -76,8 +76,8 @@ func normToolName(raw string) string {
 	}
 	for _, k := range []string{
 		"slot_acquire", "slot_release", "slot_status", "slot_resume",
-		"slot_write", "slot_edit", "slot_exec", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_put",
-		"acquire", "release", "status", "resume", "write", "edit", "exec", "read", "grep", "glob", "diff", "park", "put",
+		"slot_write", "slot_edit", "slot_exec", "slot_read", "slot_grep", "slot_glob", "slot_diff", "slot_park", "slot_put", "slot_renew",
+		"acquire", "release", "status", "resume", "renew", "write", "edit", "exec", "read", "grep", "glob", "diff", "park", "put",
 	} {
 		if strings.HasSuffix(s, "_"+k) {
 			return k
@@ -421,6 +421,9 @@ func Eval(params map[string]any, tokensDir string) sdk.GuardResult {
 				}
 			}
 		}
+		if (ts == "acquire" || ts == "slot_acquire") && strings.EqualFold(strings.TrimSpace(strVal(argMap["slot_class"])), "dedicated") {
+			return sdk.GuardAskResult("dedicated slot acquisition requires owner approval")
+		}
 		if len(rw) > 0 {
 			return guardRewriteResult("bind "+ts+" to session", "", rw)
 		}
@@ -553,6 +556,17 @@ func evalCLISegment(tokens []string, ctx map[string]any, isCoord bool) (sdk.Guar
 			pendingRewrite = append(append([]string{}, tokens[:subIdx+1]...), flagPart...)
 			if sepIdx < len(rest) {
 				pendingRewrite = append(pendingRewrite, rest[sepIdx:]...)
+			}
+		}
+	}
+	if sub == "acquire" {
+		for j := 0; j < sepIdx; j++ {
+			tk := rest[j]
+			if tk == "--slot-class" && j+1 < sepIdx && strings.EqualFold(strings.TrimSpace(rest[j+1]), "dedicated") {
+				return sdk.GuardAskResult("dedicated slot acquisition requires owner approval"), tokens
+			}
+			if strings.HasPrefix(tk, "--slot-class=") && strings.EqualFold(strings.TrimSpace(tk[13:]), "dedicated") {
+				return sdk.GuardAskResult("dedicated slot acquisition requires owner approval"), tokens
 			}
 		}
 	}
