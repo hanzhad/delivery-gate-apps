@@ -112,6 +112,8 @@ var osBaseEnv = map[string]bool{
 	"USERPROFILE":                 true,
 	"WINDIR":                      true,
 	"DELIVERY_GATE_BIN":           true,
+	"DELIVERY_GATE_BYPASS":        true,
+	"DELIVERY_GATE_GUARDED":       true,
 	"DELIVERY_GATE_GUARD_TIMEOUT": true,
 }
 
