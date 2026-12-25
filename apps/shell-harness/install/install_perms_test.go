@@ -98,3 +98,69 @@ func TestShimLifecyclePreservesWritableBinaryPermissions(t *testing.T) {
 func TestShimLifecyclePreservesReadOnlyBinaryPermissions(t *testing.T) {
 	runBinaryPermLifecycle(t, 0o555)
 }
+
+func TestShimLifecyclePreservesBinaryMarkedReadOnlyAfterInstall(t *testing.T) {
+	t.Run("uninstall", func(t *testing.T) {
+		root := t.TempDir()
+		binA := writeFakeBinary(t, root, "harness-a", "BIN_A_RO")
+		t.Cleanup(func() { _ = os.Chmod(binA, 0o755) })
+
+		m := &Manager{
+			HomeDir:    filepath.Join(root, "dg"),
+			UserHome:   filepath.Join(root, "user"),
+			BinaryPath: binA,
+			GOOS:       "windows",
+			IsElevated: func() bool { return false },
+		}
+		if _, err := m.Install(InstallOptions{
+			ConfirmOwner: true,
+			ExtraTools:   []string{"permtool"},
+		}); err != nil {
+			t.Fatalf("Install failed: %v", err)
+		}
+		if err := os.Chmod(binA, 0o555); err != nil {
+			t.Fatalf("chmod binA 0555: %v", err)
+		}
+		if err := m.Uninstall(); err != nil {
+			t.Fatalf("Uninstall failed: %v", err)
+		}
+		if got := mustPerm(t, binA); got&0o200 != 0 {
+			t.Fatalf("binA became writable after Uninstall: perm=%o", got)
+		}
+	})
+
+	t.Run("refresh", func(t *testing.T) {
+		root := t.TempDir()
+		binA := writeFakeBinary(t, root, "harness-a", "BIN_A_RO")
+		binB := writeFakeBinary(t, root, "harness-b", "BIN_B_RW")
+		t.Cleanup(func() { _ = os.Chmod(binA, 0o755) })
+		wantB := mustPerm(t, binB)
+
+		m := &Manager{
+			HomeDir:    filepath.Join(root, "dg"),
+			UserHome:   filepath.Join(root, "user"),
+			BinaryPath: binA,
+			GOOS:       "windows",
+			IsElevated: func() bool { return false },
+		}
+		if _, err := m.Install(InstallOptions{
+			ConfirmOwner: true,
+			ExtraTools:   []string{"permtool"},
+		}); err != nil {
+			t.Fatalf("Install failed: %v", err)
+		}
+		if err := os.Chmod(binA, 0o555); err != nil {
+			t.Fatalf("chmod binA 0555: %v", err)
+		}
+		m.BinaryPath = binB
+		if err := m.RefreshShims([]string{"permtool"}); err != nil {
+			t.Fatalf("RefreshShims failed: %v", err)
+		}
+		if got := mustPerm(t, binA); got&0o200 != 0 {
+			t.Fatalf("binA became writable after RefreshShims: perm=%o", got)
+		}
+		if got := mustPerm(t, binB); got != wantB {
+			t.Fatalf("binB perm after RefreshShims = %o, want %o", got, wantB)
+		}
+	})
+}

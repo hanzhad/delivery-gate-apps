@@ -116,19 +116,10 @@ func clonePathBackup(bk *PathBackup) *PathBackup {
 	return &cp
 }
 func rmIgnoreNotExist(p string) error {
-	err := os.Remove(p)
-	if err == nil || os.IsNotExist(err) {
-		return nil
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
 	}
-	if goruntime.GOOS == "windows" && os.IsPermission(err) {
-		if fi, serr := os.Lstat(p); serr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o200 == 0 {
-			_ = os.Chmod(p, fi.Mode().Perm()|0o200)
-			if rerr := os.Remove(p); rerr == nil || os.IsNotExist(rerr) {
-				return nil
-			}
-		}
-	}
-	return err
+	return nil
 }
 func (m *Manager) manifestPath() string { return filepath.Join(m.HomeDir, ManifestName) }
 func (m *Manager) managedTools(extraTools []string) ([]string, error) {
@@ -219,14 +210,11 @@ func (m *Manager) createShim(target, bin string) error {
 		}
 		return os.WriteFile(target, []byte(fmt.Sprintf("#!/bin/sh\nexec %q \"$@\"\n", bin)), 0o555)
 	}
-	if fi, err := os.Stat(bin); err == nil && fi.Mode().Perm()&0o200 != 0 && os.Link(bin, target) == nil {
-		return nil
-	}
-	if b, err := os.ReadFile(bin); err != nil {
+	b, err := os.ReadFile(bin)
+	if err != nil {
 		return err
-	} else {
-		return os.WriteFile(target, b, 0o755)
 	}
+	return os.WriteFile(target, b, 0o755)
 }
 func (m *Manager) removeShim(dir, tool string) error {
 	return rmIgnoreNotExist(filepath.Join(dir, tool))
