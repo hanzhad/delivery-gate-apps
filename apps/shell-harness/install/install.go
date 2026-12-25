@@ -142,8 +142,7 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, perm); err != nil {
 		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
+	} else if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
 		return err
 	}
@@ -176,8 +175,10 @@ func (m *Manager) saveMF(mf Manifest) error {
 }
 func (m *Manager) chmodShim(p string) {
 	if m.isWin() {
-		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink == 0 {
-			_ = os.Chmod(p, 0o600)
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o200 == 0 {
+			if binSt, berr := os.Stat(m.BinaryPath); berr != nil || !os.SameFile(fi, binSt) {
+				_ = os.Chmod(p, fi.Mode().Perm()|0o200)
+			}
 		}
 	}
 }
@@ -223,11 +224,11 @@ func (m *Manager) createShim(target, bin string) error {
 	if os.Link(bin, target) == nil {
 		return nil
 	}
-	b, err := os.ReadFile(bin)
-	if err != nil {
+	if b, err := os.ReadFile(bin); err != nil {
 		return err
+	} else {
+		return os.WriteFile(target, b, 0o755)
 	}
-	return os.WriteFile(target, b, 0o755)
 }
 func (m *Manager) removeShim(dir, tool string) error {
 	sp := filepath.Join(dir, tool)
@@ -241,14 +242,13 @@ func (m *Manager) restoreScope(scope string, bk *PathBackup) error {
 	return m.PathStore.Write(scope, bk.Value, bk.ValueType)
 }
 func restoreProfile(path, home string, orig []byte, existed bool) error {
-	t, err := resolveProfile(path, home)
-	if err != nil {
+	if t, err := resolveProfile(path, home); err != nil {
 		return err
-	}
-	if !existed {
+	} else if !existed {
 		return rmIgnoreNotExist(t)
+	} else {
+		return writeProf(t, orig)
 	}
-	return writeProf(t, orig)
 }
 func (m *Manager) probeShadowed(shimsDir string, tools []string) []string {
 	if strings.TrimSpace(m.EnvPath) == "" {
