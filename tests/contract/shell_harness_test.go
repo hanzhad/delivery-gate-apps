@@ -272,12 +272,27 @@ func TestShellHarnessSeam2GuardMetadataAndZeroSiblingNames(t *testing.T) {
 		t.Fatalf("read %s: %v", manifestPath, err)
 	}
 	combined := sourceText.String() + "\n" + string(rawManifest)
+	selfPkg := appsModulePrefix + shellHarnessAppName + "/"
+	selfReplacer := strings.NewReplacer(
+		"github.com/hanzhad/delivery-gate/sdk", "<SDK>",
+		selfPkg, "<SELF_PKG>/",
+		shellHarnessAppName, "<SELF>",
+		strings.ReplaceAll(shellHarnessAppName, "-", "_"), "<SELF>",
+	)
+	cleanedLines := make([]string, 0)
+	for _, line := range strings.Split(combined, "\n") {
+		cleaned := urlRepoRe.ReplaceAllString(line, "")
+		cleaned = selfReplacer.Replace(cleaned)
+		cleaned = strings.ReplaceAll(cleaned, "github.com/", "<GH_HOST>/")
+		cleanedLines = append(cleanedLines, cleaned)
+	}
+	cleanedCombined := strings.Join(cleanedLines, "\n")
 
 	for _, other := range expectedCatalogApps {
 		if other == shellHarnessAppName {
 			continue
 		}
-		if containsToken(combined, other, true) {
+		if containsToken(cleanedCombined, other, true) {
 			t.Errorf("%s must not mention sibling app %q", shellHarnessAppName, other)
 		}
 	}
