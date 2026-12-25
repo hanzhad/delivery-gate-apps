@@ -16,17 +16,28 @@ func mustPerm(t *testing.T, p string) os.FileMode {
 	return st.Mode().Perm()
 }
 
-func TestChmodShimPreservesBinaryPermissionsAcrossLifecycle(t *testing.T) {
+func runBinaryPermLifecycle(t *testing.T, mode os.FileMode) {
+	t.Helper()
 	root := t.TempDir()
 	home := filepath.Join(root, "dg")
 	userHome := filepath.Join(root, "user")
 	binA := writeFakeBinary(t, root, "harness-a", "BIN_A_PERM")
 	binB := writeFakeBinary(t, root, "harness-b", "BIN_B_PERM")
+	if err := os.Chmod(binA, mode); err != nil {
+		t.Fatalf("chmod binA %o: %v", mode, err)
+	}
+	if err := os.Chmod(binB, mode); err != nil {
+		t.Fatalf("chmod binB %o: %v", mode, err)
+	}
+	t.Cleanup(func() {
+		_ = os.Chmod(binA, 0o755)
+		_ = os.Chmod(binB, 0o755)
+	})
 
 	wantA := mustPerm(t, binA)
 	wantB := mustPerm(t, binB)
-	if runtime.GOOS != "windows" && (wantA != 0o755 || wantB != 0o755) {
-		t.Fatalf("initial perms = (%o, %o), want (755, 755)", wantA, wantB)
+	if runtime.GOOS != "windows" && (wantA != mode || wantB != mode) {
+		t.Fatalf("initial perms = (%o, %o), want (%o, %o)", wantA, wantB, mode, mode)
 	}
 
 	assertPerms := func(stage string) {
@@ -72,9 +83,18 @@ func TestChmodShimPreservesBinaryPermissionsAcrossLifecycle(t *testing.T) {
 	}
 	assertPerms("after RefreshShims")
 
-	// Uninstall must not alter binA or binB perms.
+	// Uninstall with empty BinaryPath must not alter binA or binB perms.
+	m.BinaryPath = ""
 	if err := m.Uninstall(); err != nil {
 		t.Fatalf("Uninstall failed: %v", err)
 	}
 	assertPerms("after Uninstall")
+}
+
+func TestShimLifecyclePreservesWritableBinaryPermissions(t *testing.T) {
+	runBinaryPermLifecycle(t, 0o755)
+}
+
+func TestShimLifecyclePreservesReadOnlyBinaryPermissions(t *testing.T) {
+	runBinaryPermLifecycle(t, 0o555)
 }

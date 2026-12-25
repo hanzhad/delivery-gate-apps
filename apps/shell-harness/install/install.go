@@ -116,10 +116,19 @@ func clonePathBackup(bk *PathBackup) *PathBackup {
 	return &cp
 }
 func rmIgnoreNotExist(p string) error {
-	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-		return err
+	err := os.Remove(p)
+	if err == nil || os.IsNotExist(err) {
+		return nil
 	}
-	return nil
+	if goruntime.GOOS == "windows" && os.IsPermission(err) {
+		if fi, serr := os.Lstat(p); serr == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o200 == 0 {
+			_ = os.Chmod(p, fi.Mode().Perm()|0o200)
+			if rerr := os.Remove(p); rerr == nil || os.IsNotExist(rerr) {
+				return nil
+			}
+		}
+	}
+	return err
 }
 func (m *Manager) manifestPath() string { return filepath.Join(m.HomeDir, ManifestName) }
 func (m *Manager) managedTools(extraTools []string) ([]string, error) {
@@ -173,15 +182,6 @@ func (m *Manager) saveMF(mf Manifest) error {
 	}
 	return writeFileAtomic(m.manifestPath(), b, 0o600)
 }
-func (m *Manager) chmodShim(p string) {
-	if m.isWin() {
-		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink == 0 && fi.Mode().Perm()&0o200 == 0 {
-			if binSt, berr := os.Stat(m.BinaryPath); berr != nil || !os.SameFile(fi, binSt) {
-				_ = os.Chmod(p, fi.Mode().Perm()|0o200)
-			}
-		}
-	}
-}
 func snapshotShim(p string) (shimSnapshot, error) {
 	fi, err := os.Lstat(p)
 	if os.IsNotExist(err) {
@@ -197,7 +197,6 @@ func snapshotShim(p string) (shimSnapshot, error) {
 	return shimSnapshot{existed: true, data: data, perm: fi.Mode().Perm()}, rerr
 }
 func (m *Manager) restoreShim(p string, snap shimSnapshot) error {
-	m.chmodShim(p)
 	if err := rmIgnoreNotExist(p); err != nil || !snap.existed {
 		return err
 	}
@@ -213,15 +212,14 @@ func (m *Manager) createShim(target, bin string) error {
 	if m.CreateShim != nil {
 		return m.CreateShim(target, bin)
 	}
-	m.chmodShim(target)
-	_ = os.Remove(target)
+	_ = rmIgnoreNotExist(target)
 	if !m.isWin() {
 		if os.Symlink(bin, target) == nil {
 			return nil
 		}
 		return os.WriteFile(target, []byte(fmt.Sprintf("#!/bin/sh\nexec %q \"$@\"\n", bin)), 0o555)
 	}
-	if os.Link(bin, target) == nil {
+	if fi, err := os.Stat(bin); err == nil && fi.Mode().Perm()&0o200 != 0 && os.Link(bin, target) == nil {
 		return nil
 	}
 	if b, err := os.ReadFile(bin); err != nil {
@@ -231,9 +229,7 @@ func (m *Manager) createShim(target, bin string) error {
 	}
 }
 func (m *Manager) removeShim(dir, tool string) error {
-	sp := filepath.Join(dir, tool)
-	m.chmodShim(sp)
-	return rmIgnoreNotExist(sp)
+	return rmIgnoreNotExist(filepath.Join(dir, tool))
 }
 func (m *Manager) restoreScope(scope string, bk *PathBackup) error {
 	if m.PathStore == nil || bk == nil {
@@ -557,21 +553,19 @@ func (m *Manager) RefreshShims(extraTools []string) error {
 	for _, tool := range tools {
 		dst := filepath.Join(mf.ShimsDir, tool)
 		tmp, old := dst+".tmp", dst+".old"
-		m.chmodShim(dst)
 		if cerr := m.createShim(tmp, m.BinaryPath); cerr != nil {
-			_ = os.Remove(tmp)
+			_ = rmIgnoreNotExist(tmp)
 			fail(cerr)
 			continue
 		}
 		if rerr := os.Rename(tmp, dst); rerr != nil {
-			m.chmodShim(old)
-			_ = os.Remove(old)
+			_ = rmIgnoreNotExist(old)
 			if os.Rename(dst, old) == nil && os.Rename(tmp, dst) == nil {
-				_ = os.Remove(old)
+				_ = rmIgnoreNotExist(old)
 				continue
 			}
 			_ = os.Rename(old, dst)
-			_ = os.Remove(tmp)
+			_ = rmIgnoreNotExist(tmp)
 			fail(rerr)
 		}
 	}
