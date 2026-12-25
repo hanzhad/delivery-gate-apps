@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -12,6 +13,27 @@ import (
 	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/wiring"
 	"github.com/hanzhad/delivery-gate/sdk"
 )
+
+type fakePathStore struct {
+	values map[string]string
+	types  map[string]string
+	writes []string
+}
+
+func (f *fakePathStore) Read(scope string) (string, string, error) {
+	t := f.types[scope]
+	if t == "" {
+		t = "EXPAND_SZ"
+	}
+	return f.values[scope], t, nil
+}
+
+func (f *fakePathStore) Write(scope, value, valueType string) error {
+	f.values[scope] = value
+	f.types[scope] = valueType
+	f.writes = append(f.writes, scope+"="+value)
+	return nil
+}
 
 func TestShellHarnessRPCLifecycle(t *testing.T) {
 	app := newShellHarnessApp()
@@ -47,6 +69,47 @@ func TestShellHarnessRPCLifecycle(t *testing.T) {
 		if resp["ok"] != true {
 			t.Errorf("response %d not ok: %v", i+1, resp)
 		}
+	}
+}
+
+func TestShellHarnessRPCUsesPathStoreOnExplicitHome(t *testing.T) {
+	store := &fakePathStore{
+		values: map[string]string{"hkcu": `C:\Windows\System32`},
+		types:  map[string]string{"hkcu": "EXPAND_SZ"},
+	}
+	origBuild := buildManagerFn
+	t.Cleanup(func() { buildManagerFn = origBuild })
+	buildManagerFn = func(homeDir string) (install.Manager, error) {
+		mgr, err := wiring.BuildManager(homeDir)
+		if err != nil {
+			return install.Manager{}, err
+		}
+		mgr.GOOS = "windows"
+		mgr.PathStore = store
+		return mgr, nil
+	}
+
+	app := newShellHarnessApp()
+	homeDir := t.TempDir()
+	shimsDir := filepath.Join(homeDir, install.ShimsDirName)
+	if _, err := app.Install(context.Background(), map[string]any{
+		"home_dir":        homeDir,
+		"no_profile":      true,
+		"intercept_tools": []any{"cargo"},
+	}); err != nil {
+		t.Fatalf("Install failed: %v", err)
+	}
+	if !strings.Contains(store.values["hkcu"], shimsDir) {
+		t.Fatalf("hkcu PATH = %q, want to contain %q", store.values["hkcu"], shimsDir)
+	}
+
+	if _, err := app.Uninstall(context.Background(), map[string]any{
+		"home_dir": homeDir,
+	}); err != nil {
+		t.Fatalf("Uninstall failed: %v", err)
+	}
+	if got := store.values["hkcu"]; got != `C:\Windows\System32` {
+		t.Fatalf("hkcu PATH after uninstall = %q, want original backup", got)
 	}
 }
 

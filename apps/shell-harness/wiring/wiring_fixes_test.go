@@ -99,8 +99,8 @@ func TestBuildManager_PropagatesPathStoreError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := buildManager(tmp); !errors.Is(err, wantErr) {
-		t.Fatalf("buildManager err = %v, want %v", err, wantErr)
+	if _, err := BuildManager(tmp); !errors.Is(err, wantErr) {
+		t.Fatalf("BuildManager err = %v, want %v", err, wantErr)
 	}
 
 	t.Setenv("DELIVERY_GATE_HOME", tmp)

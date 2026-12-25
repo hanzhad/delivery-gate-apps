@@ -7,13 +7,14 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	goruntime "runtime"
 	"strings"
 
 	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/install"
 	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/wiring"
 	"github.com/hanzhad/delivery-gate/sdk"
 )
+
+var buildManagerFn = wiring.BuildManager
 
 type shellHarnessApp struct{}
 
@@ -90,49 +91,6 @@ func strSliceFromMap(m map[string]any, key string) []string {
 	}
 }
 
-func fileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
-
-func discoverProfiles(userHome string) (profiles, gitBash []string) {
-	if userHome == "" {
-		return nil, nil
-	}
-	if goruntime.GOOS == "windows" {
-		psProfiles := install.DefaultWindowsPowerShellProfiles(userHome)
-		for _, n := range []string{".profile", ".bashrc", ".bash_profile"} {
-			if p := filepath.Join(userHome, n); fileExists(p) {
-				gitBash = append(gitBash, p)
-			}
-		}
-		return psProfiles, gitBash
-	}
-	for _, n := range []string{".profile", ".bashrc", ".zshrc"} {
-		if p := filepath.Join(userHome, n); fileExists(p) {
-			profiles = append(profiles, p)
-		}
-	}
-	if len(profiles) == 0 {
-		profiles = []string{filepath.Join(userHome, ".profile")}
-	}
-	return profiles, nil
-}
-
-func buildManager(homeDir string) install.Manager {
-	userHome, _ := os.UserHomeDir()
-	binPath, _ := os.Executable()
-	profiles, gitBash := discoverProfiles(userHome)
-	return install.Manager{
-		HomeDir:    homeDir,
-		UserHome:   userHome,
-		BinaryPath: binPath,
-		EnvPath:    os.Getenv("PATH"),
-		Profiles:   profiles,
-		GitBash:    gitBash,
-	}
-}
-
 func runCLIJSON(ctx context.Context, args []string, out any) error {
 	var stdout, stderr bytes.Buffer
 	code := wiring.RunShellHarnessCLI(ctx, args, nil, &stdout, &stderr)
@@ -203,7 +161,10 @@ func (a *shellHarnessApp) Install(ctx context.Context, params map[string]any) (a
 		err = runCLIJSON(ctx, args, &resp)
 		mf = resp.Manifest
 	} else {
-		mgr := buildManager(resolveHomeFromParams(params))
+		mgr, berr := buildManagerFn(resolveHomeFromParams(params))
+		if berr != nil {
+			return nil, berr
+		}
 		mf, err = mgr.Install(install.InstallOptions{
 			ConfirmOwner:      confirm,
 			SystemPath:        sysPath,
@@ -253,7 +214,10 @@ func (a *shellHarnessApp) Uninstall(ctx context.Context, params map[string]any) 
 		}
 		err = runCLIJSON(ctx, args, nil)
 	} else {
-		mgr := buildManager(resolveHomeFromParams(params))
+		mgr, berr := buildManagerFn(resolveHomeFromParams(params))
+		if berr != nil {
+			return nil, berr
+		}
 		err = mgr.UninstallWithOptions(install.UninstallOptions{
 			ConfirmOwner:      confirm,
 			ElevatedPath:      elevatedPath,
@@ -273,7 +237,10 @@ func (a *shellHarnessApp) Status(ctx context.Context, params map[string]any) (an
 	if !explicitHome {
 		err = runCLIJSON(ctx, []string{"status", "--json"}, &st)
 	} else {
-		mgr := buildManager(resolveHomeFromParams(params))
+		mgr, berr := buildManagerFn(resolveHomeFromParams(params))
+		if berr != nil {
+			return nil, berr
+		}
 		st, err = mgr.Status()
 	}
 	if err != nil {
