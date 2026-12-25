@@ -54,12 +54,18 @@ func TestShellHarnessManifestContract(t *testing.T) {
 
 	envAllow := toStringSlice(doc["env_allowlist"])
 	for _, want := range []string{
-		"DELIVERY_GATE_GUARDED",
-		"DELIVERY_GATE_BYPASS",
 		"DELIVERY_GATE_NON_INTERACTIVE",
 	} {
 		if !slices.Contains(envAllow, want) {
 			t.Errorf("env_allowlist = %v, want to contain %q", envAllow, want)
+		}
+	}
+	for _, forbidden := range []string{
+		"DELIVERY_GATE_GUARDED",
+		"DELIVERY_GATE_BYPASS",
+	} {
+		if slices.Contains(envAllow, forbidden) {
+			t.Errorf("env_allowlist = %v, must not contain forbidden key %q", envAllow, forbidden)
 		}
 	}
 

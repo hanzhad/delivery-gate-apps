@@ -5,5 +5,5 @@
 ## Rules
 
 - Run `shell-harness` only in global scope (`$DELIVERY_GATE_HOME/config.json`).
-- Keep `env_allowlist` limited to `DELIVERY_GATE_GUARDED`, `DELIVERY_GATE_BYPASS`, and `DELIVERY_GATE_NON_INTERACTIVE`.
+- Keep `env_allowlist` limited to `DELIVERY_GATE_NON_INTERACTIVE`. Do not list engine-protected keys (`DELIVERY_GATE_GUARDED`, `DELIVERY_GATE_BYPASS`).
 - Never bypass global guard prompts without explicit owner confirmation.

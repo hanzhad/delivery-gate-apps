@@ -20,8 +20,6 @@
   ],
   "license": "MIT",
   "env_allowlist": [
-    "DELIVERY_GATE_GUARDED",
-    "DELIVERY_GATE_BYPASS",
     "DELIVERY_GATE_NON_INTERACTIVE"
   ],
   "env_prefixes": [],

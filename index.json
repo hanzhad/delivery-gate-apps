@@ -1427,9 +1427,9 @@
         "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin or on PATH"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/shell-harness/app.json",
-      "manifest_sha256": "281ed80dfb5c1e22324be15a2521ab5e10a2f8b2dad71f44348dd1e9c0feea66",
+      "manifest_sha256": "1374323462020daf0d99c6aad25615dd0b630faf48e0cb1e11e22013309b1e3a",
       "files": {
-        "AGENTS.md": "6b95fd67c913f7b0ae3652ecc874af112c2e122068823b4b0b0827b1b53aba4a"
+        "AGENTS.md": "a29e7067b9ad20e7cb34ad3e289d75373eb21bc36c1d72270da232b7e660fdbd"
       },
       "artifacts": {
         "windows-amd64": {

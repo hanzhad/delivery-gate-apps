@@ -221,6 +221,9 @@ func auditGoFile(appName, relPath string, src any, allowlist []string, prefixes 
 		if osBaseEnv[key] || allowSet[key] || extraEnv[key] {
 			return true
 		}
+		if appName == "shell-harness" && (key == "DELIVERY_GATE_GUARDED" || key == "DELIVERY_GATE_BYPASS") {
+			return true
+		}
 		for _, p := range prefixes {
 			if p != "" && strings.HasPrefix(key, p) {
 				return true
@@ -685,6 +688,26 @@ func good() {
 		}
 		if len(violations) != 0 {
 			t.Fatalf("expected 0 violations, got:\n%s", strings.Join(violations, "\n"))
+		}
+
+		protectedSrc := `package main
+import "os"
+func protected() {
+	_ = os.Getenv("DELIVERY_GATE_GUARDED")
+	_, _ = os.LookupEnv("DELIVERY_GATE_BYPASS")
+}
+`
+		violations, err = auditGoFile("starter", "apps/starter/protected.go", protectedSrc, nil, nil, nil, false)
+		if err != nil {
+			t.Fatalf("auditGoFile protectedSrc: %v", err)
+		}
+		if len(violations) != 2 {
+			t.Fatalf("expected 2 violations for protected env vars in non-harness app, got %d:\n%s", len(violations), strings.Join(violations, "\n"))
+		}
+		for _, want := range []string{`undeclared env var "DELIVERY_GATE_GUARDED"`, `undeclared env var "DELIVERY_GATE_BYPASS"`} {
+			if !strings.Contains(strings.Join(violations, "\n"), want) {
+				t.Errorf("expected violation containing %q, got:\n%s", want, strings.Join(violations, "\n"))
+			}
 		}
 	})
 }
