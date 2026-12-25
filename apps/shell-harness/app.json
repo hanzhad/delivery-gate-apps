@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "name": "shell-harness",
+  "version": "1.0.0",
+  "api_version": 1,
+  "kind": "harness",
+  "provides": [
+    "harness"
+  ],
+  "scopes": [
+    "global"
+  ],
+  "min_engine_version": "3.1.0",
+  "capabilities": [],
+  "summary": "Install opt-in PATH shims, shell profile entries, and interactive global guard prompts for CLI tools.",
+  "tags": [
+    "shell",
+    "shims",
+    "path",
+    "guard",
+    "harness"
+  ],
+  "license": "MIT",
+  "env_allowlist": [
+    "DELIVERY_GATE_GUARDED",
+    "DELIVERY_GATE_BYPASS",
+    "DELIVERY_GATE_NON_INTERACTIVE"
+  ],
+  "env_prefixes": [],
+  "agent": {
+    "when_to_use": "Use shell-harness in global scope to intercept CLI commands through Layer A global guards and interactive prompts.",
+    "prerequisites": [
+      "delivery-gate binary installed in $DELIVERY_GATE_HOME/bin or on PATH"
+    ],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "system_path": {
+          "type": "boolean",
+          "description": "Prepend shims to Windows HKLM PATH when running elevated."
+        },
+        "elevated_path": {
+          "type": "boolean",
+          "description": "Require elevation when modifying Windows HKLM PATH."
+        },
+        "elevate_system_path": {
+          "type": "boolean",
+          "description": "Prompt Windows UAC elevation via ShellExecuteExW runas for system PATH updates."
+        },
+        "no_profile": {
+          "type": "boolean",
+          "description": "Skip shell profile edits during install."
+        },
+        "no_user_path": {
+          "type": "boolean",
+          "description": "Skip Windows HKCU PATH edit during install."
+        },
+        "intercept_tools": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Additional tool names to shim and guard."
+        }
+      },
+      "additionalProperties": false
+    },
+    "config_example": {
+      "version": 4
+    }
+  }
+}

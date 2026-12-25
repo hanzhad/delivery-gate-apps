@@ -51,6 +51,7 @@ var expectedCatalogApps = []string{
 	"pr-slicing",
 	"release-receipt-gate",
 	"secrets-guard",
+	"shell-harness",
 	"skill-authoring",
 	"socket-pkg-guard",
 	"ssh-guard",
@@ -564,6 +565,8 @@ func TestAppSegregation(t *testing.T) {
 					}
 					cleaned = selfReplacer.Replace(cleaned)
 					switch appName {
+					case "shell-harness":
+						cleaned = strings.ReplaceAll(cleaned, "github.com/", "<GIT_HOST>/")
 					case "linear":
 						if strings.Contains(cleaned, "cursor") || strings.Contains(cleaned, "endCursor") {
 							cleaned = gqlCursorRe.ReplaceAllString(cleaned, "<GQL_CURSOR>")
