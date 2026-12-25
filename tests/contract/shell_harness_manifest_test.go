@@ -44,13 +44,21 @@ func TestShellHarnessManifest(t *testing.T) {
 	}
 
 	requiredEnv := []string{
-		"DELIVERY_GATE_GUARDED",
-		"DELIVERY_GATE_BYPASS",
 		"DELIVERY_GATE_NON_INTERACTIVE",
 	}
 	for _, key := range requiredEnv {
 		if !slices.Contains(mf.EnvAllowlist, key) {
 			t.Errorf("env_allowlist = %v, missing %q", mf.EnvAllowlist, key)
+		}
+	}
+
+	forbiddenEnv := []string{
+		"DELIVERY_GATE_GUARDED",
+		"DELIVERY_GATE_BYPASS",
+	}
+	for _, key := range forbiddenEnv {
+		if slices.Contains(mf.EnvAllowlist, key) {
+			t.Errorf("env_allowlist = %v, must not contain forbidden key %q", mf.EnvAllowlist, key)
 		}
 	}
 }
