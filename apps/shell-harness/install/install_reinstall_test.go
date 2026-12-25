@@ -1,6 +1,7 @@
 package install
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -55,10 +56,23 @@ func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 	home := filepath.Join(tmp, "dg-home")
 	store := newFakePathStore()
 	store.entries["hkcu"] = fakePathEntry{value: "orig-user", valueType: "REG_EXPAND_SZ"}
+	binA := writeFakeBinary(t, filepath.Join(tmp, "binA"))
+	binBDir := filepath.Join(tmp, "binB")
+	if err := os.MkdirAll(binBDir, 0o700); err != nil {
+		t.Fatalf("mkdir binB: %v", err)
+	}
+	binB := filepath.Join(binBDir, "shell-harness")
+	if err := os.WriteFile(binB, []byte("#!/bin/sh\necho new\nexit 0\n"), 0o755); err != nil {
+		t.Fatalf("write binB: %v", err)
+	}
+	wantBinA, err := os.ReadFile(binA)
+	if err != nil {
+		t.Fatalf("read binA: %v", err)
+	}
 	m := &Manager{
 		HomeDir:    home,
 		UserHome:   filepath.Join(tmp, "user"),
-		BinaryPath: writeFakeBinary(t, filepath.Join(tmp, "bin")),
+		BinaryPath: binA,
 		GOOS:       "windows",
 		PathStore:  store,
 	}
@@ -73,6 +87,7 @@ func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 	}
 	wantShimsDir := filepath.Join(home, "shims")
 
+	m.BinaryPath = binB
 	m.Faults = &FaultInjector{FailStep: "manifest"}
 	if _, err := m.Install(InstallOptions{ConfirmOwner: true, NoProfile: true}); err == nil {
 		t.Fatalf("expected reinstall failure")
@@ -95,8 +110,12 @@ func TestReinstallRollbackRestoresPriorManifest(t *testing.T) {
 		t.Fatalf("expected hkcu PATH to retain %q after failed reinstall, got %q", wantShimsDir, got)
 	}
 	for _, tool := range initialMF.Shims {
-		if _, statErr := os.Lstat(m.shimPath(wantShimsDir, tool)); statErr != nil {
-			t.Fatalf("expected pre-existing shim %q to remain intact after failed reinstall: %v", tool, statErr)
+		gotBytes, readErr := os.ReadFile(m.shimPath(wantShimsDir, tool))
+		if readErr != nil {
+			t.Fatalf("expected pre-existing shim %q to remain intact after failed reinstall: %v", tool, readErr)
+		}
+		if !bytes.Equal(gotBytes, wantBinA) {
+			t.Fatalf("shim %q was not restored to binary A after failed reinstall", tool)
 		}
 	}
 }

@@ -16,26 +16,11 @@ import (
 )
 
 const (
-	// StateInstalled indicates the harness is installed.
-	StateInstalled = "installed"
-	// StateNotInstalled indicates the harness is not installed.
-	StateNotInstalled = "not_installed"
-	// StatePartialRollback indicates rollback left partial state behind.
-	StatePartialRollback = "partial_rollback"
-	// ErrOwnerConfirmationRequired indicates Install was called without owner confirmation.
-	ErrOwnerConfirmationRequired = "OWNER_CONFIRMATION_REQUIRED"
-	// ErrShimInUse indicates a shim could not be replaced because it is in use.
-	ErrShimInUse = "SHIM_IN_USE"
-	// ErrRollbackPartial indicates one or more rollback steps failed.
-	ErrRollbackPartial = "ROLLBACK_PARTIAL"
-	// ErrElevationRequired indicates elevated privileges are required.
-	ErrElevationRequired = "ELEVATION_REQUIRED"
-	// WarnShimsStale warns that one or more shims could not be updated.
-	WarnShimsStale = "SHIMS_STALE"
-	// WarnShadowedBySystemPath warns that a system PATH entry shadows a managed shim.
-	WarnShadowedBySystemPath = "SHADOWED_BY_SYSTEM_PATH"
-
-	elevatedRemediationMsg = "elevated privileges required for --elevated-path; re-run from an elevated Administrator prompt (or pass --elevate-system-path for UAC)"
+	StateInstalled, StateNotInstalled, StatePartialRollback = "installed", "not_installed", "partial_rollback"
+	ErrOwnerConfirmationRequired                            = "OWNER_CONFIRMATION_REQUIRED"
+	ErrShimInUse, ErrRollbackPartial, ErrElevationRequired  = "SHIM_IN_USE", "ROLLBACK_PARTIAL", "ELEVATION_REQUIRED"
+	WarnShimsStale, WarnShadowedBySystemPath                = "SHIMS_STALE", "SHADOWED_BY_SYSTEM_PATH"
+	elevatedRemediationMsg                                  = "elevated privileges required for --elevated-path; re-run from an elevated Administrator prompt (or pass --elevate-system-path for UAC)"
 )
 
 var interceptToolRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
@@ -223,6 +208,28 @@ func (m *Manager) createShim(target, bin string) error {
 	return os.WriteFile(target, b, 0o755)
 }
 
+func (m *Manager) snapshotShim(sp string) (func() error, error) {
+	fi, err := os.Lstat(sp)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 {
+		tgt, err := os.Readlink(sp)
+		if err != nil {
+			return nil, err
+		}
+		return func() error { _ = os.Remove(sp); return os.Symlink(tgt, sp) }, nil
+	}
+	oldBytes, err := os.ReadFile(sp)
+	if err != nil {
+		return nil, err
+	}
+	perm := fi.Mode().Perm()
+	return func() error { m.chmodShim(sp); return os.WriteFile(sp, oldBytes, perm) }, nil
+}
 func (m *Manager) removeShim(dir, tool string) error {
 	if m.Faults != nil && m.Faults.FailRemoveShim == tool {
 		return fmt.Errorf("cannot remove shim %s", tool)
@@ -360,17 +367,20 @@ func (m *Manager) Install(opts InstallOptions) (Manifest, error) {
 		return rb(err)
 	}
 	for _, tool := range tools {
-		sp := m.shimPath(shimsDir, tool)
-		_, statErr := os.Lstat(sp)
-		existed := statErr == nil
+		sp, t := m.shimPath(shimsDir, tool), tool
+		restore, err := m.snapshotShim(sp)
+		if err != nil {
+			return rb(err)
+		}
+		if restore != nil {
+			rbs = append(rbs, restore)
+		} else {
+			rbs = append(rbs, func() error { return m.removeShim(shimsDir, t) })
+		}
 		if err := m.createShim(sp, m.BinaryPath); err != nil {
 			return rb(err)
 		}
-		t := tool
 		mf.Shims = addWarn(mf.Shims, t)
-		if !existed {
-			rbs = append(rbs, func() error { return m.removeShim(shimsDir, t) })
-		}
 	}
 	if !opts.NoProfile {
 		if err := fail("profile"); err != nil {
