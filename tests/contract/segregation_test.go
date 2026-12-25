@@ -51,6 +51,7 @@ var expectedCatalogApps = []string{
 	"pr-slicing",
 	"release-receipt-gate",
 	"secrets-guard",
+	"shell-harness",
 	"skill-authoring",
 	"socket-pkg-guard",
 	"ssh-guard",
