@@ -3,25 +3,106 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/install"
+	"github.com/hanzhad/delivery-gate-apps/apps/shell-harness/wiring"
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-func TestShellHarnessStubLifecycle(t *testing.T) {
-	app := &shellHarnessApp{}
+func TestShellHarnessRPCLifecycle(t *testing.T) {
+	app := newShellHarnessApp()
 	if err := app.Initialize(context.Background(), nil); err != nil {
 		t.Fatalf("Initialize failed: %v", err)
 	}
 
+	homeDir := t.TempDir()
 	input := strings.NewReader(
-		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}` + "\n" +
-			`{"jsonrpc":"2.0","id":2,"method":"shutdown","params":{}}` + "\n",
+		`{"api_version":1,"id":1,"method":"initialize","params":{}}` + "\n" +
+			`{"api_version":1,"id":2,"method":"harness.status","params":{"home_dir":` + mustJSON(homeDir) + `}}` + "\n" +
+			`{"api_version":1,"id":3,"method":"harness.install","params":{"home_dir":` + mustJSON(homeDir) + `,"no_profile":true,"intercept_tools":["cargo"]}}` + "\n" +
+			`{"api_version":1,"id":4,"method":"harness.status","params":{"home_dir":` + mustJSON(homeDir) + `}}` + "\n" +
+			`{"api_version":1,"id":5,"method":"harness.sync_rules","params":{}}` + "\n" +
+			`{"api_version":1,"id":6,"method":"harness.uninstall","params":{"home_dir":` + mustJSON(homeDir) + `}}` + "\n" +
+			`{"api_version":1,"id":7,"method":"shutdown","params":{}}` + "\n",
 	)
 	var out bytes.Buffer
 	code := sdk.RunCLI(app, appMeta(), nil, input, &out)
 	if code != 0 {
 		t.Fatalf("RunCLI exit code = %d, want 0; output: %s", code, out.String())
 	}
+
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 7 {
+		t.Fatalf("got %d JSON-RPC responses, want 7:\n%s", len(lines), out.String())
+	}
+	for i, line := range lines {
+		var resp map[string]any
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			t.Fatalf("line %d invalid JSON: %v", i+1, err)
+		}
+		if resp["ok"] != true {
+			t.Errorf("response %d not ok: %v", i+1, resp)
+		}
+	}
+}
+
+func TestShellHarnessOwnerConfirmRequired(t *testing.T) {
+	app := newShellHarnessApp()
+	homeDir := t.TempDir()
+
+	if _, err := app.Install(context.Background(), map[string]any{
+		"home_dir":      homeDir,
+		"confirm_owner": false,
+		"no_profile":    true,
+	}); err == nil {
+		t.Fatalf("Install with confirm_owner=false must fail")
+	} else {
+		var ie *install.Error
+		if !errors.As(err, &ie) || ie.Code != install.ErrOwnerConfirmRequired {
+			t.Errorf("Install error = %v, want code %s", err, install.ErrOwnerConfirmRequired)
+		}
+	}
+
+	if _, err := app.Uninstall(context.Background(), map[string]any{
+		"home_dir":      homeDir,
+		"confirm_owner": false,
+	}); err == nil {
+		t.Fatalf("Uninstall with confirm_owner=false must fail")
+	} else {
+		var ie *install.Error
+		if !errors.As(err, &ie) || ie.Code != install.ErrOwnerConfirmRequired {
+			t.Errorf("Uninstall error = %v, want code %s", err, install.ErrOwnerConfirmRequired)
+		}
+	}
+}
+
+func TestShellHarnessCLIStatusAndHelp(t *testing.T) {
+	t.Setenv("DELIVERY_GATE_HOME", t.TempDir())
+
+	var out, errBuf bytes.Buffer
+	if code := wiring.RunShellHarnessCLI(context.Background(), []string{"--help"}, nil, &out, &errBuf); code != 0 {
+		t.Fatalf("--help exit code = %d, want 0 (stderr=%q)", code, errBuf.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := wiring.RunShellHarnessCLI(context.Background(), []string{"status", "--json"}, nil, &out, &errBuf); code != 0 {
+		t.Fatalf("status --json exit code = %d, want 0 (stderr=%q)", code, errBuf.String())
+	}
+	var st install.StatusResult
+	if err := json.Unmarshal(out.Bytes(), &st); err != nil {
+		t.Fatalf("invalid status JSON: %v (%s)", err, out.String())
+	}
+	if st.State != install.StateNotInstalled {
+		t.Errorf("state = %q, want %q", st.State, install.StateNotInstalled)
+	}
+}
+
+func mustJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }
