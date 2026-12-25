@@ -177,7 +177,23 @@ func checkCloneTarget(target, defHost string, trusted []string) sdk.GuardResult 
 	}
 	label := firstNonEmpty(owner, "unknown")
 	if host != "" && owner != "" { label = host + "/" + owner }
-	return sdk.GuardDenyResult(fmt.Sprintf("untrusted repo clone blocked (owner '%s' not in trusted_owners); run: delivery-gate app run untrusted-repo-guard clone %s <dest>", label, target))
+	res := sdk.GuardDenyResult(fmt.Sprintf("untrusted repo clone blocked (owner '%s' not in trusted_owners); run: delivery-gate app run untrusted-repo-guard clone %s <dest>", label, target))
+	meta := map[string]any{
+		"supports_quarantine": true,
+		"quarantine_target":   "clone",
+		"allow_override":      true,
+	}
+	if ok && host != "" && owner != "" {
+		meta["allow_trust_persist"] = true
+		meta["trust_suggestion"] = map[string]any{
+			"config_key":    "trusted_owners",
+			"op":            "append",
+			"value":         label,
+			"display_label": fmt.Sprintf("Always trust owner %s", label),
+		}
+	}
+	res.Metadata = meta
+	return res
 }
 func parseRepoOwner(raw, defHost string) (string, string, bool) {
 	s, low := strings.TrimSpace(raw), strings.ToLower(strings.TrimSpace(raw))
