@@ -359,7 +359,8 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-func buildManager(homeDir string) (install.Manager, error) {
+// BuildManager constructs the canonical install.Manager with platform profiles and PathStore.
+func BuildManager(homeDir string) (install.Manager, error) {
 	userHome, _ := os.UserHomeDir()
 	binPath, _ := os.Executable()
 	ps, err := defaultPathStoreFn()
@@ -492,7 +493,7 @@ func RunShellHarnessCLI(ctx context.Context, args []string, stdin io.Reader, std
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
-	mgr, err := buildManager(homeDir)
+	mgr, err := BuildManager(homeDir)
 	if err != nil {
 		return writeInstallErr(stdout, stderr, *asJSON, "INSTALL_FAILED", err)
 	}
