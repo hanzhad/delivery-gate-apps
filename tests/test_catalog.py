@@ -299,10 +299,11 @@ class CatalogValidationTests(unittest.TestCase):
         )
         self.assertEqual(preset["version"], 4)
         self.assertIn({"app": "official", "name": "github-default"}, preset.get("presets", []))
-        apps_cfg = preset["apps"]
-        self.assertIn("auto-review", apps_cfg)
-        self.assertNotIn("human-approval", apps_cfg)
+        self.assertIn({"app": "official", "name": "auto-review"}, preset.get("presets", []))
+        self.assertIn("deprecated", preset.get("tags", []))
+        self.assertNotIn("human-approval", preset.get("apps", {}))
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+        self.assertIn("auto-review", index["presets"]["github-auto-review"]["requires_apps"])
         self.assertNotIn("human-approval", index["presets"]["github-auto-review"]["requires_apps"])
 
     def test_apps_have_zero_core_or_adapters_imports(self) -> None:
@@ -653,26 +654,27 @@ class CatalogValidationTests(unittest.TestCase):
     def test_requires_apps_includes_all_reviewers_and_transitive_presets(self) -> None:
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertEqual(
-            index["presets"]["github-human-review"]["requires_apps"],
-            ["github", "check-run", "pr-policy", "human-approval"],
+            set(index["presets"]["github-human-review"]["requires_apps"]),
+            {"github", "check-run", "pr-policy", "git-push-guard", "human-approval"},
         )
         self.assertEqual(
-            index["presets"]["github-auto-review"]["requires_apps"],
-            ["github", "check-run", "pr-policy", "auto-review"],
+            set(index["presets"]["github-auto-review"]["requires_apps"]),
+            {"github", "check-run", "pr-policy", "git-push-guard", "auto-review"},
         )
         self.assertEqual(
-            index["presets"]["github-strict"]["requires_apps"],
-            ["github", "check-run", "pr-policy", "pr-slicing", "diff-budget", "test-writer"],
+            set(index["presets"]["github-strict"]["requires_apps"]),
+            {"github", "check-run", "pr-policy", "git-push-guard", "pr-slicing", "diff-budget", "test-writer"},
         )
         self.assertEqual(
-            index["presets"]["agent-devcontainers-github"]["requires_apps"],
-            [
+            set(index["presets"]["agent-devcontainers-github"]["requires_apps"]),
+            {
                 "agent-devcontainers-orchestrator",
                 "github",
+                "pr-policy",
                 "host-barrier",
                 "coordinator-barrier",
                 "local-checkout-sync",
-            ],
+            },
         )
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -727,8 +729,8 @@ class CatalogValidationTests(unittest.TestCase):
             )
             compiled = build_index.compile_index(copy_root)
             self.assertEqual(
-                compiled["presets"]["composed-strict"]["requires_apps"],
-                [
+                set(compiled["presets"]["composed-strict"]["requires_apps"]),
+                {
                     "agent-devcontainers-orchestrator",
                     "github",
                     "host-barrier",
@@ -736,11 +738,12 @@ class CatalogValidationTests(unittest.TestCase):
                     "local-checkout-sync",
                     "check-run",
                     "pr-policy",
+                    "git-push-guard",
                     "human-approval",
                     "pr-auto-assign",
                     "github-issues",
                     "downstream-remind",
-                ],
+                },
             )
 
             # roles.<role>.enabled: false disables prior-layer apps providing that role.
@@ -896,8 +899,8 @@ class CatalogValidationTests(unittest.TestCase):
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
         self.assertIn("github-default", index["presets"])
         self.assertEqual(
-            index["presets"]["github-default"]["requires_apps"],
-            ["github", "check-run", "pr-policy"],
+            set(index["presets"]["github-default"]["requires_apps"]),
+            {"github", "check-run", "pr-policy", "git-push-guard"},
         )
 
     def test_presets_have_no_implement_stage_hooks(self) -> None:
@@ -913,14 +916,17 @@ class CatalogValidationTests(unittest.TestCase):
     def test_public_presets_cleanup_f1a(self) -> None:
         expected_presets = {
             "agent-devcontainers-github",
+            "auto-review",
             "github-auto-review",
             "github-default",
             "github-human-review",
             "github-strict",
             "host-security-basic",
             "host-security-strict",
+            "human-review",
             "local-worktree-github",
             "pr-slicing",
+            "strict-gates",
         }
         on_disk = {p.parent.name for p in (REPO_ROOT / "presets").glob("*/preset.json")}
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
@@ -1000,25 +1006,140 @@ class CatalogValidationTests(unittest.TestCase):
             self.assertTrue(fields.get("name"), f"{rel} frontmatter must define a non-empty 'name'")
             self.assertTrue(fields.get("description"), f"{rel} frontmatter must define a non-empty 'description'")
 
-    def test_github_human_review_preset_inherits_github_default_and_human_approval(self) -> None:
+    def test_github_human_review_preset_inherits_github_default_and_human_review(self) -> None:
         preset = json.loads(
             (REPO_ROOT / "presets" / "github-human-review" / "preset.json").read_text(encoding="utf-8")
         )
         self.assertEqual(preset["version"], 4)
         self.assertIn({"app": "official", "name": "github-default"}, preset.get("presets", []))
-        self.assertIn("human-approval", preset["apps"])
+        self.assertIn({"app": "official", "name": "human-review"}, preset.get("presets", []))
+        self.assertIn("deprecated", preset.get("tags", []))
 
-    def test_github_auto_review_preset_configures_docs_only_allow_skipped_low_risk(self) -> None:
-        preset = json.loads(
-            (REPO_ROOT / "presets" / "github-auto-review" / "preset.json").read_text(encoding="utf-8")
+    def test_slice3_decoupled_review_presets_and_github_v2(self) -> None:
+        index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
+
+        # apps/github v2.0.0 manifest contract
+        gh_manifest = json.loads(
+            (REPO_ROOT / "apps" / "github" / "app.json").read_text(encoding="utf-8")
         )
-        rules = preset.get("path_rules", [])
-        docs_rules = [r for r in rules if isinstance(r, dict) and r.get("name") == "docs-only"]
-        self.assertEqual(len(docs_rules), 1)
-        docs_rule = docs_rules[0]
-        self.assertTrue(docs_rule.get("when_all_files_match"))
-        auto_review_rule = (docs_rule.get("apps") or {}).get("auto-review") or {}
-        self.assertIs(auto_review_rule.get("allow_skipped_low_risk"), True)
+        self.assertEqual(gh_manifest.get("version"), "2.0.0")
+        self.assertEqual(gh_manifest.get("min_engine_version"), "3.1.0")
+        self.assertEqual(gh_manifest.get("scopes"), ["project"])
+        self.assertEqual(gh_manifest.get("provides"), ["forge", "guard"])
+        self.assertEqual((gh_manifest.get("guard") or {}).get("trigger_commands"), ["gh"])
+        gh_props = (gh_manifest.get("agent") or {}).get("options_schema", {}).get("properties", {})
+        for removed in ("protect_workflows", "protected_branch_globs", "gh_guard"):
+            self.assertNotIn(removed, gh_props)
+            self.assertNotIn(removed, gh_manifest.get("option_weakening") or {})
+        self.assertIn("cli_guard", gh_props)
+        self.assertEqual(
+            ((gh_manifest.get("option_weakening") or {}).get("cli_guard") or {}).get("mode"),
+            "object",
+        )
+
+        # New forge-agnostic presets: auto-review, human-review, strict-gates.
+        for name in ("auto-review", "human-review", "strict-gates"):
+            p_path = REPO_ROOT / "presets" / name / "preset.json"
+            r_path = REPO_ROOT / "presets" / name / "README.md"
+            self.assertTrue(p_path.is_file(), f"missing presets/{name}/preset.json")
+            self.assertTrue(r_path.is_file(), f"missing presets/{name}/README.md")
+            self.assertIn(name, index["presets"])
+            self.assertNotIn(
+                "github",
+                index["presets"][name]["requires_apps"],
+                f"{name} must be forge-agnostic (no github dependency)",
+            )
+
+        auto_review = json.loads(
+            (REPO_ROOT / "presets" / "auto-review" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(auto_review["version"], 4)
+        self.assertIs(auto_review["apps"]["auto-review"].get("allow_neutral"), True)
+        self.assertNotIn("allow_skipped_low_risk", json.dumps(auto_review))
+        self.assertEqual(index["presets"]["auto-review"]["requires_apps"], ["auto-review"])
+
+        human_review = json.loads(
+            (REPO_ROOT / "presets" / "human-review" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(human_review["version"], 4)
+        self.assertIn("human-approval", human_review["apps"])
+        self.assertEqual(index["presets"]["human-review"]["requires_apps"], ["human-approval"])
+
+        strict_gates = json.loads(
+            (REPO_ROOT / "presets" / "strict-gates" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(strict_gates["version"], 4)
+        self.assertIn({"app": "official", "name": "pr-slicing"}, strict_gates.get("presets", []))
+        self.assertEqual(strict_gates["apps"]["pr-policy"].get("max_review_rejections"), 3)
+        self.assertIn("test-writer", strict_gates["apps"])
+        self.assertEqual(
+            set(index["presets"]["strict-gates"]["requires_apps"]),
+            {"pr-slicing", "diff-budget", "pr-policy", "test-writer"},
+        )
+
+        # Depth-2 deprecated aliases: github-auto-review, github-human-review, github-strict.
+        def _preset_depth(preset_name: str) -> int:
+            data = json.loads(
+                (REPO_ROOT / "presets" / preset_name / "preset.json").read_text(encoding="utf-8")
+            )
+            parents = [p["name"] for p in data.get("presets", []) if p.get("app") == "official"]
+            if not parents:
+                return 1
+            return 1 + max(_preset_depth(p) for p in parents)
+
+        for alias in ("github-auto-review", "github-human-review", "github-strict"):
+            alias_data = json.loads(
+                (REPO_ROOT / "presets" / alias / "preset.json").read_text(encoding="utf-8")
+            )
+            alias_readme = (REPO_ROOT / "presets" / alias / "README.md").read_text(encoding="utf-8")
+            self.assertIn("deprecated", alias_data.get("tags", []), alias)
+            self.assertIn("deprecated", index["presets"][alias].get("tags", []), alias)
+            self.assertIn("deprecated", alias_readme.lower(), f"{alias}/README.md must note deprecation")
+            self.assertLessEqual(_preset_depth(alias), 2, f"{alias} must remain depth <= 2")
+
+        gh_auto_text = (REPO_ROOT / "presets" / "github-auto-review" / "preset.json").read_text(encoding="utf-8")
+        self.assertNotIn("allow_skipped_low_risk", gh_auto_text)
+
+        gh_strict = json.loads(
+            (REPO_ROOT / "presets" / "github-strict" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertNotIn(
+            {"app": "official", "name": "strict-gates"},
+            gh_strict.get("presets", []),
+            "github-strict must not inherit strict-gates (keep depth <= 2)",
+        )
+        self.assertEqual(
+            gh_strict.get("presets"),
+            [
+                {"app": "official", "name": "github-default"},
+                {"app": "official", "name": "pr-slicing"},
+            ],
+        )
+
+        # github-default: includes git-push-guard and pr-policy.protected_paths.workflows.
+        gh_default = json.loads(
+            (REPO_ROOT / "presets" / "github-default" / "preset.json").read_text(encoding="utf-8")
+        )
+        self.assertIn("git-push-guard", gh_default.get("apps", {}))
+        workflows_rule = (
+            (gh_default.get("apps", {}).get("pr-policy") or {})
+            .get("protected_paths", {})
+            .get("workflows")
+        )
+        self.assertIsInstance(workflows_rule, dict, "github-default must set pr-policy.protected_paths.workflows")
+        self.assertIn(".github/workflows/**", workflows_rule.get("globs", []))
+
+        # agent-devcontainers-github and local-worktree-github: pr-policy.require_forge_approval = false.
+        for ws_preset in ("agent-devcontainers-github", "local-worktree-github"):
+            ws_data = json.loads(
+                (REPO_ROOT / "presets" / ws_preset / "preset.json").read_text(encoding="utf-8")
+            )
+            pr_pol = (ws_data.get("apps") or {}).get("pr-policy") or {}
+            self.assertIs(
+                pr_pol.get("require_forge_approval"),
+                False,
+                f"{ws_preset} must set pr-policy.require_forge_approval: false",
+            )
 
     def test_compile_index_propagates_migration_and_capabilities(self) -> None:
         compiled = build_index.compile_index(REPO_ROOT)
@@ -2392,6 +2513,33 @@ class CatalogValidationTests(unittest.TestCase):
         manifests = sorted(apps_dir.glob("*/app.json"))
         self.assertTrue(manifests, "expected at least one app manifest")
         invalid: list[str] = []
+        def _validate_ow_rule(rule: Any, depth: int = 0) -> bool:
+            if isinstance(rule, str):
+                return rule in VALID_OPTION_WEAKENING_MODES
+            if isinstance(rule, dict):
+                mode = rule.get("mode")
+                if mode == "rank":
+                    order = rule.get("order")
+                    return (
+                        len(rule) == 2
+                        and isinstance(order, list)
+                        and bool(order)
+                        and not any(isinstance(item, (dict, list)) for item in order)
+                    )
+                if mode == "object":
+                    fields = rule.get("fields")
+                    return (
+                        depth < 4
+                        and len(rule) == 2
+                        and isinstance(fields, dict)
+                        and bool(fields)
+                        and all(
+                            isinstance(fk, str) and fk.strip() and _validate_ow_rule(fv, depth + 1)
+                            for fk, fv in fields.items()
+                        )
+                    )
+            return False
+
         for manifest_path in manifests:
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             raw_ow = manifest.get("option_weakening")
@@ -2404,24 +2552,7 @@ class CatalogValidationTests(unittest.TestCase):
                 if not isinstance(key, str) or not key.strip():
                     invalid.append(f"{manifest_path.relative_to(REPO_ROOT)}: empty option_weakening key")
                     continue
-                if isinstance(rule, str):
-                    if rule not in VALID_OPTION_WEAKENING_MODES:
-                        invalid.append(
-                            f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
-                        )
-                elif isinstance(rule, dict):
-                    order = rule.get("order")
-                    if (
-                        len(rule) != 2
-                        or rule.get("mode") != "rank"
-                        or not isinstance(order, list)
-                        or not order
-                        or any(isinstance(item, (dict, list)) for item in order)
-                    ):
-                        invalid.append(
-                            f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
-                        )
-                else:
+                if not _validate_ow_rule(rule):
                     invalid.append(
                         f"{manifest_path.relative_to(REPO_ROOT)}: bad option_weakening[{key!r}]: {rule!r}"
                     )
