@@ -531,7 +531,7 @@ func (g *githubApp) DeleteBranch(ctx context.Context, params map[string]any) (sd
 	if isInfraError(msg, res.ExitCode) {
 		return sdk.BranchDeleteResult{}, raiseGHError(res, "delete branch failed")
 	}
-	if is404(msg) || strings.Contains(strings.ToLower(msg), "reference does not exist") {
+	if strings.Contains(strings.ToLower(msg), "reference does not exist") {
 		return sdk.BranchDeleteResult{Deleted: false, AlreadyAbsent: true}, nil
 	}
 	return sdk.BranchDeleteResult{}, raiseGHError(res, "delete branch failed")

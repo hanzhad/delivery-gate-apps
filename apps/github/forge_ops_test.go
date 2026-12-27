@@ -911,15 +911,18 @@ func TestGitHubApp_DeleteBranch(t *testing.T) {
 		t.Fatalf("expected escaped ref endpoint, got %v", seenEndpoints)
 	}
 
-	for _, br := range []string{"staging/absent404", "staging/absent422"} {
-		resp := callAppRPC(t, app, 3, "forge.delete_branch", map[string]any{"branch": br})
-		if resp["ok"] != true {
-			t.Fatalf("delete_branch(%s) failed: %#v", br, resp)
-		}
-		res := resp["result"].(map[string]any)
-		if res["deleted"] != false || res["already_absent"] != true {
-			t.Fatalf("delete_branch(%s) = %#v, want deleted=false already_absent=true", br, res)
-		}
+	r404 := callAppRPC(t, app, 3, "forge.delete_branch", map[string]any{"branch": "staging/absent404"})
+	if ok, _ := r404["ok"].(bool); ok || r404["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatalf("expected NOT_FOUND on plain HTTP 404, got %#v", r404)
+	}
+
+	r422 := callAppRPC(t, app, 4, "forge.delete_branch", map[string]any{"branch": "staging/absent422"})
+	if r422["ok"] != true {
+		t.Fatalf("delete_branch(staging/absent422) failed: %#v", r422)
+	}
+	res422 := r422["result"].(map[string]any)
+	if res422["deleted"] != false || res422["already_absent"] != true {
+		t.Fatalf("delete_branch(staging/absent422) = %#v, want deleted=false already_absent=true", res422)
 	}
 
 	t.Run("exit_127_command_not_found_returns_blocked_infra", func(t *testing.T) {
