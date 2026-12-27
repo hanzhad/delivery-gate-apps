@@ -1,103 +1,165 @@
 package main
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
-	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
-func installFakeGH(t *testing.T, baseOID string, syncConflict bool, compareJSON string) string {
-	t.Helper()
-	dir := t.TempDir()
-	logPath := filepath.Join(dir, "gh.log")
-	comparePath := filepath.Join(dir, "compare.json")
-	if compareJSON != "" {
-		if err := os.WriteFile(comparePath, []byte(compareJSON), 0o600); err != nil {
-			t.Fatalf("write compare fixture: %v", err)
-		}
-	}
+type hostCallbackFunc func(method string, params map[string]any) (any, *sdk.Error)
 
-	script := `#!/bin/sh
-set -eu
-printf '%s\n' "$*" >> "$GH_LOG"
-args="$*"
-
-case "$args" in
-  *"/merges"*)
-    if [ "${GH_SYNC_CONFLICT:-0}" = "1" ]; then
-      echo "gh: Merge conflict (HTTP 409)" >&2
-      exit 1
-    fi
-    printf '{"sha":"3333333333333333333333333333333333333333"}\n'
-    exit 0
-    ;;
-  *"/compare/"*)
-    cat "$GH_COMPARE_JSON"
-    exit 0
-    ;;
-  *"DELETE"*"/git/refs/heads/"*|*"/git/refs/heads/"*"DELETE"*)
-    exit 0
-    ;;
-  *"/git/ref/heads/"*|*"/branches/"*)
-    case "$args" in
-      *"--jq"*)
-        printf '%s\n' "$GH_BASE_OID"
-        ;;
-      *)
-        printf '{"ref":"refs/heads/main","object":{"sha":"%s"},"commit":{"sha":"%s"}}\n' "$GH_BASE_OID" "$GH_BASE_OID"
-        ;;
-    esac
-    exit 0
-    ;;
-  *"/git/refs"*)
-    printf '{"ref":"refs/heads/epic/42-billing","object":{"sha":"%s"}}\n' "$GH_BASE_OID"
-    exit 0
-    ;;
-  *"pr create"*|*"/pulls"*)
-    case "$args" in
-      *"--json"*|*"/pulls"*)
-        printf '{"number":99,"url":"https://github.com/acme/demo/pull/99","html_url":"https://github.com/acme/demo/pull/99"}\n'
-        ;;
-      *)
-        printf 'https://github.com/acme/demo/pull/99\n'
-        ;;
-    esac
-    exit 0
-    ;;
-esac
-
-echo "unexpected gh invocation: $args" >&2
-exit 1
-`
-	ghPath := filepath.Join(dir, "gh")
-	if err := os.WriteFile(ghPath, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake gh: %v", err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("GH_LOG", logPath)
-	t.Setenv("GH_BASE_OID", baseOID)
-	if syncConflict {
-		t.Setenv("GH_SYNC_CONFLICT", "1")
-	} else {
-		t.Setenv("GH_SYNC_CONFLICT", "0")
-	}
-	t.Setenv("GH_COMPARE_JSON", comparePath)
-	return logPath
+type recordedHostCall struct {
+	Method string
+	Params map[string]any
 }
 
-func readGHLog(t *testing.T, logPath string) string {
+type stagingHostSession struct {
+	t      *testing.T
+	inW    *io.PipeWriter
+	reader *bufio.Reader
+	cb     hostCallbackFunc
+	done   chan error
+	nextID int
+	calls  []recordedHostCall
+}
+
+func startStagingHostSession(t *testing.T, stateDir string, cb hostCallbackFunc) *stagingHostSession {
 	t.Helper()
-	raw, err := os.ReadFile(logPath)
-	if os.IsNotExist(err) {
-		return ""
+	t.Setenv("PATH", t.TempDir())
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	done := make(chan error, 1)
+	go func() {
+		err := sdk.Serve(context.Background(), newApp(), appMeta(), inR, outW)
+		_ = outW.Close()
+		done <- err
+	}()
+
+	s := &stagingHostSession{
+		t:      t,
+		inW:    inW,
+		reader: bufio.NewReader(outR),
+		cb:     cb,
+		done:   done,
+		nextID: 1,
 	}
+	t.Cleanup(func() {
+		_ = inW.Close()
+		if err := <-done; err != nil {
+			t.Errorf("sdk.Serve exited with error: %v", err)
+		}
+	})
+
+	s.callOK("initialize", map[string]any{
+		"app": "staging-workflow",
+		"config": map[string]any{
+			"repo":           "acme/demo",
+			"default_branch": "main",
+		},
+		"env": map[string]any{
+			"state_dir": stateDir,
+		},
+	})
+	return s
+}
+
+func (s *stagingHostSession) writeFrame(frame map[string]any) {
+	s.t.Helper()
+	b, err := json.Marshal(frame)
 	if err != nil {
-		t.Fatalf("read gh log: %v", err)
+		s.t.Fatalf("marshal frame: %v", err)
 	}
-	return string(raw)
+	if _, err := s.inW.Write(append(b, '\n')); err != nil {
+		s.t.Fatalf("write frame: %v", err)
+	}
+}
+
+func (s *stagingHostSession) callRaw(method string, params map[string]any) map[string]any {
+	s.t.Helper()
+	id := s.nextID
+	s.nextID++
+	s.writeFrame(map[string]any{
+		"api_version": sdk.APIVersion,
+		"id":          id,
+		"method":      method,
+		"params":      params,
+	})
+	for {
+		line, err := s.reader.ReadBytes('\n')
+		if err != nil {
+			s.t.Fatalf("read response for %s: %v", method, err)
+		}
+		trimmed := strings.TrimSpace(string(line))
+		if trimmed == "" {
+			continue
+		}
+		var msg map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &msg); err != nil {
+			s.t.Fatalf("unmarshal frame %q: %v", trimmed, err)
+		}
+		if cbMethod, isCB := msg["method"].(string); isCB && cbMethod != "" {
+			cbParams, _ := msg["params"].(map[string]any)
+			s.calls = append(s.calls, recordedHostCall{Method: cbMethod, Params: cbParams})
+			if s.cb == nil {
+				s.writeFrame(map[string]any{
+					"api_version": sdk.APIVersion,
+					"id":          msg["id"],
+					"ok":          false,
+					"error": map[string]any{
+						"code":    "HOST_UNAVAILABLE",
+						"message": "unexpected host callback: " + cbMethod,
+					},
+				})
+				continue
+			}
+			res, pe := s.cb(cbMethod, cbParams)
+			if pe != nil {
+				errObj := map[string]any{
+					"code":    pe.Code,
+					"message": pe.Message,
+				}
+				if pe.Details != nil {
+					errObj["details"] = pe.Details
+				}
+				s.writeFrame(map[string]any{
+					"api_version": sdk.APIVersion,
+					"id":          msg["id"],
+					"ok":          false,
+					"error":       errObj,
+				})
+			} else {
+				s.writeFrame(map[string]any{
+					"api_version": sdk.APIVersion,
+					"id":          msg["id"],
+					"ok":          true,
+					"result":      res,
+				})
+			}
+			continue
+		}
+		return msg
+	}
+}
+
+func (s *stagingHostSession) callOK(method string, params map[string]any) map[string]any {
+	s.t.Helper()
+	resp := s.callRaw(method, params)
+	if ok, _ := resp["ok"].(bool); !ok {
+		s.t.Fatalf("%s failed: %#v", method, resp)
+	}
+	res, ok := resp["result"].(map[string]any)
+	if !ok {
+		s.t.Fatalf("%s result is not an object: %#v", method, resp["result"])
+	}
+	return res
 }
 
 func TestManifestMCPTools(t *testing.T) {
@@ -143,8 +205,12 @@ func TestManifestMCPTools(t *testing.T) {
 		if action, _ := tool["action"].(string); action != name {
 			t.Errorf("mcp_tools[%s].action = %q, want %q", name, action, name)
 		}
-		if desc, _ := tool["description"].(string); strings.TrimSpace(desc) == "" {
+		desc, _ := tool["description"].(string)
+		if strings.TrimSpace(desc) == "" {
 			t.Errorf("mcp_tools[%s].description must be non-empty", name)
+		}
+		if name == "staging_sync" && !strings.Contains(desc, "via the active forge") {
+			t.Errorf("mcp_tools[staging_sync].description = %q, want phrase %q", desc, "via the active forge")
 		}
 		schema, ok := tool["inputSchema"].(map[string]any)
 		if !ok || schema["type"] != "object" {
@@ -153,10 +219,49 @@ func TestManifestMCPTools(t *testing.T) {
 	}
 }
 
+func TestStagingActionsMetadata(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	sess := startStagingHostSession(t, stateDir, nil)
+
+	desc := sess.callOK("action.describe", map[string]any{})
+	rawActions, ok := desc["actions"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected actions map in action.describe, got %#v", desc)
+	}
+
+	wantReadOnly := map[string]bool{
+		"staging_status":       true,
+		"staging_check":        true,
+		"staging_rollup_check": true,
+		"staging_init":         false,
+		"staging_record_merge": false,
+		"staging_start":        false,
+		"staging_sync":         false,
+		"staging_promote":      false,
+		"staging_close":        false,
+	}
+	if len(rawActions) != len(wantReadOnly) {
+		t.Fatalf("expected %d actions, got %d (%#v)", len(wantReadOnly), len(rawActions), rawActions)
+	}
+	for name, wantRO := range wantReadOnly {
+		meta, ok := rawActions[name].(map[string]any)
+		if !ok {
+			t.Fatalf("action %q metadata missing or non-object: %#v", name, rawActions[name])
+		}
+		gotRO, hasRO := meta["read_only"].(bool)
+		if !hasRO || gotRO != wantRO {
+			t.Errorf("action %q read_only = (%v, present=%v), want %v", name, gotRO, hasRO, wantRO)
+		}
+		gotMut, hasMut := meta["mutating"].(bool)
+		if !hasMut || gotMut != !wantRO {
+			t.Errorf("action %q mutating = (%v, present=%v), want %v", name, gotMut, hasMut, !wantRO)
+		}
+	}
+}
+
 func TestStagingStartValidation(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
-	logPath := installFakeGH(t, "1111111111111111111111111111111111111111", false, "")
-	app := initStagingApp(t, stateDir)
+	sess := startStagingHostSession(t, stateDir, nil)
 
 	badCases := []struct {
 		name          string
@@ -180,7 +285,7 @@ func TestStagingStartValidation(t *testing.T) {
 
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := callStagingRaw(t, app, "action.run", map[string]any{
+			resp := sess.callRaw("action.run", map[string]any{
 				"action": "staging_start",
 				"args": map[string]any{
 					"repo":           "acme/demo",
@@ -192,29 +297,41 @@ func TestStagingStartValidation(t *testing.T) {
 			if ok, _ := resp["ok"].(bool); ok {
 				t.Fatalf("staging_start(%q) should fail, got %#v", tc.branch, resp)
 			}
-			if errObj, _ := resp["error"].(map[string]any); errObj != nil {
-				if code, _ := errObj["code"].(string); code == "UNKNOWN_ACTION" {
-					t.Fatalf("staging_start action is not implemented: %#v", resp)
-				}
+			errObj, _ := resp["error"].(map[string]any)
+			if code, _ := errObj["code"].(string); code != sdk.ErrCodeInvalidParams {
+				t.Fatalf("staging_start(%q) error code = %q, want INVALID_PARAMS (%#v)", tc.branch, code, resp)
 			}
 		})
 	}
 
-	if gotLog := readGHLog(t, logPath); gotLog != "" {
-		t.Fatalf("rejected staging_start calls must not invoke gh, got log:\n%s", gotLog)
+	if len(sess.calls) != 0 {
+		t.Fatalf("rejected staging_start calls must not invoke host callbacks, got %#v", sess.calls)
 	}
 }
 
 func TestStagingStartCreateRemoteAndLocalOnly(t *testing.T) {
-	const fetchedBaseOID = "1111111111111111111111111111111111111111"
-	const localBaseOID = "2222222222222222222222222222222222222222"
+	const (
+		fetchedBaseOID  = "1111111111111111111111111111111111111111"
+		explicitBaseOID = "2222222222222222222222222222222222222222"
+	)
 
-	t.Run("create_remote_true", func(t *testing.T) {
+	t.Run("create_remote_true_without_base_oid", func(t *testing.T) {
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, fetchedBaseOID, false, "")
-		app := initStagingApp(t, stateDir)
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_ensure_remote_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["repo"] != "acme/demo" || params["branch"] != "epic/42-billing" || params["from_ref"] != "main" || params["base_oid"] != "" || params["fail_if_exists"] != true {
+				t.Errorf("unexpected ensure_remote_branch params: %#v", params)
+			}
+			return map[string]any{
+				"branch":  "epic/42-billing",
+				"sha":     fetchedBaseOID,
+				"created": true,
+			}, nil
+		})
 
-		res := callStagingOK(t, app, "action.run", map[string]any{
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_start",
 			"args": map[string]any{
 				"repo":           "acme/demo",
@@ -227,10 +344,13 @@ func TestStagingStartCreateRemoteAndLocalOnly(t *testing.T) {
 			t.Fatalf("expected staging_branch=epic/42-billing, got %#v", res)
 		}
 		if res["base_oid"] != fetchedBaseOID {
-			t.Fatalf("expected fetched base_oid=%s, got %#v", fetchedBaseOID, res)
+			t.Fatalf("expected resolved base_oid=%s, got %#v", fetchedBaseOID, res)
+		}
+		if res["remote_created"] != true {
+			t.Fatalf("expected remote_created=true, got %#v", res)
 		}
 
-		chk := callStagingOK(t, app, "action.run", map[string]any{
+		chk := sess.callOK("action.run", map[string]any{
 			"action": "staging_check",
 			"args": map[string]any{
 				"repo":   "acme/demo",
@@ -240,55 +360,95 @@ func TestStagingStartCreateRemoteAndLocalOnly(t *testing.T) {
 		if valid, _ := chk["valid"].(bool); !valid || chk["base_oid"] != fetchedBaseOID {
 			t.Fatalf("expected persisted staging record with base_oid=%s, got %#v", fetchedBaseOID, chk)
 		}
+		if len(sess.calls) != 1 || sess.calls[0].Method != "host.forge_ensure_remote_branch" {
+			t.Fatalf("expected 1 host.forge_ensure_remote_branch callback, got %#v", sess.calls)
+		}
+	})
 
-		ghLog := readGHLog(t, logPath)
-		if !strings.Contains(ghLog, "git/refs") || !strings.Contains(ghLog, "epic/42-billing") {
-			t.Fatalf("expected gh call creating remote ref for epic/42-billing, got log:\n%s", ghLog)
+	t.Run("create_remote_true_with_base_oid", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_ensure_remote_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["base_oid"] != explicitBaseOID || params["fail_if_exists"] != true {
+				t.Errorf("unexpected ensure_remote_branch params: %#v", params)
+			}
+			return map[string]any{
+				"branch":  "epic/42-explicit",
+				"sha":     explicitBaseOID,
+				"created": true,
+			}, nil
+		})
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_start",
+			"args": map[string]any{
+				"repo":           "acme/demo",
+				"branch":         "epic/42-explicit",
+				"default_branch": "main",
+				"base_oid":       explicitBaseOID,
+				"create_remote":  true,
+			},
+		})
+		if res["base_oid"] != explicitBaseOID || res["remote_created"] != true {
+			t.Fatalf("expected base_oid=%s and remote_created=true, got %#v", explicitBaseOID, res)
 		}
 	})
 
 	t.Run("create_remote_false", func(t *testing.T) {
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, fetchedBaseOID, false, "")
-		app := initStagingApp(t, stateDir)
+		sess := startStagingHostSession(t, stateDir, nil)
 
-		res := callStagingOK(t, app, "action.run", map[string]any{
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_start",
 			"args": map[string]any{
 				"repo":           "acme/demo",
 				"branch":         "epic/42-local",
 				"default_branch": "main",
-				"base_oid":       localBaseOID,
+				"base_oid":       explicitBaseOID,
 				"create_remote":  false,
 			},
 		})
-		if res["staging_branch"] != "epic/42-local" {
-			t.Fatalf("expected staging_branch=epic/42-local, got %#v", res)
+		if res["staging_branch"] != "epic/42-local" || res["remote_created"] != false {
+			t.Fatalf("expected staging_branch=epic/42-local and remote_created=false, got %#v", res)
 		}
 
-		chk := callStagingOK(t, app, "action.run", map[string]any{
+		chk := sess.callOK("action.run", map[string]any{
 			"action": "staging_check",
 			"args": map[string]any{
 				"repo":   "acme/demo",
 				"branch": "epic/42-local",
 			},
 		})
-		if valid, _ := chk["valid"].(bool); !valid || chk["base_oid"] != localBaseOID {
-			t.Fatalf("expected local state persisted with base_oid=%s, got %#v", localBaseOID, chk)
+		if valid, _ := chk["valid"].(bool); !valid || chk["base_oid"] != explicitBaseOID {
+			t.Fatalf("expected local state persisted with base_oid=%s, got %#v", explicitBaseOID, chk)
 		}
-
-		if ghLog := readGHLog(t, logPath); ghLog != "" {
-			t.Fatalf("create_remote=false must not call gh, got log:\n%s", ghLog)
+		if len(sess.calls) != 0 {
+			t.Fatalf("create_remote=false must not invoke host callbacks, got %#v", sess.calls)
 		}
 	})
 }
 
 func TestStagingStatus(t *testing.T) {
 	stateDir := filepath.Join(t.TempDir(), "state")
-	app := initStagingApp(t, stateDir)
+	sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+		if method != "host.forge_compare_refs" {
+			return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+		}
+		if params["repo"] != "acme/demo" || params["base_ref"] != "main" || params["head_ref"] != "epic/42-billing" {
+			t.Errorf("unexpected compare_refs params: %#v", params)
+		}
+		return map[string]any{
+			"status":        "ahead",
+			"ahead_by":      2,
+			"behind_by":     1,
+			"total_commits": 2,
+		}, nil
+	})
 
 	for _, br := range []string{"epic/42-billing", "epic/43-auth"} {
-		callStagingOK(t, app, "action.run", map[string]any{
+		sess.callOK("action.run", map[string]any{
 			"action": "staging_init",
 			"args": map[string]any{
 				"repo":           "acme/demo",
@@ -299,7 +459,7 @@ func TestStagingStatus(t *testing.T) {
 		})
 	}
 	for _, sha := range []string{"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "cccccccccccccccccccccccccccccccccccccccc"} {
-		callStagingOK(t, app, "action.run", map[string]any{
+		sess.callOK("action.run", map[string]any{
 			"action": "staging_record_merge",
 			"event": map[string]any{
 				"stage":            "merge",
@@ -311,12 +471,9 @@ func TestStagingStatus(t *testing.T) {
 		})
 	}
 
-	// List all active staging branches for repo.
-	listRes := callStagingOK(t, app, "action.run", map[string]any{
+	listRes := sess.callOK("action.run", map[string]any{
 		"action": "staging_status",
-		"args": map[string]any{
-			"repo": "acme/demo",
-		},
+		"args":   map[string]any{"repo": "acme/demo"},
 	})
 	rawBranches, ok := listRes["branches"].([]any)
 	if !ok || len(rawBranches) != 2 {
@@ -327,40 +484,40 @@ func TestStagingStatus(t *testing.T) {
 		t.Fatalf("expected both registered branches in staging_status list, got %s", string(encodedList))
 	}
 
-	// Inspect specific branch with verified_commits count.
-	branchRes := callStagingOK(t, app, "action.run", map[string]any{
+	branchRes := sess.callOK("action.run", map[string]any{
 		"action": "staging_status",
 		"args": map[string]any{
-			"repo":   "acme/demo",
-			"branch": "epic/42-billing",
+			"repo":            "acme/demo",
+			"branch":          "epic/42-billing",
+			"include_compare": true,
 		},
 	})
 	if branchRes["staging_branch"] != "epic/42-billing" {
 		t.Fatalf("expected staging_branch=epic/42-billing, got %#v", branchRes)
 	}
-	switch vc := branchRes["verified_commits"].(type) {
-	case float64:
-		if int(vc) != 2 {
-			t.Fatalf("expected verified_commits=2, got %v (%#v)", vc, branchRes)
-		}
-	case []any:
-		if len(vc) != 2 {
-			t.Fatalf("expected 2 verified_commits entries, got %d (%#v)", len(vc), branchRes)
-		}
-	default:
-		t.Fatalf("expected verified_commits count=2, got %#v", branchRes)
+	if vc, _ := branchRes["verified_commits"].(float64); int(vc) != 2 {
+		t.Fatalf("expected verified_commits=2, got %#v", branchRes)
+	}
+	cmp, ok := branchRes["compare"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected compare summary in staging_status, got %#v", branchRes)
+	}
+	if cmp["status"] != "ahead" || int(cmp["ahead_by"].(float64)) != 2 || int(cmp["behind_by"].(float64)) != 1 || int(cmp["total_commits"].(float64)) != 2 {
+		t.Fatalf("unexpected compare summary: %#v", cmp)
+	}
+	if len(sess.calls) != 1 || sess.calls[0].Method != "host.forge_compare_refs" {
+		t.Fatalf("expected 1 host.forge_compare_refs callback, got %#v", sess.calls)
 	}
 }
 
 func TestStagingSync(t *testing.T) {
-	const baseOID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	const (
+		baseOID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		syncSHA = "3333333333333333333333333333333333333333"
+	)
 
-	t.Run("merge_success", func(t *testing.T) {
-		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, false, "")
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
+	initBranch := func(sess *stagingHostSession) {
+		sess.callOK("action.run", map[string]any{
 			"action": "staging_init",
 			"args": map[string]any{
 				"repo":           "acme/demo",
@@ -369,95 +526,88 @@ func TestStagingSync(t *testing.T) {
 				"base_oid":       baseOID,
 			},
 		})
+	}
 
-		res := callStagingOK(t, app, "action.run", map[string]any{
+	t.Run("merge_success", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_merge_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["repo"] != "acme/demo" || params["base"] != "epic/42-billing" || params["head"] != "main" || params["commit_message"] != "sync main" {
+				t.Errorf("unexpected merge_branch params: %#v", params)
+			}
+			return map[string]any{
+				"status":           "synced",
+				"merge_commit_sha": syncSHA,
+				"conflict":         false,
+			}, nil
+		})
+		initBranch(sess)
+
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_sync",
 			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/42-billing",
+				"repo":           "acme/demo",
+				"branch":         "epic/42-billing",
+				"commit_message": "sync main",
 			},
 		})
-		if conflict, _ := res["conflict"].(bool); conflict {
-			t.Fatalf("expected non-conflict sync outcome, got %#v", res)
+		if res["ok"] != true || res["status"] != "synced" || res["conflict"] != false || res["merge_commit_sha"] != syncSHA {
+			t.Fatalf("unexpected sync result: %#v", res)
 		}
-		ghLog := readGHLog(t, logPath)
-		if !strings.Contains(ghLog, "/merges") || !strings.Contains(ghLog, "epic/42-billing") || !strings.Contains(ghLog, "main") {
-			t.Fatalf("expected gh merges call syncing main into epic/42-billing, got log:\n%s", ghLog)
+		chk := sess.callOK("action.run", map[string]any{
+			"action": "staging_check",
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
+		})
+		if vc, _ := chk["verified_commits"].(float64); int(vc) != 1 {
+			t.Fatalf("expected merge_commit_sha recorded in verified_commits, got %#v", chk)
 		}
-		if strings.Contains(ghLog, "--force") || strings.Contains(ghLog, "push") {
-			t.Fatalf("staging_sync must never force-push, got log:\n%s", ghLog)
+	})
+
+	t.Run("up_to_date_with_empty_sha", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_merge_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			return map[string]any{
+				"status":           "up_to_date",
+				"merge_commit_sha": "",
+				"conflict":         false,
+			}, nil
+		})
+		initBranch(sess)
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_sync",
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
+		})
+		if res["ok"] != true || res["status"] != "up_to_date" || res["conflict"] != false || res["merge_commit_sha"] != "" {
+			t.Fatalf("expected up_to_date outcome, got %#v", res)
 		}
 	})
 
 	t.Run("merge_conflict_structured", func(t *testing.T) {
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, true, "")
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_init",
-			"args": map[string]any{
-				"repo":           "acme/demo",
-				"branch":         "epic/42-billing",
-				"default_branch": "main",
-				"base_oid":       baseOID,
-			},
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_merge_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			return map[string]any{
+				"status":   "conflict",
+				"conflict": true,
+				"details":  "merge conflict in go.mod",
+			}, nil
 		})
+		initBranch(sess)
 
-		res := callStagingOK(t, app, "action.run", map[string]any{
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_sync",
-			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/42-billing",
-			},
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
 		})
-		isConflict, _ := res["conflict"].(bool)
-		statusStr := strings.ToLower(fmt.Sprint(res["status"]))
-		if !isConflict && !strings.Contains(statusStr, "conflict") {
+		if res["ok"] != false || res["status"] != "conflict" || res["conflict"] != true || res["details"] != "merge conflict in go.mod" {
 			t.Fatalf("expected structured conflict outcome, got %#v", res)
-		}
-		ghLog := readGHLog(t, logPath)
-		if strings.Contains(ghLog, "--force") || strings.Contains(ghLog, "push") {
-			t.Fatalf("staging_sync conflict must not force-push, got log:\n%s", ghLog)
-		}
-	})
-
-	t.Run("http_404_with_409_in_repo_path_is_blocked_infra", func(t *testing.T) {
-		stateDir := filepath.Join(t.TempDir(), "state")
-		binDir := t.TempDir()
-		script := `#!/bin/sh
-echo "HTTP 404: Not Found (repos/org/repo409/merges)" >&2
-exit 1
-`
-		if err := os.WriteFile(filepath.Join(binDir, "gh"), []byte(script), 0o755); err != nil {
-			t.Fatalf("write fake gh: %v", err)
-		}
-		t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_init",
-			"args": map[string]any{
-				"repo":           "org/repo409",
-				"branch":         "epic/42-billing",
-				"default_branch": "main",
-				"base_oid":       baseOID,
-			},
-		})
-
-		resp := callStagingRaw(t, app, "action.run", map[string]any{
-			"action": "staging_sync",
-			"args": map[string]any{
-				"repo":   "org/repo409",
-				"branch": "epic/42-billing",
-			},
-		})
-		if ok, _ := resp["ok"].(bool); ok {
-			t.Fatalf("expected BLOCKED_INFRA error, got ok response: %#v", resp)
-		}
-		errObj, _ := resp["error"].(map[string]any)
-		if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
-			t.Fatalf("expected error code BLOCKED_INFRA, got %#v", resp)
 		}
 	})
 }
@@ -471,146 +621,49 @@ func TestStagingPromote(t *testing.T) {
 		rogueOID  = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 	)
 
+	initWithCommitOne := func(sess *stagingHostSession) {
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "acme/demo",
+				"branch":         "epic/42-billing",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_record_merge",
+			"event": map[string]any{
+				"stage":            "merge",
+				"when":             "after",
+				"repo":             "acme/demo",
+				"base_branch":      "epic/42-billing",
+				"merge_commit_sha": commitOne,
+			},
+		})
+	}
+
 	t.Run("blocks_unverified_commits", func(t *testing.T) {
-		compareJSON := fmt.Sprintf(`{
-			"base_commit": {"sha": %q},
-			"merge_base_commit": {"sha": %q},
-			"commits": [
-				{"sha": %q, "parents": [{"sha": %q}]},
-				{"sha": %q, "parents": [{"sha": %q}]}
-			]
-		}`, baseOID, baseOID, commitOne, baseOID, rogueOID, commitOne)
-
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, false, compareJSON)
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_init",
-			"args": map[string]any{
-				"repo":           "acme/demo",
-				"branch":         "epic/42-billing",
-				"default_branch": "main",
-				"base_oid":       baseOID,
-			},
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method == "host.forge_compare_refs" {
+				return map[string]any{
+					"status":          "ahead",
+					"total_commits":   2,
+					"base_commit_sha": baseOID,
+					"merge_base_sha":  baseOID,
+					"truncated":       false,
+					"commits": []any{
+						map[string]any{"sha": commitOne, "parents": []string{baseOID}},
+						map[string]any{"sha": rogueOID, "parents": []string{commitOne}},
+					},
+				}, nil
+			}
+			return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
 		})
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_record_merge",
-			"event": map[string]any{
-				"stage":            "merge",
-				"when":             "after",
-				"repo":             "acme/demo",
-				"base_branch":      "epic/42-billing",
-				"merge_commit_sha": commitOne,
-			},
-		})
+		initWithCommitOne(sess)
 
-		resp := callStagingRaw(t, app, "action.run", map[string]any{
-			"action": "staging_promote",
-			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/42-billing",
-				"title":  "Rollup epic/42-billing",
-			},
-		})
-		rawResp, _ := json.Marshal(resp)
-		if !strings.Contains(string(rawResp), "UNVERIFIED_COMMITS") {
-			t.Fatalf("expected UNVERIFIED_COMMITS block, got %s", string(rawResp))
-		}
-		ghLog := readGHLog(t, logPath)
-		if strings.Contains(ghLog, "pr create") || strings.Contains(ghLog, "/pulls") {
-			t.Fatalf("staging_promote must not open a PR when unverified commits exist, got log:\n%s", ghLog)
-		}
-	})
-
-	t.Run("opens_rollup_pr_with_verified_and_base_merge", func(t *testing.T) {
-		compareJSON := fmt.Sprintf(`{
-			"base_commit": {"sha": %q},
-			"merge_base_commit": {"sha": %q},
-			"commits": [
-				{"sha": %q, "parents": [{"sha": %q}]},
-				{"sha": %q, "parents": [{"sha": %q}, {"sha": %q}]}
-			]
-		}`, mainTip, baseOID, commitOne, baseOID, mergeMain, commitOne, mainTip)
-
-		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, mainTip, false, compareJSON)
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_init",
-			"args": map[string]any{
-				"repo":           "acme/demo",
-				"branch":         "epic/42-billing",
-				"default_branch": "main",
-				"base_oid":       baseOID,
-			},
-		})
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_record_merge",
-			"event": map[string]any{
-				"stage":            "merge",
-				"when":             "after",
-				"repo":             "acme/demo",
-				"base_branch":      "epic/42-billing",
-				"merge_commit_sha": commitOne,
-			},
-		})
-
-		res := callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_promote",
-			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/42-billing",
-				"title":  "Rollup epic/42-billing",
-			},
-		})
-		rawRes, _ := json.Marshal(res)
-		if !strings.Contains(string(rawRes), "pull/99") && !strings.Contains(string(rawRes), "99") {
-			t.Fatalf("expected rollup PR details in staging_promote response, got %s", string(rawRes))
-		}
-		ghLog := readGHLog(t, logPath)
-		if !strings.Contains(ghLog, "pr create") && !strings.Contains(ghLog, "/pulls") {
-			t.Fatalf("expected gh call creating rollup PR, got log:\n%s", ghLog)
-		}
-	})
-
-	t.Run("refuses_truncated_compare_response", func(t *testing.T) {
-		commits := make([]map[string]any, 0, 250)
-		prev := baseOID
-		for i := 0; i < 250; i++ {
-			sha := fmt.Sprintf("%040x", i+1)
-			commits = append(commits, map[string]any{
-				"sha":     sha,
-				"parents": []map[string]string{{"sha": prev}},
-			})
-			prev = sha
-		}
-		payload, err := json.Marshal(map[string]any{
-			"total_commits":     300,
-			"base_commit":       map[string]string{"sha": baseOID},
-			"merge_base_commit": map[string]string{"sha": baseOID},
-			"commits":           commits,
-		})
-		if err != nil {
-			t.Fatalf("marshal compare fixture: %v", err)
-		}
-
-		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, false, string(payload))
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_init",
-			"args": map[string]any{
-				"repo":           "acme/demo",
-				"branch":         "epic/42-billing",
-				"default_branch": "main",
-				"base_oid":       baseOID,
-			},
-		})
-
-		resp := callStagingRaw(t, app, "action.run", map[string]any{
+		resp := sess.callRaw("action.run", map[string]any{
 			"action": "staging_promote",
 			"args": map[string]any{
 				"repo":   "acme/demo",
@@ -619,15 +672,127 @@ func TestStagingPromote(t *testing.T) {
 			},
 		})
 		if ok, _ := resp["ok"].(bool); ok {
-			t.Fatalf("expected staging_promote to fail on truncated compare response, got %#v", resp)
+			t.Fatalf("expected UNVERIFIED_COMMITS failure, got %#v", resp)
 		}
 		errObj, _ := resp["error"].(map[string]any)
-		if code, _ := errObj["code"].(string); code != "BLOCKED_INFRA" {
-			t.Fatalf("expected BLOCKED_INFRA error for truncated compare response, got %#v", resp)
+		if code, _ := errObj["code"].(string); code != "UNVERIFIED_COMMITS" {
+			t.Fatalf("expected UNVERIFIED_COMMITS, got %#v", resp)
 		}
-		ghLog := readGHLog(t, logPath)
-		if strings.Contains(ghLog, "pr create") || strings.Contains(ghLog, "/pulls") {
-			t.Fatalf("staging_promote must not open a PR when compare response is truncated, got log:\n%s", ghLog)
+		for _, c := range sess.calls {
+			if c.Method == "host.forge_create_pr" {
+				t.Fatalf("staging_promote must not call host.forge_create_pr when unverified commits exist")
+			}
+		}
+	})
+
+	t.Run("opens_rollup_pr_with_draft_and_url", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			switch method {
+			case "host.forge_compare_refs":
+				return map[string]any{
+					"status":          "ahead",
+					"total_commits":   2,
+					"base_commit_sha": mainTip,
+					"merge_base_sha":  baseOID,
+					"truncated":       false,
+					"commits": []any{
+						map[string]any{"sha": commitOne, "parents": []string{baseOID}},
+						map[string]any{"sha": mergeMain, "parents": []string{commitOne, mainTip}},
+					},
+				}, nil
+			case "host.forge_create_pr":
+				if params["repo"] != "acme/demo" || params["head"] != "epic/42-billing" || params["base"] != "main" || params["draft"] != true {
+					t.Errorf("unexpected create_pr params: %#v", params)
+				}
+				return map[string]any{
+					"number": 99,
+					"url":    "https://forge.example/acme/demo/pull/99",
+				}, nil
+			default:
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+		})
+		initWithCommitOne(sess)
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_promote",
+			"args": map[string]any{
+				"repo":   "acme/demo",
+				"branch": "epic/42-billing",
+				"title":  "Rollup epic/42-billing",
+				"draft":  true,
+			},
+		})
+		if int(res["pr_number"].(float64)) != 99 || int(res["number"].(float64)) != 99 {
+			t.Fatalf("expected pr_number=99 and number=99, got %#v", res)
+		}
+		if res["url"] != "https://forge.example/acme/demo/pull/99" || res["pr_url"] != "https://forge.example/acme/demo/pull/99" {
+			t.Fatalf("expected rollup PR URL in response, got %#v", res)
+		}
+	})
+
+	t.Run("refuses_truncated_flag", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method == "host.forge_compare_refs" {
+				return map[string]any{
+					"status":          "ahead",
+					"total_commits":   1,
+					"base_commit_sha": baseOID,
+					"merge_base_sha":  baseOID,
+					"truncated":       true,
+					"commits": []any{
+						map[string]any{"sha": commitOne, "parents": []string{baseOID}},
+					},
+				}, nil
+			}
+			return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+		})
+		initWithCommitOne(sess)
+
+		resp := sess.callRaw("action.run", map[string]any{
+			"action": "staging_promote",
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
+		})
+		if ok, _ := resp["ok"].(bool); ok {
+			t.Fatalf("expected BLOCKED_INFRA on truncated=true, got %#v", resp)
+		}
+		errObj, _ := resp["error"].(map[string]any)
+		if code, _ := errObj["code"].(string); code != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected BLOCKED_INFRA, got %#v", resp)
+		}
+	})
+
+	t.Run("refuses_total_commits_greater_than_len", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method == "host.forge_compare_refs" {
+				return map[string]any{
+					"status":          "ahead",
+					"total_commits":   300,
+					"base_commit_sha": baseOID,
+					"merge_base_sha":  baseOID,
+					"truncated":       false,
+					"commits": []any{
+						map[string]any{"sha": commitOne, "parents": []string{baseOID}},
+					},
+				}, nil
+			}
+			return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+		})
+		initWithCommitOne(sess)
+
+		resp := sess.callRaw("action.run", map[string]any{
+			"action": "staging_promote",
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
+		})
+		if ok, _ := resp["ok"].(bool); ok {
+			t.Fatalf("expected BLOCKED_INFRA on total_commits > len(commits), got %#v", resp)
+		}
+		errObj, _ := resp["error"].(map[string]any)
+		if code, _ := errObj["code"].(string); code != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected BLOCKED_INFRA, got %#v", resp)
 		}
 	})
 }
@@ -637,10 +802,9 @@ func TestStagingClose(t *testing.T) {
 
 	t.Run("local_only", func(t *testing.T) {
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, false, "")
-		app := initStagingApp(t, stateDir)
+		sess := startStagingHostSession(t, stateDir, nil)
 
-		callStagingOK(t, app, "action.run", map[string]any{
+		sess.callOK("action.run", map[string]any{
 			"action": "staging_init",
 			"args": map[string]any{
 				"repo":           "acme/demo",
@@ -649,8 +813,7 @@ func TestStagingClose(t *testing.T) {
 				"base_oid":       baseOID,
 			},
 		})
-
-		callStagingOK(t, app, "action.run", map[string]any{
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_close",
 			"args": map[string]any{
 				"repo":          "acme/demo",
@@ -658,28 +821,33 @@ func TestStagingClose(t *testing.T) {
 				"delete_remote": false,
 			},
 		})
-
-		chk := callStagingOK(t, app, "action.run", map[string]any{
+		if res["closed"] != true || res["remote_deleted"] != false {
+			t.Fatalf("unexpected local close result: %#v", res)
+		}
+		chk := sess.callOK("action.run", map[string]any{
 			"action": "staging_check",
-			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/42-billing",
-			},
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
 		})
 		if valid, _ := chk["valid"].(bool); valid {
-			t.Fatalf("expected staging_check valid=false after staging_close, got %#v", chk)
+			t.Fatalf("expected valid=false after staging_close, got %#v", chk)
 		}
-		if ghLog := readGHLog(t, logPath); ghLog != "" {
-			t.Fatalf("staging_close(delete_remote=false) must not invoke gh, got log:\n%s", ghLog)
+		if len(sess.calls) != 0 {
+			t.Fatalf("staging_close(delete_remote=false) must not invoke host callbacks, got %#v", sess.calls)
 		}
 	})
 
 	t.Run("delete_remote_true", func(t *testing.T) {
 		stateDir := filepath.Join(t.TempDir(), "state")
-		logPath := installFakeGH(t, baseOID, false, "")
-		app := initStagingApp(t, stateDir)
-
-		callStagingOK(t, app, "action.run", map[string]any{
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_delete_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["repo"] != "acme/demo" || params["branch"] != "epic/43-auth" {
+				t.Errorf("unexpected delete_branch params: %#v", params)
+			}
+			return map[string]any{"deleted": true, "already_absent": false}, nil
+		})
+		sess.callOK("action.run", map[string]any{
 			"action": "staging_init",
 			"args": map[string]any{
 				"repo":           "acme/demo",
@@ -688,8 +856,7 @@ func TestStagingClose(t *testing.T) {
 				"base_oid":       baseOID,
 			},
 		})
-
-		callStagingOK(t, app, "action.run", map[string]any{
+		res := sess.callOK("action.run", map[string]any{
 			"action": "staging_close",
 			"args": map[string]any{
 				"repo":          "acme/demo",
@@ -697,20 +864,38 @@ func TestStagingClose(t *testing.T) {
 				"delete_remote": true,
 			},
 		})
+		if res["closed"] != true || res["remote_deleted"] != true || res["already_absent"] != false {
+			t.Fatalf("unexpected remote delete close result: %#v", res)
+		}
+	})
 
-		chk := callStagingOK(t, app, "action.run", map[string]any{
-			"action": "staging_check",
+	t.Run("delete_remote_already_absent", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_delete_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			return map[string]any{"deleted": false, "already_absent": true}, nil
+		})
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_init",
 			"args": map[string]any{
-				"repo":   "acme/demo",
-				"branch": "epic/43-auth",
+				"repo":           "acme/demo",
+				"branch":         "epic/44-gone",
+				"default_branch": "main",
+				"base_oid":       baseOID,
 			},
 		})
-		if valid, _ := chk["valid"].(bool); valid {
-			t.Fatalf("expected staging_check valid=false after remote staging_close, got %#v", chk)
-		}
-		ghLog := readGHLog(t, logPath)
-		if !strings.Contains(ghLog, "DELETE") || !strings.Contains(ghLog, "epic/43-auth") {
-			t.Fatalf("expected gh DELETE call for epic/43-auth, got log:\n%s", ghLog)
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_close",
+			"args": map[string]any{
+				"repo":          "acme/demo",
+				"branch":        "epic/44-gone",
+				"delete_remote": true,
+			},
+		})
+		if res["closed"] != true || res["remote_deleted"] != false || res["already_absent"] != true {
+			t.Fatalf("expected already_absent=true and remote_deleted=false, got %#v", res)
 		}
 	})
 
@@ -724,10 +909,9 @@ func TestStagingClose(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				stateDir := filepath.Join(t.TempDir(), "state")
-				logPath := installFakeGH(t, baseOID, false, "")
-				app := initStagingApp(t, stateDir)
+				sess := startStagingHostSession(t, stateDir, nil)
 
-				resp := callStagingRaw(t, app, "action.run", map[string]any{
+				resp := sess.callRaw("action.run", map[string]any{
 					"action": "staging_close",
 					"args": map[string]any{
 						"repo":          "acme/demo",
@@ -739,13 +923,99 @@ func TestStagingClose(t *testing.T) {
 					t.Fatalf("staging_close(%q, delete_remote=true) must fail, got %#v", tc.branch, resp)
 				}
 				errObj, _ := resp["error"].(map[string]any)
-				if code, _ := errObj["code"].(string); code != "INVALID_PARAMS" {
-					t.Fatalf("staging_close(%q, delete_remote=true) error code = %q, want INVALID_PARAMS (%#v)", tc.branch, code, resp)
+				if code, _ := errObj["code"].(string); code != sdk.ErrCodeInvalidParams {
+					t.Fatalf("staging_close(%q) error code = %q, want INVALID_PARAMS (%#v)", tc.branch, code, resp)
 				}
-				if ghLog := readGHLog(t, logPath); ghLog != "" {
-					t.Fatalf("rejected staging_close(%q) must not invoke gh, got log:\n%s", tc.branch, ghLog)
+				if len(sess.calls) != 0 {
+					t.Fatalf("rejected staging_close(%q) must not invoke host callbacks, got %#v", tc.branch, sess.calls)
 				}
 			})
+		}
+	})
+}
+
+func TestHostErrorPropagation(t *testing.T) {
+	const baseOID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	for _, code := range []string{
+		sdk.ErrCodeUnsupportedOperation,
+		"FORBIDDEN_CALLBACK",
+		sdk.ErrCodeBlockedInfra,
+		sdk.ErrCodeNotFound,
+	} {
+		t.Run("staging_start_"+code, func(t *testing.T) {
+			stateDir := filepath.Join(t.TempDir(), "state")
+			sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+				return nil, sdk.NewError(code, "simulated "+code, nil)
+			})
+			resp := sess.callRaw("action.run", map[string]any{
+				"action": "staging_start",
+				"args": map[string]any{
+					"repo":           "acme/demo",
+					"branch":         "epic/42-err",
+					"default_branch": "main",
+					"create_remote":  true,
+				},
+			})
+			if ok, _ := resp["ok"].(bool); ok {
+				t.Fatalf("expected error %s, got ok response: %#v", code, resp)
+			}
+			errObj, _ := resp["error"].(map[string]any)
+			if gotCode, _ := errObj["code"].(string); gotCode != code {
+				t.Fatalf("error code = %q, want %q (%#v)", gotCode, code, resp)
+			}
+		})
+	}
+
+	t.Run("staging_start_conflict_propagates", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			return nil, sdk.ErrConflict("branch already exists")
+		})
+		resp := sess.callRaw("action.run", map[string]any{
+			"action": "staging_start",
+			"args": map[string]any{
+				"repo":           "acme/demo",
+				"branch":         "epic/42-exists",
+				"default_branch": "main",
+				"create_remote":  true,
+			},
+		})
+		if ok, _ := resp["ok"].(bool); ok {
+			t.Fatalf("expected CONFLICT error, got ok response: %#v", resp)
+		}
+		errObj, _ := resp["error"].(map[string]any)
+		if gotCode, _ := errObj["code"].(string); gotCode != sdk.ErrCodeConflict {
+			t.Fatalf("error code = %q, want CONFLICT (%#v)", gotCode, resp)
+		}
+	})
+
+	t.Run("staging_sync_conflict_error_fallback", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, _ map[string]any) (any, *sdk.Error) {
+			if method == "host.forge_merge_branch" {
+				return nil, sdk.ErrConflict("merge conflict from forge error")
+			}
+			return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+		})
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "acme/demo",
+				"branch":         "epic/42-billing",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_sync",
+			"args":   map[string]any{"repo": "acme/demo", "branch": "epic/42-billing"},
+		})
+		if res["ok"] != false || res["status"] != "conflict" || res["conflict"] != true {
+			t.Fatalf("expected structured conflict fallback from CONFLICT error, got %#v", res)
+		}
+		if details, _ := res["details"].(string); !strings.Contains(details, "merge conflict from forge error") {
+			t.Fatalf("expected conflict details preserved, got %#v", res)
 		}
 	})
 }
@@ -915,7 +1185,6 @@ func TestStagingRecordMergeAutoCleanup(t *testing.T) {
 		},
 	})
 
-	// Merging the registered staging branch itself into default_branch removes the state record.
 	res := callStagingOK(t, app, "action.run", map[string]any{
 		"action": "staging_record_merge",
 		"event": map[string]any{
