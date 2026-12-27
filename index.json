@@ -12,7 +12,8 @@
     "engine-self-protection",
     "github",
     "check-run",
-    "pr-policy"
+    "pr-policy",
+    "git-push-guard"
   ],
   "required_apps": [
     "engine-self-protection"
@@ -673,6 +674,52 @@
         "project"
       ]
     },
+    "git-push-guard": {
+      "version": "1.0.0",
+      "api_version": 1,
+      "kind": "guard",
+      "provides": [
+        "guard"
+      ],
+      "aliases": [],
+      "default": false,
+      "required": false,
+      "summary": "Block direct git pushes to default and protected branches, bulk pushes, and wildcard refspecs.",
+      "tags": [
+        "git",
+        "security",
+        "branch-protection",
+        "safety"
+      ],
+      "readme": "apps/git-push-guard/README.md",
+      "prerequisites": [],
+      "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/git-push-guard/app.json",
+      "manifest_sha256": "c6dbc63976c5b205a798da663432b3413a2b99d350f7fa6f407d151d8a0cc427",
+      "files": {
+        "AGENTS.md": "278ad489ac99978abbe26591af2f13382ce1d6051f57735e5ae401052dc1ddb7"
+      },
+      "artifacts": {
+        "windows-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-windows-amd64.zip",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "git-push-guard.exe"
+        },
+        "linux-amd64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-linux-amd64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "git-push-guard"
+        },
+        "darwin-arm64": {
+          "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-darwin-arm64.tar.gz",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+          "entrypoint": "git-push-guard"
+        }
+      },
+      "scopes": [
+        "global",
+        "project"
+      ]
+    },
     "github": {
       "version": "1.4.1",
       "api_version": 1,
@@ -1272,7 +1319,7 @@
       "readme": "apps/pr-policy/README.md",
       "prerequisites": [],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/pr-policy/app.json",
-      "manifest_sha256": "eb21d1ac3d9cc8e4c37caea1e8a7dc42b3629fd1cedbf9ed2db36123955b401f",
+      "manifest_sha256": "9eb77f366ecacc4950ee52f9f04ee794e195f7aaffffe71cf6d0629a84df8c2c",
       "files": {
         "AGENTS.md": "6ba9371c515571ab53abbd5c8258989a7307ef823aeab898f771fcf02b99065e"
       },
@@ -1585,7 +1632,7 @@
         "delivery-gate state directory"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
-      "manifest_sha256": "cc0ad527455b5bdba0225493cc8dae761fdd38284af6beb8a10a3cd3031c856e",
+      "manifest_sha256": "064429ee37b741f4ea8bcad7866902f7f471a7cf3dfc6dd36d4f19947465b16e",
       "files": {
         "AGENTS.md": "27e31703a4de5fdec068e3cd0db3784a740f22ec42e47ee6aecb263e392cb055"
       },

@@ -28,6 +28,7 @@ VALID_OPTION_WEAKENING_MODES = frozenset(
         "false",
         "subset_of_base",
         "superset_of_base",
+        "rule_map",
         "any_change",
         "never",
     }
@@ -72,6 +73,7 @@ APP_ENTRYPOINTS: dict[str, Path] = {
     "lockfile-integrity-guard": REPO_ROOT / "apps" / "lockfile-integrity-guard" / "main.go",
     "archive-ingress-guard": REPO_ROOT / "apps" / "archive-ingress-guard" / "main.go",
     "destructive-cmd-guard": REPO_ROOT / "apps" / "destructive-cmd-guard" / "main.go",
+    "git-push-guard": REPO_ROOT / "apps" / "git-push-guard" / "main.go",
     "host-tools-guard": REPO_ROOT / "apps" / "host-tools-guard" / "main.go",
     "shell-harness": REPO_ROOT / "apps" / "shell-harness" / "main.go",
 }
@@ -148,7 +150,7 @@ class CatalogValidationTests(unittest.TestCase):
             set(index["apps"]),
             set(APP_ENTRYPOINTS) | DECLARATIVE_GUARD_APPS | PURE_SKILL_APPS,
         )
-        self.assertEqual(len(APP_ENTRYPOINTS), 33)
+        self.assertEqual(len(APP_ENTRYPOINTS), 34)
         self.assertEqual(len(DECLARATIVE_GUARD_APPS), 5)
         self.assertEqual(len(PURE_SKILL_APPS), 6)
         self.assertTrue(
@@ -505,6 +507,14 @@ class CatalogValidationTests(unittest.TestCase):
                     {
                         "tool_name": "bash",
                         "args": {"command": "git status"},
+                    },
+                ),
+                "git-push-guard": (
+                    "guard.eval",
+                    {
+                        "tool_name": "run_command",
+                        "tokens": ["git", "push", "origin", "feat/x"],
+                        "context": {"branch": "feat/x"},
                     },
                 ),
                 "host-tools-guard": (
@@ -864,7 +874,7 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(index["required_apps"], ["engine-self-protection"])
         self.assertEqual(
             index["default_apps"],
-            ["engine-self-protection", "github", "check-run", "pr-policy"],
+            ["engine-self-protection", "github", "check-run", "pr-policy", "git-push-guard"],
         )
         self.assertEqual(index["default_harness"], "antigravity")
 
@@ -873,7 +883,7 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertEqual(compiled["required_apps"], ["engine-self-protection"])
         self.assertEqual(
             compiled["default_apps"],
-            ["engine-self-protection", "github", "check-run", "pr-policy"],
+            ["engine-self-protection", "github", "check-run", "pr-policy", "git-push-guard"],
         )
         self.assertEqual(compiled["default_harness"], "antigravity")
 

@@ -48,10 +48,12 @@ var (
 		"honor_body_manual_directive": true,
 		"require_owner_labels":        true,
 		"protected_path_globs":        true,
+		"protected_paths":             true,
 		"protected_branch_globs":      true,
 		"max_review_rejections":       true,
 		"require_verified_commits":    true,
 		"require_clean":               true,
+		"require_forge_approval":      true,
 	}
 )
 
@@ -65,6 +67,7 @@ type policyOpts struct {
 	maxReviewRejections      *int
 	requireVerifiedCommits   bool
 	requireClean             bool
+	requireForgeApproval     bool
 }
 
 func normPath(p string) string {
@@ -217,6 +220,71 @@ func parseMaxRejections(raw any) (*int, error) {
 	}
 }
 
+func mergeProtectedPaths(dst map[string]map[string]any, raw any) error {
+	if raw == nil {
+		return nil
+	}
+	src, ok := raw.(map[string]any)
+	if !ok {
+		return sdk.ErrInvalidParams("protected_paths must be an object")
+	}
+	for id, rawRule := range src {
+		ruleMap, ok := rawRule.(map[string]any)
+		if !ok {
+			return sdk.ErrInvalidParams("protected_paths." + id + " must be an object")
+		}
+		if dst[id] == nil {
+			dst[id] = map[string]any{}
+		}
+		maps.Copy(dst[id], ruleMap)
+	}
+	return nil
+}
+
+func resolveProtectedPathRules(rules map[string]map[string]any) ([]string, error) {
+	ids := make([]string, 0, len(rules))
+	for id := range rules {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var out []string
+	for _, id := range ids {
+		entry, enabled := rules[id], true
+		if rawEn, ok := entry["enabled"]; ok && rawEn != nil {
+			b, ok := rawEn.(bool)
+			if !ok {
+				return nil, sdk.ErrInvalidParams("protected_paths." + id + ".enabled must be a boolean")
+			}
+			enabled = b
+		}
+		rawGlobs := entry["globs"]
+		if rawGlobs == nil {
+			continue
+		}
+		arr, ok := rawGlobs.([]any)
+		if !ok {
+			if ss, ok2 := rawGlobs.([]string); ok2 {
+				for _, s := range ss {
+					arr = append(arr, s)
+				}
+			} else {
+				return nil, sdk.ErrInvalidParams("protected_paths." + id + ".globs must be a list of strings")
+			}
+		}
+		for _, it := range arr {
+			g, ok := it.(string)
+			t := strings.TrimSpace(g)
+			if !ok || t == "" || strings.HasPrefix(t, "/") || strings.Contains(t, "\\") || slices.Contains(strings.Split(t, "/"), "..") {
+				return nil, sdk.ErrInvalidParams(fmt.Sprintf("protected_paths.%s.globs invalid glob: %v", id, it))
+			}
+			if enabled {
+				out = append(out, t)
+			}
+		}
+	}
+	return out, nil
+}
+
 func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	merged := map[string]any{
 		"merge_policy":                "auto",
@@ -228,17 +296,31 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		"max_review_rejections":       3,
 		"require_verified_commits":    false,
 		"require_clean":               true,
+		"require_forge_approval":      true,
 	}
-	apply := func(src any) {
+	protectedRules := map[string]map[string]any{}
+	apply := func(src any) error {
 		for k, v := range unwrapOptions(src) {
-			if defaultOptionKeys[k] {
-				merged[k] = v
+			if !defaultOptionKeys[k] {
+				continue
 			}
+			if k == "protected_paths" {
+				if err := mergeProtectedPaths(protectedRules, v); err != nil {
+					return err
+				}
+				continue
+			}
+			merged[k] = v
 		}
+		return nil
 	}
-	apply(base)
+	if err := apply(base); err != nil {
+		return policyOpts{}, err
+	}
 	for _, layer := range layers {
-		apply(layer)
+		if err := apply(layer); err != nil {
+			return policyOpts{}, err
+		}
 	}
 
 	mp := strings.TrimSpace(asStr(merged["merge_policy"]))
@@ -267,6 +349,11 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	if err != nil {
 		return policyOpts{}, err
 	}
+	ruleGlobs, err := resolveProtectedPathRules(protectedRules)
+	if err != nil {
+		return policyOpts{}, err
+	}
+	ppg = append(ppg, ruleGlobs...)
 	pbg, err := parseStringList("protected_branch_globs", merged["protected_branch_globs"])
 	if err != nil {
 		return policyOpts{}, err
@@ -283,6 +370,12 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 	} else if merged["require_clean"] != nil {
 		return policyOpts{}, sdk.ErrInvalidParams("require_clean must be a boolean")
 	}
+	reqForgeApproval := true
+	if b, ok := merged["require_forge_approval"].(bool); ok {
+		reqForgeApproval = b
+	} else if merged["require_forge_approval"] != nil {
+		return policyOpts{}, sdk.ErrInvalidParams("require_forge_approval must be a boolean")
+	}
 	return policyOpts{
 		mergePolicy:              mp,
 		manualMergeLabels:        mml,
@@ -293,6 +386,7 @@ func resolveOpts(base map[string]any, layers ...any) (policyOpts, error) {
 		maxReviewRejections:      maxRej,
 		requireVerifiedCommits:   reqVerified,
 		requireClean:             reqClean,
+		requireForgeApproval:     reqForgeApproval,
 	}, nil
 }
 
@@ -392,60 +486,6 @@ func unverifiedCommits(raw any) []string {
 	return bad
 }
 
-func hasStringItem(raw any, target string) bool {
-	switch v := raw.(type) {
-	case []string:
-		return slices.Contains(v, target)
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok && s == target {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func forgeApproveOnMerge(ctx map[string]any) bool {
-	if forgeRole := asMap(asMap(ctx["active_roles"])["forge"]); len(forgeRole) > 0 {
-		if b, ok := asMap(forgeRole["options"])["approve_on_merge"].(bool); ok {
-			return b
-		}
-	}
-	cfg := asMap(ctx["config"])
-	checkBinding := func(raw any) (bool, bool) {
-		b := asMap(raw)
-		if len(b) == 0 {
-			return false, false
-		}
-		if en, ok := b["enabled"].(bool); ok && !en {
-			return false, false
-		}
-		if !hasStringItem(b["provides"], "forge") {
-			return false, false
-		}
-		if aom, ok := asMap(b["options"])["approve_on_merge"].(bool); ok {
-			return aom, true
-		}
-		return false, false
-	}
-	switch apps := cfg["apps"].(type) {
-	case map[string]any:
-		for _, raw := range apps {
-			if aom, found := checkBinding(raw); found {
-				return aom
-			}
-		}
-	case []any:
-		for _, raw := range apps {
-			if aom, found := checkBinding(raw); found {
-				return aom
-			}
-		}
-	}
-	return false
-}
-
 var (
 	_ sdk.Reviewer    = (*prPolicyApp)(nil)
 	_ sdk.Hooks       = (*prPolicyApp)(nil)
@@ -460,7 +500,7 @@ type prPolicyApp struct {
 }
 
 func appMeta() sdk.AppMeta {
-	return sdk.AppMeta{Name: "pr-policy", Version: "0.3.0", Actions: policyActions, RunLast: true, EvaluatesOnFindings: true, Priority: 950}
+	return sdk.AppMeta{Name: "pr-policy", Version: "1.4.1", Actions: policyActions, RunLast: true, EvaluatesOnFindings: true, Priority: 950}
 }
 func appServeOpts(a *prPolicyApp) []sdk.ServeOption {
 	return []sdk.ServeOption{
@@ -573,7 +613,7 @@ func newApp() *prPolicyApp {
 			}
 		}
 
-		if strings.EqualFold(strings.TrimSpace(asStr(pr["review_decision"])), "REVIEW_REQUIRED") && !forgeApproveOnMerge(ctx) {
+		if strings.EqualFold(strings.TrimSpace(asStr(pr["review_decision"])), "REVIEW_REQUIRED") && opts.requireForgeApproval {
 			causes = append(causes, cause{"review_required", "review_required"})
 		}
 

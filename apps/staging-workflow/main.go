@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/hanzhad/delivery-gate-apps/internal/gitpush"
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
@@ -51,7 +52,7 @@ var (
 )
 
 func appMeta() sdk.AppMeta {
-	return sdk.AppMeta{Name: "staging-workflow", Version: "1.0.0", Actions: stagingActions}
+	return sdk.AppMeta{Name: "staging-workflow", Version: "1.4.1", Actions: stagingActions}
 }
 
 func newApp() *stagingApp {
@@ -309,80 +310,20 @@ func (a *stagingApp) handleRollupCheck(src, params map[string]any) (sdk.HookOutc
 func (a *stagingApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
 	ctxMap, _ := params["context"].(map[string]any)
 	branches := a.listBranches(firstNonEmpty(strVal(ctxMap["repo"]), a.repo))
-	pushArgs, ok := gitPushArgs(strSlice(params["tokens"]))
-	if len(branches) == 0 || !ok {
+	if len(branches) == 0 {
 		return sdk.GuardResult{}, nil
 	}
-	var pos []string
-	hasTags := false
-	for i := 0; i < len(pushArgs); i++ {
-		switch tok := pushArgs[i]; tok {
-		case "--all", "--mirror":
-			return sdk.GuardDenyResult("direct push with " + tok + " is blocked while staging branches are active"), nil
-		case "--tags":
-			hasTags = true
-		case "--repo", "-o", "--push-option", "--receive-pack", "--exec":
-			i++
-		default:
-			if !strings.HasPrefix(tok, "-") {
-				pos = append(pos, tok)
-			}
-		}
+	act, reason := gitpush.EvalPush(params, strVal(ctxMap["branch"]), gitpush.Policy{
+		BlockAllMirror: true, BlockWildcard: true, UnknownAction: "ask",
+		IsProtected: func(b string) bool { return branches[b] },
+	})
+	if act == "deny" {
+		return sdk.GuardDenyResult(reason), nil
 	}
-	if len(pos) >= 2 {
-		cur, pendingAsk := strVal(ctxMap["branch"]), false
-		for _, spec := range pos[1:] {
-			clean := strings.TrimPrefix(spec, "+")
-			src, dest := clean, clean
-			if idx := strings.LastIndex(clean, ":"); idx >= 0 {
-				src, dest = clean[:idx], clean[idx+1:]
-				if dest == "" {
-					dest = src
-				}
-			}
-			dest = strings.TrimPrefix(dest, "refs/heads/")
-			if strings.ContainsAny(dest, "*?[") {
-				return sdk.GuardDenyResult("wildcard refspec push is blocked while staging branches are active"), nil
-			}
-			if dest == "HEAD" || dest == "@" {
-				if cur == "" {
-					pendingAsk = true
-					continue
-				}
-				dest = cur
-			}
-			if branches[dest] {
-				return sdk.GuardDenyResult("direct push to staging branch " + dest + " is blocked"), nil
-			}
-		}
-		if pendingAsk {
-			return sdk.GuardAskResult("symbolic git push with unknown current branch while staging branches are active"), nil
-		}
-		return sdk.GuardResult{}, nil
-	}
-	if hasTags {
-		return sdk.GuardResult{}, nil
-	}
-	if cur := strVal(ctxMap["branch"]); cur == "" {
-		return sdk.GuardAskResult("implicit git push with unknown current branch while staging branches are active"), nil
-	} else if branches[cur] {
-		return sdk.GuardDenyResult("direct push to staging branch " + cur + " is blocked"), nil
+	if act == "ask" {
+		return sdk.GuardAskResult(reason), nil
 	}
 	return sdk.GuardResult{}, nil
-}
-
-func gitPushArgs(tokens []string) ([]string, bool) {
-	if len(tokens) < 2 || strings.TrimSuffix(strings.ToLower(filepath.Base(strings.ReplaceAll(tokens[0], "\\", "/"))), ".exe") != "git" {
-		return nil, false
-	}
-	for i := 1; i < len(tokens); i++ {
-		if tok := tokens[i]; tok == "-C" || tok == "-c" || tok == "--git-dir" || tok == "--work-tree" {
-			i++
-		} else if !strings.HasPrefix(tok, "-") {
-			return tokens[i+1:], tok == "push"
-		}
-	}
-	return nil, false
 }
 
 func strVal(v any) string {

@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "pr-policy",
   "version": "1.4.1",
+  "min_engine_version": "3.1.0",
   "api_version": 1,
   "kind": "reviewer",
   "provides": [
@@ -24,10 +25,12 @@
     "require_owner_labels": "superset_of_base",
     "manual_merge_labels": "superset_of_base",
     "protected_path_globs": "superset_of_base",
+    "protected_paths": "rule_map",
     "protected_branch_globs": "superset_of_base",
     "max_review_rejections": "increase",
     "require_verified_commits": "false",
-    "require_clean": "false"
+    "require_clean": "false",
+    "require_forge_approval": "false"
   },
   "migration": {
     "legacy_role": "reviewer",
@@ -110,6 +113,7 @@
           "default": [],
           "description": "File glob patterns that require owner confirmation before merge."
         },
+        "protected_paths": {"type": "object", "default": {}, "additionalProperties": {"type": "object", "properties": {"enabled": {"type": "boolean", "default": true}, "globs": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}},
         "protected_branch_globs": {
           "type": "array",
           "items": {
@@ -136,7 +140,8 @@
           "type": "boolean",
           "default": true,
           "description": "Require a clean git working tree when running check_clean_worktree."
-        }
+        },
+        "require_forge_approval": {"type": "boolean", "default": true, "description": "Require owner confirmation when pull request review_decision is REVIEW_REQUIRED."}
       },
       "additionalProperties": false
     },
