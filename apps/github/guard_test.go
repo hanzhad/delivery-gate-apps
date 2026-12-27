@@ -1,13 +1,14 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
 
 func initGuardApp(t *testing.T, cliGuard any) *githubApp {
 	t.Helper()
-	app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+	app := newGitHubApp(func(context.Context, []string, *string) (ExecResult, error) {
 		return ExecResult{}, nil
 	})
 	opts := map[string]any{}
@@ -63,7 +64,7 @@ func TestCLIGuard_ConfigValidationAndDefaults(t *testing.T) {
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
-			app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+			app := newGitHubApp(func(context.Context, []string, *string) (ExecResult, error) {
 				return ExecResult{}, nil
 			})
 			resp := callAppRPC(t, app, 1, "initialize", map[string]any{

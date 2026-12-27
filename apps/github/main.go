@@ -439,11 +439,17 @@ type (
 		ExitCode       int
 		Stdout, Stderr string
 	}
-	Runner func(cmd []string, input *string) (ExecResult, error)
+	Runner func(ctx context.Context, cmd []string, input *string) (ExecResult, error)
 )
 
-func runCmd(cmd []string, input *string) (ExecResult, error) {
-	c := exec.Command(cmd[0], cmd[1:]...)
+func runCmd(ctx context.Context, cmd []string, input *string) (ExecResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return ExecResult{}, err
+	}
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
 	if input != nil {
 		c.Stdin = strings.NewReader(*input)
 	}
@@ -451,6 +457,9 @@ func runCmd(cmd []string, input *string) (ExecResult, error) {
 	c.Stdout, c.Stderr = &outBuf, &errBuf
 	exitCode := 0
 	if err := c.Run(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ExecResult{}, ctxErr
+		}
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) {
 			return ExecResult{}, err
@@ -494,15 +503,21 @@ func isBlockedInfra(err error) bool {
 	return errors.As(err, &se) && se.Code == sdk.ErrCodeBlockedInfra
 }
 
-func invokeRunner(runner Runner, cmd []string, input *string) (ExecResult, error) {
-	res, err := runner(cmd, input)
+func invokeRunner(ctx context.Context, runner Runner, cmd []string, input *string) (ExecResult, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	res, err := runner(ctx, cmd, input)
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return ExecResult{}, sdk.ErrBlockedInfra(fmt.Sprintf("gh CLI canceled: %v", err))
+		}
 		return ExecResult{}, sdk.ErrBlockedInfra(fmt.Sprintf("gh CLI unavailable: %v", err))
 	}
 	return res, nil
 }
 
-func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload any) (any, error) {
+func ghAPI(ctx context.Context, runner Runner, endpoint string, paginate bool, method string, payload any) (any, error) {
 	cmd := []string{"gh", "api"}
 	if paginate {
 		cmd = append(cmd, "--paginate", "--slurp")
@@ -519,7 +534,7 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 		s := string(b)
 		inp, cmd = &s, append(cmd, "--input", "-")
 	}
-	res, err := invokeRunner(runner, append(cmd, endpoint), inp)
+	res, err := invokeRunner(ctx, runner, append(cmd, endpoint), inp)
 	if err != nil {
 		return nil, err
 	}
@@ -536,11 +551,11 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 	return nil, nil
 }
 
-func ghList(runner Runner, endpoint, key string) ([]any, error) {
+func ghList(ctx context.Context, runner Runner, endpoint, key string) ([]any, error) {
 	if !strings.Contains(endpoint, "per_page=") {
 		endpoint += map[bool]string{true: "&", false: "?"}[strings.Contains(endpoint, "?")] + "per_page=100"
 	}
-	data, err := ghAPI(runner, endpoint, true, "GET", nil)
+	data, err := ghAPI(ctx, runner, endpoint, true, "GET", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -670,6 +685,7 @@ type githubApp struct {
 var (
 	_ sdk.Forge            = (*githubApp)(nil)
 	_ sdk.CommitGraphForge = (*githubApp)(nil)
+	_ sdk.BranchForge      = (*githubApp)(nil)
 	_ sdk.Guard            = (*githubApp)(nil)
 	_ sdk.Initializer      = (*githubApp)(nil)
 )
@@ -679,7 +695,7 @@ func newGitHubApp(runner Runner) *githubApp {
 		runner = runCmd
 	}
 	return &githubApp{
-		Meta:     sdk.AppMeta{Name: "github", Version: "2.0.0"},
+		Meta:     sdk.AppMeta{Name: "github", Version: "2.1.0"},
 		runner:   runner,
 		sleepFn:  time.Sleep,
 		cliGuard: defaultCLIGuardPolicy(),
@@ -710,7 +726,7 @@ func (g *githubApp) requireRepo(params map[string]any) (string, error) {
 	return "", sdk.ErrInvalidParams("missing repo")
 }
 
-func (g *githubApp) CompareCommits(_ context.Context, params map[string]any) ([]sdk.ChangedFile, error) {
+func (g *githubApp) CompareCommits(ctx context.Context, params map[string]any) ([]sdk.ChangedFile, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
 		return nil, err
@@ -719,7 +735,7 @@ func (g *githubApp) CompareCommits(_ context.Context, params map[string]any) ([]
 	if baseOID == "" || headOID == "" {
 		return nil, sdk.ErrInvalidParams("missing base_oid or head_oid")
 	}
-	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/compare/%s...%s", repo, baseOID, headOID), false, "GET", nil)
+	raw, err := ghAPI(ctx, g.runner, fmt.Sprintf("repos/%s/compare/%s...%s", repo, baseOID, headOID), false, "GET", nil)
 	if err != nil {
 		return nil, err
 	}

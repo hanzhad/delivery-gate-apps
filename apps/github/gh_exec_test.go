@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -43,7 +44,7 @@ func loadGHHTTPErrors(t *testing.T) map[string]ExecResult {
 func newFixtureGHRunner(t *testing.T) Runner {
 	t.Helper()
 	httpErrs := loadGHHTTPErrors(t)
-	return func(cmd []string, input *string) (ExecResult, error) {
+	return func(_ context.Context, cmd []string, input *string) (ExecResult, error) {
 		if len(cmd) < 3 || cmd[0] != "gh" || cmd[1] != "api" {
 			return ExecResult{ExitCode: 1, Stderr: "unexpected cmd: " + strings.Join(cmd, " ")}, nil
 		}
@@ -83,7 +84,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	const headSHA = "abc123def4567890abc123def4567890abc12345"
 
 	t.Run("REST_PR_fixture", func(t *testing.T) {
-		out, err := ghAPI(makeRunner(t), "repos/acme/demo/pulls/12", false, "GET", nil)
+		out, err := ghAPI(context.Background(), makeRunner(t), "repos/acme/demo/pulls/12", false, "GET", nil)
 		if err != nil {
 			t.Fatalf("ghAPI REST PR failed: %v", err)
 		}
@@ -97,7 +98,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 		payload := map[string]any{
 			"query": `query { repository(owner: "acme", name: "demo") { pullRequest(number: 12) { reviewDecision mergeable } } }`,
 		}
-		out, err := ghAPI(makeRunner(t), "graphql", false, "POST", payload)
+		out, err := ghAPI(context.Background(), makeRunner(t), "graphql", false, "POST", payload)
 		if err != nil {
 			t.Fatalf("ghAPI GraphQL failed: %v", err)
 		}
@@ -111,7 +112,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	})
 
 	t.Run("Paginated_nested_arrays", func(t *testing.T) {
-		prs, err := ghList(makeRunner(t), "repos/acme/demo/pulls", "")
+		prs, err := ghList(context.Background(), makeRunner(t), "repos/acme/demo/pulls", "")
 		if err != nil {
 			t.Fatalf("ghList nested arrays failed: %v", err)
 		}
@@ -126,7 +127,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	})
 
 	t.Run("Paginated_keyed_pages", func(t *testing.T) {
-		checks, err := ghList(makeRunner(t), "repos/acme/demo/commits/"+headSHA+"/check-runs", "check_runs")
+		checks, err := ghList(context.Background(), makeRunner(t), "repos/acme/demo/commits/"+headSHA+"/check-runs", "check_runs")
 		if err != nil {
 			t.Fatalf("ghList keyed pages failed: %v", err)
 		}
@@ -139,7 +140,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	})
 
 	t.Run("POST_with_stdin_json", func(t *testing.T) {
-		out, err := ghAPI(makeRunner(t), "repos/acme/demo/issues/77/comments", false, "POST", map[string]any{"body": "hello"})
+		out, err := ghAPI(context.Background(), makeRunner(t), "repos/acme/demo/issues/77/comments", false, "POST", map[string]any{"body": "hello"})
 		if err != nil {
 			t.Fatalf("ghAPI POST failed: %v", err)
 		}
@@ -162,7 +163,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 		}
 		for _, tc := range cases {
 			t.Run("HTTP_"+tc.status, func(t *testing.T) {
-				_, err := ghAPI(makeRunner(t), "errors/"+tc.status, false, "GET", nil)
+				_, err := ghAPI(context.Background(), makeRunner(t), "errors/"+tc.status, false, "GET", nil)
 				var pe *sdk.Error
 				if !errors.As(err, &pe) {
 					t.Fatalf("expected *sdk.Error for HTTP %s, got %T (%v)", tc.status, err, err)
@@ -175,7 +176,7 @@ func RunGHExecContract(t *testing.T, makeRunner func(t *testing.T) Runner) {
 	})
 
 	t.Run("Runner_exec_error", func(t *testing.T) {
-		if _, err := ghAPI(makeRunner(t), "errors/exec", false, "GET", nil); !isBlockedInfra(err) {
+		if _, err := ghAPI(context.Background(), makeRunner(t), "errors/exec", false, "GET", nil); !isBlockedInfra(err) {
 			t.Fatalf("expected BLOCKED_INFRA on runner error, got %v", err)
 		}
 	})
@@ -218,14 +219,14 @@ func TestRaiseGHErrorClassification(t *testing.T) {
 func TestGHAPIArgumentShape(t *testing.T) {
 	var seenCmd []string
 	var seenInput string
-	runner := func(cmd []string, input *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, input *string) (ExecResult, error) {
 		seenCmd = append([]string(nil), cmd...)
 		if input != nil {
 			seenInput = *input
 		}
 		return ExecResult{Stdout: loadGHFixture(t, "create_comment_response.json")}, nil
 	}
-	if _, err := ghAPI(runner, "repos/acme/demo/issues/77/comments", false, "POST", map[string]any{"body": "hello"}); err != nil {
+	if _, err := ghAPI(context.Background(), runner, "repos/acme/demo/issues/77/comments", false, "POST", map[string]any{"body": "hello"}); err != nil {
 		t.Fatalf("ghAPI error: %v", err)
 	}
 	wantCmd := []string{"gh", "api", "-X", "POST", "--input", "-", "repos/acme/demo/issues/77/comments"}
