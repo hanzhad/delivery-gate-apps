@@ -4,7 +4,7 @@ Connects `delivery-gate` to GitHub pull requests and enforces safety rules for t
 
 ## Why It Helps
 
-Handles pull request inspection, creation, comments, commit-graph queries, and controlled merges while blocking unsafe `gh` commands.
+Handles pull request inspection, creation (including draft pull requests), comments, commit-graph queries, remote branch management (`sdk.BranchForge`), and controlled merges while blocking unsafe `gh` commands.
 
 ## Prerequisites
 
