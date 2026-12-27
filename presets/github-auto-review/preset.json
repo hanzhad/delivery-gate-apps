@@ -4,30 +4,17 @@
     "github",
     "automated-review",
     "code-review",
-    "merge-checks"
+    "merge-checks",
+    "deprecated"
   ],
   "presets": [
     {
       "app": "official",
       "name": "github-default"
-    }
-  ],
-  "apps": {
-    "auto-review": {}
-  },
-  "path_rules": [
+    },
     {
-      "name": "docs-only",
-      "when_all_files_match": [
-        "*.md",
-        "**/*.md",
-        "docs/**"
-      ],
-      "apps": {
-        "auto-review": {
-          "allow_skipped_low_risk": true
-        }
-      }
+      "app": "official",
+      "name": "auto-review"
     }
   ]
 }

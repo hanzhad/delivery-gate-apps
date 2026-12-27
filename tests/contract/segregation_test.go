@@ -637,7 +637,7 @@ func TestAppSegregation(t *testing.T) {
 		if !slices.Equal(idx.DefaultPresets, []string{"github-default"}) {
 			t.Errorf("default_presets = %v, want [github-default]", idx.DefaultPresets)
 		}
-		wantPresetApps := []string{"github", "check-run", "pr-policy"}
+		wantPresetApps := []string{"github", "git-push-guard", "check-run", "pr-policy"}
 		if !slices.Equal(idx.Presets["github-default"].RequiresApps, wantPresetApps) {
 			t.Errorf("presets.github-default.requires_apps = %v, want %v", idx.Presets["github-default"].RequiresApps, wantPresetApps)
 		}

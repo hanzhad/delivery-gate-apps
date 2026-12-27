@@ -253,106 +253,47 @@ func escapeGitRef(ref string) string {
 	return strings.Join(parts, "/")
 }
 
-func (g *githubApp) getCommitTree(_ context.Context, params map[string]any) (any, error) {
+func (g *githubApp) GetCommitTree(_ context.Context, params map[string]any) (string, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	sha := strings.TrimSpace(mapStr(params, "sha", ""))
 	if sha == "" {
-		return nil, sdk.ErrInvalidParams("missing sha")
+		return "", sdk.ErrInvalidParams("missing sha")
 	}
 	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/git/commits/%s", repo, escapeGitRef(sha)), false, "GET", nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	m, _ := raw.(map[string]any)
 	treeSHA := strings.TrimSpace(mapStr(m["tree"], "sha", ""))
 	if treeSHA == "" {
-		return nil, sdk.NewError("FORGE_ERROR", "missing tree sha", nil)
+		return "", sdk.NewError(sdk.ErrCodeForgeError, "missing tree sha", nil)
 	}
-	return map[string]any{"tree_sha": treeSHA}, nil
+	return treeSHA, nil
 }
 
-func (g *githubApp) getMergeBase(_ context.Context, params map[string]any) (any, error) {
+func (g *githubApp) GetMergeBase(_ context.Context, params map[string]any) (string, error) {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	base := strings.TrimSpace(mapStr(params, "base", mapStr(params, "base_oid", "")))
 	head := strings.TrimSpace(mapStr(params, "head", mapStr(params, "head_oid", "")))
 	if base == "" || head == "" {
-		return nil, sdk.ErrInvalidParams("missing base or head")
+		return "", sdk.ErrInvalidParams("missing base or head")
 	}
 	raw, err := ghAPI(g.runner, fmt.Sprintf("repos/%s/compare/%s...%s", repo, escapeGitRef(base), escapeGitRef(head)), false, "GET", nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	m, _ := raw.(map[string]any)
 	mbSHA := strings.TrimSpace(mapStr(m["merge_base_commit"], "sha", ""))
 	if mbSHA == "" {
-		return nil, sdk.NewError("FORGE_ERROR", "missing merge_base_commit sha", nil)
+		return "", sdk.NewError(sdk.ErrCodeForgeError, "missing merge_base_commit sha", nil)
 	}
-	return map[string]any{"merge_base_sha": mbSHA}, nil
-}
-
-func (g *githubApp) ensureRemoteBranch(_ context.Context, params map[string]any) (any, error) {
-	repo, err := g.requireRepo(params)
-	if err != nil {
-		return nil, err
-	}
-	branch, fromRef := strings.TrimSpace(mapStr(params, "branch", "")), strings.TrimSpace(mapStr(params, "from_ref", ""))
-	if branch == "" || fromRef == "" {
-		return nil, sdk.ErrInvalidParams("missing branch or from_ref")
-	}
-	rp := "repos/" + repo
-	lookup := func(ref string) (ExecResult, error) {
-		return invokeRunner(g.runner, []string{"gh", "api", rp + "/git/ref/heads/" + escapeGitRef(ref)}, nil)
-	}
-	res, err := lookup(branch)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode == 0 {
-		var d map[string]any
-		if err := json.Unmarshal([]byte(res.Stdout), &d); err == nil {
-			return map[string]any{"sha": mapStr(d["object"], "sha", "")}, nil
-		}
-	}
-	errMsg := strings.TrimSpace(res.Stderr)
-	if errMsg == "" {
-		errMsg = strings.TrimSpace(res.Stdout)
-	}
-	if isInfraError(errMsg, res.ExitCode) || !is404(errMsg) {
-		return nil, raiseGHError(res, "branch lookup failed")
-	}
-	fromRes, err := lookup(fromRef)
-	if err != nil {
-		return nil, err
-	}
-	var oid string
-	if fromRes.ExitCode == 0 {
-		var d map[string]any
-		_ = json.Unmarshal([]byte(fromRes.Stdout), &d)
-		oid = mapStr(d["object"], "sha", "")
-	} else {
-		fErr := strings.TrimSpace(fromRes.Stderr)
-		if fErr == "" {
-			fErr = strings.TrimSpace(fromRes.Stdout)
-		}
-		if isInfraError(fErr, fromRes.ExitCode) || !is404(fErr) {
-			return nil, raiseGHError(fromRes, "base branch lookup failed")
-		}
-		cRaw, err := ghAPI(g.runner, rp+"/commits/"+escapeGitRef(fromRef), false, "GET", nil)
-		if err != nil {
-			return nil, err
-		}
-		oid = mapStr(cRaw, "sha", "")
-	}
-	if _, err := ghAPI(g.runner, rp+"/git/refs", false, "POST", map[string]any{"ref": "refs/heads/" + branch, "sha": oid}); err != nil {
-		return nil, err
-	}
-	return map[string]any{"sha": oid}, nil
+	return mbSHA, nil
 }
 
 func (g *githubApp) CreatePR(_ context.Context, params map[string]any) (any, error) {
@@ -371,7 +312,7 @@ func (g *githubApp) CreatePR(_ context.Context, params map[string]any) (any, err
 	m, _ := raw.(map[string]any)
 	num := mapInt(m, "number")
 	if num <= 0 {
-		return nil, sdk.NewError("FORGE_ERROR", "missing pull request number", nil)
+		return nil, sdk.NewError(sdk.ErrCodeForgeError, "missing pull request number", nil)
 	}
 	return map[string]any{"number": num}, nil
 }
@@ -430,31 +371,18 @@ func (g *githubApp) PostComment(_ context.Context, params map[string]any) error 
 	return nil
 }
 
-func (g *githubApp) currentActor(_ context.Context, _ map[string]any) (any, error) {
-	if g.actor != nil {
-		return map[string]any{"actor": *g.actor}, nil
-	}
-	if res, err := invokeRunner(g.runner, []string{"gh", "api", "user", "--jq", ".login"}, nil); err == nil && res.ExitCode == 0 {
-		if login := strings.TrimSpace(res.Stdout); login != "" {
-			g.actor = &login
-			return map[string]any{"actor": login}, nil
-		}
-	}
-	return map[string]any{"actor": ""}, nil
-}
-
-func (g *githubApp) approvePR(_ context.Context, params map[string]any) (any, error) {
+func (g *githubApp) approvePR(_ context.Context, params map[string]any) error {
 	repo, err := g.requireRepo(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	prNum, err := requirePRNumber(params)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	headSHA := strings.TrimSpace(mapStr(params, "head_sha", ""))
 	if headSHA == "" {
-		return nil, sdk.ErrInvalidParams("missing head_sha")
+		return sdk.ErrInvalidParams("missing head_sha")
 	}
 	msg := mapStr(params, "body", "")
 	if msg == "" {
@@ -466,12 +394,12 @@ func (g *githubApp) approvePR(_ context.Context, params map[string]any) (any, er
 	}
 	res, err := invokeRunner(g.runner, []string{"gh", "api", fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, prNum), "-X", "POST", "-f", "event=APPROVE", "-f", "commit_id=" + headSHA, "-f", "body=" + msg}, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if res.ExitCode != 0 {
-		return nil, raiseGHError(res, "approve_pr failed")
+		return raiseGHError(res, "approve_pr failed")
 	}
-	return map[string]any{"ok": true}, nil
+	return nil
 }
 
 func (g *githubApp) squashMergeRaw(ctx context.Context, params map[string]any) (bool, string, bool, string, error) {
@@ -513,10 +441,10 @@ func (g *githubApp) squashMergeRaw(ctx context.Context, params map[string]any) (
 		prMap, _ := prRaw.(map[string]any)
 		author := strings.TrimSpace(mapStr(prMap["user"], "login", ""))
 		if author == "" {
-			return false, "", false, "", sdk.NewError("FORGE_ERROR", "failed to resolve PR author for approve_on_merge", nil)
+			return false, "", false, "", sdk.NewError(sdk.ErrCodeForgeError, "failed to resolve PR author for approve_on_merge", nil)
 		}
 		if !strings.EqualFold(actor, author) {
-			if _, err := g.approvePR(ctx, map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
+			if err := g.approvePR(ctx, map[string]any{"repo": repo, "pr_number": prNum, "head_sha": expSHA}); err != nil {
 				return false, "", false, "", err
 			}
 		}
@@ -573,25 +501,18 @@ func (g *githubApp) squashMergeRaw(ctx context.Context, params map[string]any) (
 }
 
 func (g *githubApp) SquashMerge(ctx context.Context, params map[string]any) (sdk.MergeOutcome, error) {
-	merged, oid, _, errMsg, err := g.squashMergeRaw(ctx, params)
+	merged, oid, drifted, errMsg, err := g.squashMergeRaw(ctx, params)
 	if err != nil {
 		return sdk.MergeOutcome{}, err
 	}
-	var oidPtr *string
-	if oid != "" {
-		oidPtr = &oid
-	}
-	return sdk.MergeOutcome{Merged: merged, MergeCommitOID: oidPtr, Reason: errMsg}, nil
-}
-
-func (g *githubApp) squashMergeRPC(ctx context.Context, params map[string]any) (any, error) {
-	merged, oid, drifted, errMsg, err := g.squashMergeRaw(ctx, params)
-	if err != nil {
-		return nil, err
-	}
-	var errVal any
+	var errPtr *string
 	if errMsg != "" {
-		errVal = errMsg
+		errPtr = &errMsg
 	}
-	return map[string]any{"merged": merged, "merge_commit_oid": oid, "drifted": drifted, "error": errVal}, nil
+	return sdk.MergeOutcome{
+		Merged:         merged,
+		MergeCommitOID: oid,
+		Drifted:        drifted,
+		Error:          errPtr,
+	}, nil
 }

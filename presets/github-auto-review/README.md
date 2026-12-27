@@ -1,19 +1,21 @@
 # github-auto-review
 
+> **Deprecated:** Prefer composing `official/github-default` with the forge-agnostic `official/auto-review` preset directly.
+
 Adds automated pull request review checks to the default GitHub merge gate.
 
 ## Why It Helps
 
-Lets trusted review bots approve pull requests without blocking on manual human sign-off. Low-risk documentation updates can pass when review checks are skipped.
+Lets trusted review bots approve pull requests without blocking on manual human sign-off.
 
 ## What It Installs
 
-- Inherits `github-default` (`github`, `check-run`, `pr-policy`).
-- `auto-review`: verifies automated review approvals or trusted check runs.
+- Inherits `github-default` (`github`, `git-push-guard`, `check-run`, `pr-policy`).
+- Inherits `auto-review` (`auto-review` with `allow_neutral: true`).
 
 ## Configuration
 
-Add this preset to `.delivery-gate/config.json`:
+Prefer composing `github-default` and `auto-review` in `.delivery-gate/config.json`:
 
 ```json
 {
@@ -23,7 +25,8 @@ Add this preset to `.delivery-gate/config.json`:
   "default_branch": "main",
   "presets": [
     { "app": "official", "name": "agent-devcontainers-github" },
-    { "app": "official", "name": "github-auto-review" }
+    { "app": "official", "name": "github-default" },
+    { "app": "official", "name": "auto-review" }
   ]
 }
 ```

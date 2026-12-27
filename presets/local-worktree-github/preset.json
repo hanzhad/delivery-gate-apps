@@ -11,6 +11,9 @@
     "github": {
       "approve_on_merge": true
     },
+    "pr-policy": {
+      "require_forge_approval": false
+    },
     "host-barrier": {},
     "coordinator-barrier": {},
     "local-checkout-sync": {

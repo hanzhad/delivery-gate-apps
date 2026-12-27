@@ -1,0 +1,28 @@
+{
+  "version": 4,
+  "tags": [
+    "automated-review",
+    "code-review",
+    "merge-checks"
+  ],
+  "apps": {
+    "auto-review": {
+      "allow_neutral": true
+    }
+  },
+  "path_rules": [
+    {
+      "name": "docs-only",
+      "when_all_files_match": [
+        "*.md",
+        "**/*.md",
+        "docs/**"
+      ],
+      "apps": {
+        "auto-review": {
+          "allow_neutral": true
+        }
+      }
+    }
+  ]
+}
