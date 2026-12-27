@@ -4,15 +4,17 @@
     "github",
     "human-approval",
     "code-review",
-    "merge-checks"
+    "merge-checks",
+    "deprecated"
   ],
   "presets": [
     {
       "app": "official",
       "name": "github-default"
+    },
+    {
+      "app": "official",
+      "name": "human-review"
     }
-  ],
-  "apps": {
-    "human-approval": {}
-  }
+  ]
 }

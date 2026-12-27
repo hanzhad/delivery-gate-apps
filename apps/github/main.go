@@ -7,60 +7,137 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 var (
-	apiMutRe           = regexp.MustCompile(`/(?:reviews|statuses|check-runs)(?:$|[/?])`)
-	forgedMarkerRe     = regexp.MustCompile(`(?i)<!--\s*[A-Za-z0-9_-]+\s*:`)
-	noReviewLabelRe    = regexp.MustCompile(`(?i)--add-label(?:=|\s+)\S*no-review`)
-	graphqlHintRe      = regexp.MustCompile(`(?i)(?:merge|close)PullRequest|enablePullRequestAutoMerge`)
-	graphqlMutRe       = regexp.MustCompile(`(?i)\bmutation\b|(?:merge|close)PullRequest|enablePullRequestAutoMerge`)
-	mergePathRe        = regexp.MustCompile(`/merge(?:$|\?)`)
-	pullMergePathRe    = regexp.MustCompile(`/pulls/\d+/merge(?:$|\?)`)
-	ghGuardDefaults    = map[string]string{"pr_create_slot": "allow", "pr_create": "ask", "pr_close": "ask", "pr_reopen": "ask", "pr_review": "ask", "pr_merge_admin": "deny"}
-	ghGuardVerdicts    = map[string]bool{"allow": true, "ask": true, "deny": true}
+	apiMutRe         = regexp.MustCompile(`/(?:reviews|statuses|check-runs)(?:$|[/?])`)
+	graphqlHintRe    = regexp.MustCompile(`(?i)(?:merge|close)PullRequest|enablePullRequestAutoMerge`)
+	graphqlMutRe     = regexp.MustCompile(`(?i)\bmutation\b|(?:merge|close)PullRequest|enablePullRequestAutoMerge`)
+	mergePathRe      = regexp.MustCompile(`/merge(?:$|\?)`)
+	pullMergePathRe  = regexp.MustCompile(`/pulls/\d+/merge(?:$|\?)`)
+	cliGuardDefaults = map[string]string{
+		"pr_create_slot": "allow",
+		"pr_create":      "ask",
+		"pr_close":       "ask",
+		"pr_reopen":      "ask",
+		"pr_review":      "ask",
+	}
+	cliGuardVerdicts   = map[string]bool{"allow": true, "ask": true, "deny": true}
 	ghGlobalValueFlags = map[string]bool{"-R": true, "--repo": true, "--hostname": true}
 	prMergeValueFlags  = map[string]bool{"-t": true, "--subject": true, "-b": true, "--body": true, "-F": true, "--body-file": true, "--match-head-commit": true, "--author-email": true, "-R": true, "--repo": true}
-	prReviewValueFlags = map[string]bool{"-b": true, "--body": true, "-F": true, "--body-file": true, "-R": true, "--repo": true}
+	prCreateEditVFlags = map[string]bool{
+		"-t": true, "--title": true,
+		"-b": true, "--body": true,
+		"-F": true, "--body-file": true,
+		"-R": true, "--repo": true,
+		"-B": true, "--base": true,
+		"-H": true, "--head": true,
+		"-a": true, "--assignee": true,
+		"-r": true, "--reviewer": true,
+		"-m": true, "--milestone": true,
+		"-p": true, "--project": true,
+		"--add-assignee": true, "--remove-assignee": true,
+		"--remove-label": true,
+		"--add-project": true, "--remove-project": true,
+		"--recover": true, "--template": true,
+	}
 	infraErrRe         = regexp.MustCompile(`(?i)\bhttp\s+(?:401|403|500|502|503|504)\b|\b(?:401|403|500|502|503|504)\s+(?:unauthorized|forbidden|bad credentials|internal server error|bad gateway|service unavailable|gateway timeout)|bad credentials|requires authentication|not logged into|gh auth login|to get started with github cli|authentication failed|invalid token|token expired|bad token|unauthorized|forbidden|resource not accessible|rate limit|secondary rate limit|saml|internal server error|bad gateway|service unavailable|gateway timeout|error connecting to|connection refused|connection reset|connection timed out|timed out|\btimeout\b|context deadline exceeded|dial tcp|no such host|could not resolve host|temporary failure in name resolution|network is unreachable|unexpected eof|\btls\b|\bssl\b|command not found|not recognized as an internal or external command|no such file or directory`)
 	invalidParamsRe    = regexp.MustCompile(`(?i)(?:\bhttp\s+422\b|unprocessable entity|validation failed)`)
 	apiOtherValueFlags = map[string]bool{"-H": true, "--header": true, "-q": true, "--jq": true, "-t": true, "--template": true, "--cache": true, "--hostname": true, "-p": true, "--preview": true}
-	gitGlobalValFlags  = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true, "--super-prefix": true, "--config-env": true}
-	gitPushValFlags    = map[string]bool{"--repo": true, "--receive-pack": true, "--exec": true, "-o": true, "--push-option": true}
-	branchTokRe        = regexp.MustCompile(`\*\*/|/\*\*|\*\*|\*|\?|.`)
-	branchReCache      sync.Map
 )
 
-func resolveGHGuard(raw any) (map[string]string, error) {
-	out := maps.Clone(ghGuardDefaults)
-	if raw == nil {
+type cliGuardPolicy struct {
+	verdicts                     map[string]string
+	blockedPRLabels              map[string]bool
+	blockedReviewCommentPatterns []*regexp.Regexp
+}
+
+func defaultCLIGuardPolicy() cliGuardPolicy {
+	return cliGuardPolicy{
+		verdicts: maps.Clone(cliGuardDefaults),
+	}
+}
+
+func parseStrictStringSlice(raw any, field string) ([]string, error) {
+	switch v := raw.(type) {
+	case nil:
+		return nil, nil
+	case []string:
+		return append([]string(nil), v...), nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, fmt.Errorf("cli_guard.%s entries must be strings", field)
+			}
+			out = append(out, s)
+		}
 		return out, nil
+	default:
+		return nil, fmt.Errorf("cli_guard.%s must be a list of strings", field)
+	}
+}
+
+func resolveCLIGuard(raw any) (cliGuardPolicy, error) {
+	pol := defaultCLIGuardPolicy()
+	if raw == nil {
+		return pol, nil
 	}
 	m, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("forge.gh_guard must be a mapping")
+		return cliGuardPolicy{}, fmt.Errorf("cli_guard must be a mapping")
 	}
 	for k, v := range m {
-		if _, ok := ghGuardDefaults[k]; !ok {
-			return nil, fmt.Errorf("unknown forge.gh_guard key: %q", k)
+		switch k {
+		case "blocked_pr_labels":
+			items, err := parseStrictStringSlice(v, k)
+			if err != nil {
+				return cliGuardPolicy{}, err
+			}
+			if len(items) > 0 {
+				pol.blockedPRLabels = make(map[string]bool, len(items))
+				for _, item := range items {
+					if lbl := strings.ToLower(strings.TrimSpace(item)); lbl != "" {
+						pol.blockedPRLabels[lbl] = true
+					}
+				}
+			}
+		case "blocked_review_comment_patterns":
+			items, err := parseStrictStringSlice(v, k)
+			if err != nil {
+				return cliGuardPolicy{}, err
+			}
+			for _, pat := range items {
+				if strings.TrimSpace(pat) == "" {
+					continue
+				}
+				re, err := regexp.Compile(pat)
+				if err != nil {
+					return cliGuardPolicy{}, fmt.Errorf("invalid cli_guard.blocked_review_comment_patterns regex %q: %w", pat, err)
+				}
+				pol.blockedReviewCommentPatterns = append(pol.blockedReviewCommentPatterns, re)
+			}
+		default:
+			if _, ok := cliGuardDefaults[k]; !ok {
+				return cliGuardPolicy{}, fmt.Errorf("unknown cli_guard key: %q", k)
+			}
+			vs, ok := v.(string)
+			if !ok || !cliGuardVerdicts[vs] {
+				return cliGuardPolicy{}, fmt.Errorf("invalid cli_guard verdict for %q: %v", k, v)
+			}
+			pol.verdicts[k] = vs
 		}
-		vs, ok := v.(string)
-		if !ok || !ghGuardVerdicts[vs] {
-			return nil, fmt.Errorf("invalid forge.gh_guard verdict for %q: %v", k, v)
-		}
-		out[k] = vs
 	}
-	return out, nil
+	return pol, nil
 }
 
 func guardDecision(action, reason string) map[string]any {
@@ -114,30 +191,6 @@ func hasHelpBeforeDdash(rest []string, valueFlags map[string]bool) bool {
 	return false
 }
 
-func evalGHReviewComment(rest []string) string {
-	for _, tok := range rest {
-		if forgedMarkerRe.MatchString(tok) {
-			return "forged"
-		}
-	}
-	var hasComment, hasApproveOrReq, hasBodyFile bool
-	for i := 0; i < len(rest) && rest[i] != "--"; {
-		tok := rest[i]
-		hasBodyFile = hasBodyFile || tok == "-F" || tok == "--body-file" || strings.HasPrefix(tok, "--body-file=") || (strings.HasPrefix(tok, "-F") && len(tok) > 2)
-		if prReviewValueFlags[tok] {
-			i += 2
-		} else {
-			hasComment = hasComment || tok == "--comment" || tok == "-c"
-			hasApproveOrReq = hasApproveOrReq || tok == "--approve" || tok == "-a" || tok == "--request-changes" || tok == "-r"
-			i++
-		}
-	}
-	if hasComment && !hasApproveOrReq && !hasBodyFile {
-		return "allow_comment"
-	}
-	return "policy"
-}
-
 func matchOptVal(rest []string, i int, short, long string) (string, int) {
 	tok := rest[i]
 	if (tok == short || tok == long) && i+1 < len(rest) {
@@ -150,6 +203,111 @@ func matchOptVal(rest []string, i int, short, long string) (string, int) {
 		return tok[len(short):], 1
 	}
 	return "", 0
+}
+
+func hasBlockedPRLabel(rest []string, blocked map[string]bool) string {
+	if len(blocked) == 0 {
+		return ""
+	}
+	for i := 0; i < len(rest) && rest[i] != "--"; {
+		tok := rest[i]
+		val, step := matchOptVal(rest, i, "", "--add-label")
+		if step == 0 {
+			val, step = matchOptVal(rest, i, "-l", "--label")
+		}
+		if step > 0 {
+			for _, part := range strings.Split(val, ",") {
+				lbl := strings.ToLower(strings.TrimSpace(part))
+				if lbl != "" && blocked[lbl] {
+					return lbl
+				}
+			}
+			i += step
+			continue
+		}
+		if prCreateEditVFlags[tok] {
+			i += 2
+			continue
+		}
+		i++
+	}
+	return ""
+}
+
+func evalGHReview(rest []string, policy cliGuardPolicy) map[string]any {
+	if len(policy.blockedReviewCommentPatterns) > 0 {
+		for _, tok := range rest {
+			for _, re := range policy.blockedReviewCommentPatterns {
+				if re.MatchString(tok) {
+					return guardDecision("deny", "blocked review comment pattern is not allowed")
+				}
+			}
+		}
+	}
+	var hasComment, hasApproveOrReq, hasBodyFile bool
+	for i := 0; i < len(rest) && rest[i] != "--"; {
+		tok := rest[i]
+		if strings.HasPrefix(tok, "--") {
+			switch {
+			case tok == "--comment":
+				hasComment = true
+				i++
+			case tok == "--approve" || tok == "--request-changes":
+				hasApproveOrReq = true
+				i++
+			case tok == "--body-file":
+				hasBodyFile = true
+				i += 2
+			case strings.HasPrefix(tok, "--body-file="):
+				hasBodyFile = true
+				i++
+			case tok == "--body" || tok == "--repo":
+				i += 2
+			default:
+				i++
+			}
+			continue
+		}
+		if strings.HasPrefix(tok, "-") && len(tok) > 1 {
+			consumeNext := false
+			for j := 1; j < len(tok); j++ {
+				switch tok[j] {
+				case 'c':
+					hasComment = true
+				case 'a', 'r':
+					hasApproveOrReq = true
+				case 'F':
+					hasBodyFile = true
+					if j == len(tok)-1 {
+						consumeNext = true
+					}
+					j = len(tok)
+				case 'b', 'R':
+					if j == len(tok)-1 {
+						consumeNext = true
+					}
+					j = len(tok)
+				}
+			}
+			if consumeNext {
+				i += 2
+			} else {
+				i++
+			}
+			continue
+		}
+		i++
+	}
+	if hasBodyFile && len(policy.blockedReviewCommentPatterns) > 0 {
+		if policy.verdicts["pr_review"] == "deny" {
+			return guardDecision("deny", "gh pr review")
+		}
+		return guardDecision("ask", "gh pr review body file cannot be inspected against blocked patterns")
+	}
+	if hasComment && !hasApproveOrReq && !hasBodyFile {
+		return nil
+	}
+	return guardDecision(policy.verdicts["pr_review"], "gh pr review")
 }
 
 func evalGHAPIGuard(rest []string, joined string) map[string]any {
@@ -235,160 +393,34 @@ func cmdBase(raw string) string {
 	return strings.TrimSuffix(strings.ToLower(parts[len(parts)-1]), ".exe")
 }
 
-func matchBranchGlob(branch, pattern string) bool {
-	norm := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(branch), "\\", "/"), "./")
-	pat := strings.TrimPrefix(strings.ReplaceAll(strings.TrimSpace(pattern), "\\", "/"), "./")
-	if pat == "" {
-		return false
-	}
-	if c, ok := branchReCache.Load(pat); ok {
-		return c.(*regexp.Regexp).MatchString(norm)
-	}
-	toks := map[string]string{"**/": "(?:.+/)?", "/**": "/.+", "**": ".*", "*": "[^/]*", "?": "[^/]"}
-	re := regexp.MustCompile("^" + branchTokRe.ReplaceAllStringFunc(pat, func(s string) string {
-		if r, ok := toks[s]; ok {
-			return r
-		}
-		return regexp.QuoteMeta(s)
-	}) + "$")
-	branchReCache.Store(pat, re)
-	return re.MatchString(norm)
-}
-
-func parseGitSubcommand(tokens []string) (string, []string) {
-	for i := 1; i < len(tokens); {
-		tok := tokens[i]
-		if tok == "--" {
-			return "", nil
-		}
-		if gitGlobalValFlags[tok] {
-			i += 2
-			continue
-		}
-		if strings.HasPrefix(tok, "-") && tok != "-" {
-			i++
-			continue
-		}
-		return strings.ToLower(tok), tokens[i+1:]
-	}
-	return "", nil
-}
-
-func evalGitPushGuard(defaultBranch string, protectedGlobs []string, tokens []string, currentBranch string) map[string]any {
-	if len(tokens) == 0 || cmdBase(tokens[0]) != "git" {
-		return nil
-	}
-	sub, sargs := parseGitSubcommand(tokens)
-	if sub != "push" {
-		return nil
-	}
-	isProtected := func(br string) bool {
-		if br == "" {
-			return false
-		}
-		if defaultBranch != "" && br == defaultBranch {
-			return true
-		}
-		for _, g := range protectedGlobs {
-			if matchBranchGlob(br, g) {
-				return true
-			}
-		}
-		return false
-	}
-	var pos, dsts []string
-	skipNext, hasTags, afterDdash := false, false, false
-	for _, x := range sargs {
-		if skipNext {
-			skipNext = false
-			continue
-		}
-		if !afterDdash && x == "--" {
-			afterDdash = true
-			continue
-		}
-		if !afterDdash {
-			if x == "--all" || x == "--mirror" {
-				return guardDecision("deny", fmt.Sprintf("git push %s is blocked", x))
-			}
-			if x == "--tags" {
-				hasTags = true
-				continue
-			}
-			if gitPushValFlags[x] {
-				skipNext = true
-				continue
-			}
-			if strings.HasPrefix(x, "-") {
-				continue
-			}
-		}
-		pos = append(pos, x)
-	}
-	hasHeadRef := false
-	for _, r := range pos[min(1, len(pos)):] {
-		dst := r
-		if idx := strings.LastIndexByte(r, ':'); idx >= 0 {
-			dst = r[idx+1:]
-		}
-		dst = strings.TrimPrefix(strings.TrimLeft(dst, "+"), "refs/heads/")
-		if strings.ContainsAny(dst, "*?[") {
-			return guardDecision("deny", fmt.Sprintf("git push wildcard refspec '%s' is blocked", r))
-		}
-		if isProtected(dst) {
-			return guardDecision("deny", fmt.Sprintf("git push to protected branch '%s' is blocked", dst))
-		}
-		if dst == "HEAD" {
-			hasHeadRef = true
-		}
-		dsts = append(dsts, dst)
-	}
-	if (hasTags && len(dsts) == 0) || (len(dsts) > 0 && !hasHeadRef) {
-		return nil
-	}
-	br := strings.TrimSpace(currentBranch)
-	if br != "" && br != "HEAD" && isProtected(br) {
-		return guardDecision("deny", fmt.Sprintf("git push to protected branch '%s' is blocked", br))
-	}
-	return nil
-}
-
-func evalGHGuard(policy map[string]string, toolName string, tokens []string) map[string]any {
-	if len(tokens) == 0 {
-		return nil
-	}
-	parts := strings.Split(strings.ReplaceAll(tokens[0], "\\", "/"), "/")
-	if strings.TrimSuffix(strings.ToLower(parts[len(parts)-1]), ".exe") != "gh" {
+func evalGHGuard(policy cliGuardPolicy, toolName string, tokens []string) map[string]any {
+	if len(tokens) == 0 || cmdBase(tokens[0]) != "gh" {
 		return nil
 	}
 	sub, act, rest := stripGHFlags(tokens[1:])
 	if sub == "" {
 		return nil
 	}
-	joined := strings.Join(rest, " ")
 	if sub == "repo" && act == "delete" {
 		return guardDecision("deny", "gh repo delete is blocked")
 	}
-	if sub == "pr" && noReviewLabelRe.MatchString(joined) {
-		return guardDecision("deny", "no-review label is blocked")
-	}
 	if sub == "pr" {
+		if act == "create" || act == "edit" {
+			if lbl := hasBlockedPRLabel(rest, policy.blockedPRLabels); lbl != "" {
+				return guardDecision("deny", fmt.Sprintf("blocked PR label %q is not allowed", lbl))
+			}
+		}
 		switch act {
 		case "create":
 			tn, key := strings.TrimSpace(toolName), "pr_create"
 			if tn == "slot_exec" || (strings.HasPrefix(tn, "mcp_") && strings.HasSuffix(tn, "_slot_exec")) {
 				key = "pr_create_slot"
 			}
-			return guardDecision(policy[key], fmt.Sprintf("gh pr create (%s)", key))
+			return guardDecision(policy.verdicts[key], fmt.Sprintf("gh pr create (%s)", key))
 		case "review":
-			if v := evalGHReviewComment(rest); v == "forged" {
-				return guardDecision("deny", "forged review/gate marker is blocked")
-			} else if v != "allow_comment" {
-				return guardDecision(policy["pr_review"], "gh pr review")
-			}
-			return nil
+			return evalGHReview(rest, policy)
 		case "close", "reopen":
-			return guardDecision(policy["pr_"+act], "gh pr "+act)
+			return guardDecision(policy.verdicts["pr_"+act], "gh pr "+act)
 		case "merge":
 			if hasHelpBeforeDdash(rest, prMergeValueFlags) {
 				return nil
@@ -397,7 +429,7 @@ func evalGHGuard(policy map[string]string, toolName string, tokens []string) map
 		}
 	}
 	if sub == "api" {
-		return evalGHAPIGuard(rest, joined)
+		return evalGHAPIGuard(rest, strings.Join(rest, " "))
 	}
 	return nil
 }
@@ -431,6 +463,7 @@ func runCmd(cmd []string, input *string) (ExecResult, error) {
 func isInfraError(msg string, exitCode int) bool {
 	return exitCode == 127 || infraErrRe.MatchString(msg)
 }
+
 func is404(msg string) bool {
 	l := strings.ToLower(msg)
 	return strings.Contains(l, "404") || strings.Contains(l, "not found")
@@ -448,11 +481,11 @@ func raiseGHError(res ExecResult, defaultMsg string) error {
 	case isInfraError(msg, res.ExitCode):
 		return sdk.ErrBlockedInfra(msg)
 	case is404(msg):
-		return sdk.NewError("NOT_FOUND", msg, nil)
+		return sdk.ErrNotFound(msg)
 	case invalidParamsRe.MatchString(msg):
 		return sdk.ErrInvalidParams(msg)
 	default:
-		return sdk.NewError("FORGE_ERROR", msg, nil)
+		return sdk.NewError(sdk.ErrCodeForgeError, msg, nil)
 	}
 }
 
@@ -496,7 +529,7 @@ func ghAPI(runner Runner, endpoint string, paginate bool, method string, payload
 	if trimmed := strings.TrimSpace(res.Stdout); trimmed != "" {
 		var data any
 		if err := json.Unmarshal([]byte(trimmed), &data); err != nil {
-			return nil, sdk.NewError("FORGE_ERROR", fmt.Sprintf("invalid gh json: %v", err), nil)
+			return nil, sdk.NewError(sdk.ErrCodeForgeError, fmt.Sprintf("invalid gh json: %v", err), nil)
 		}
 		return data, nil
 	}
@@ -624,21 +657,21 @@ func prSnapshot(repo string, pr, extra map[string]any) map[string]any {
 }
 
 type githubApp struct {
-	Meta                 sdk.AppMeta
-	runner               Runner
-	sleepFn              func(time.Duration)
-	actor                *string
-	ghGuard              map[string]string
-	defaultRepo          string
-	defaultBranch        string
-	approveOnMerge       bool
-	protectedBranchGlobs []string
+	Meta           sdk.AppMeta
+	runner         Runner
+	sleepFn        func(time.Duration)
+	actor          *string
+	cliGuard       cliGuardPolicy
+	defaultRepo    string
+	defaultBranch  string
+	approveOnMerge bool
 }
 
 var (
-	_ sdk.Forge       = (*githubApp)(nil)
-	_ sdk.Guard       = (*githubApp)(nil)
-	_ sdk.Initializer = (*githubApp)(nil)
+	_ sdk.Forge            = (*githubApp)(nil)
+	_ sdk.CommitGraphForge = (*githubApp)(nil)
+	_ sdk.Guard            = (*githubApp)(nil)
+	_ sdk.Initializer      = (*githubApp)(nil)
 )
 
 func newGitHubApp(runner Runner) *githubApp {
@@ -646,44 +679,11 @@ func newGitHubApp(runner Runner) *githubApp {
 		runner = runCmd
 	}
 	return &githubApp{
-		Meta:    sdk.AppMeta{Name: "github", Version: "0.9.0", ProtectedPathGlobs: []string{}},
-		runner:  runner,
-		sleepFn: time.Sleep,
-		ghGuard: maps.Clone(ghGuardDefaults),
+		Meta:     sdk.AppMeta{Name: "github", Version: "2.0.0"},
+		runner:   runner,
+		sleepFn:  time.Sleep,
+		cliGuard: defaultCLIGuardPolicy(),
 	}
-}
-
-func (g *githubApp) serveOptions() []sdk.ServeOption {
-	return []sdk.ServeOption{
-		sdk.WithExtraHandler("forge.find_open_prs_by_head", g.findOpenPRsByHead),
-		sdk.WithExtraHandler("forge.get_commit_tree", g.getCommitTree),
-		sdk.WithExtraHandler("forge.get_merge_base", g.getMergeBase),
-		sdk.WithExtraHandler("forge.ensure_remote_branch", g.ensureRemoteBranch),
-		sdk.WithExtraHandler("forge.current_actor", g.currentActor),
-		sdk.WithExtraHandler("forge.approve_pr", g.approvePR),
-		sdk.WithExtraHandler("forge.squash_merge", g.squashMergeRPC),
-	}
-}
-
-func parseStringSlice(raw any) []string {
-	var out []string
-	switch v := raw.(type) {
-	case []string:
-		for _, s := range v {
-			if t := strings.TrimSpace(s); t != "" {
-				out = append(out, t)
-			}
-		}
-	case []any:
-		for _, item := range v {
-			if s, ok := item.(string); ok {
-				if t := strings.TrimSpace(s); t != "" {
-					out = append(out, t)
-				}
-			}
-		}
-	}
-	return out
 }
 
 func (g *githubApp) Initialize(_ context.Context, params map[string]any) error {
@@ -694,17 +694,12 @@ func (g *githubApp) Initialize(_ context.Context, params map[string]any) error {
 		g.defaultBranch = "main"
 	}
 	opts, _ := cfg["options"].(map[string]any)
-	g.Meta.ProtectedPathGlobs = []string{}
-	if raw, ok := opts["protect_workflows"].(bool); ok && raw {
-		g.Meta.ProtectedPathGlobs = []string{".github/workflows/**"}
-	}
 	g.approveOnMerge, _ = opts["approve_on_merge"].(bool)
-	g.protectedBranchGlobs = parseStringSlice(opts["protected_branch_globs"])
-	pol, err := resolveGHGuard(opts["gh_guard"])
+	pol, err := resolveCLIGuard(opts["cli_guard"])
 	if err != nil {
 		return sdk.ErrInvalidParams(err.Error())
 	}
-	g.ghGuard = pol
+	g.cliGuard = pol
 	return nil
 }
 
@@ -713,32 +708,6 @@ func (g *githubApp) requireRepo(params map[string]any) (string, error) {
 		return r, nil
 	}
 	return "", sdk.ErrInvalidParams("missing repo")
-}
-
-func (g *githubApp) findOpenPRsByHead(_ context.Context, params map[string]any) (any, error) {
-	repo, err := g.requireRepo(params)
-	if err != nil {
-		return nil, err
-	}
-	qh := strings.TrimSpace(mapStr(params, "head_ref", ""))
-	if qh == "" {
-		return nil, sdk.ErrInvalidParams("missing head_ref")
-	}
-	if !strings.Contains(qh, ":") {
-		owner, _, _ := strings.Cut(repo, "/")
-		qh = owner + ":" + qh
-	}
-	prs, err := ghList(g.runner, fmt.Sprintf("repos/%s/pulls?state=open&head=%s", repo, url.QueryEscape(qh)), "")
-	if err != nil {
-		return nil, err
-	}
-	out := make([]any, 0, len(prs))
-	for _, p := range prs {
-		if pm, ok := p.(map[string]any); ok {
-			out = append(out, prSnapshot(repo, pm, nil))
-		}
-	}
-	return map[string]any{"prs": out}, nil
 }
 
 func (g *githubApp) CompareCommits(_ context.Context, params map[string]any) ([]sdk.ChangedFile, error) {
@@ -785,22 +754,88 @@ func toSDKGuardResult(dec map[string]any) sdk.GuardResult {
 	}}
 }
 
-func (g *githubApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
-	rawTokens, _ := params["tokens"].([]any)
+func toStringSlice(raw any) []string {
+	switch v := raw.(type) {
+	case []string:
+		if len(v) == 0 {
+			return nil
+		}
+		out := make([]string, len(v))
+		copy(out, v)
+		return out
+	case []any:
+		if len(v) == 0 {
+			return nil
+		}
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			out = append(out, fmt.Sprint(item))
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+func extractCommandSegments(params map[string]any) [][]string {
+	if rawSegs, ok := params["command_segments"].([]any); ok && len(rawSegs) > 0 {
+		var segs [][]string
+		for _, item := range rawSegs {
+			switch s := item.(type) {
+			case []any, []string:
+				if toks := toStringSlice(s); len(toks) > 0 {
+					segs = append(segs, toks)
+				}
+			case map[string]any:
+				if toks := toStringSlice(s["tokens"]); len(toks) > 0 {
+					segs = append(segs, toks)
+				}
+			}
+		}
+		if len(segs) > 0 {
+			return segs
+		}
+	}
+	if evalCtx := sdk.ParseGuardEvalContext(params); len(evalCtx.CommandSegments) > 0 {
+		segs := make([][]string, 0, len(evalCtx.CommandSegments))
+		for _, seg := range evalCtx.CommandSegments {
+			if len(seg.Tokens) > 0 {
+				segs = append(segs, seg.Tokens)
+			}
+		}
+		if len(segs) > 0 {
+			return segs
+		}
+	}
+	rawTokens := params["tokens"]
 	if rawTokens == nil {
-		rawTokens, _ = params["args"].([]any)
+		rawTokens = params["args"]
 	}
-	tokens := make([]string, 0, len(rawTokens))
-	for _, t := range rawTokens {
-		tokens = append(tokens, fmt.Sprint(t))
+	if toks := toStringSlice(rawTokens); len(toks) > 0 {
+		return [][]string{toks}
 	}
-	if dec := evalGitPushGuard(g.defaultBranch, g.protectedBranchGlobs, tokens, mapStr(params, "branch", "")); dec != nil {
-		return toSDKGuardResult(dec), nil
+	return nil
+}
+
+func (g *githubApp) Eval(_ context.Context, params map[string]any) (sdk.GuardResult, error) {
+	toolName := mapStr(params, "tool_name", "")
+	var askDec map[string]any
+	for _, seg := range extractCommandSegments(params) {
+		dec := evalGHGuard(g.cliGuard, toolName, seg)
+		if dec == nil {
+			continue
+		}
+		if dec["action"] == "deny" {
+			return toSDKGuardResult(dec), nil
+		}
+		if dec["action"] == "ask" && askDec == nil {
+			askDec = dec
+		}
 	}
-	return toSDKGuardResult(evalGHGuard(g.ghGuard, mapStr(params, "tool_name", ""), tokens)), nil
+	return toSDKGuardResult(askDec), nil
 }
 
 func main() {
 	app := newGitHubApp(nil)
-	os.Exit(sdk.RunCLI(app, app.Meta, os.Args[1:], os.Stdin, os.Stdout, app.serveOptions()...))
+	os.Exit(sdk.RunCLI(app, app.Meta, os.Args[1:], os.Stdin, os.Stdout))
 }

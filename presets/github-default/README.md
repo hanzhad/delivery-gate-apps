@@ -1,16 +1,17 @@
 # github-default
 
-Sets up essential CI checks, lint checks, and merge policies for GitHub repositories.
+Sets up essential CI checks, lint checks, protected-branch push guards, and merge policies for GitHub repositories.
 
 ## Why It Helps
 
-Prevents broken builds or policy violations from merging while keeping setup minimal.
+Prevents broken builds, direct pushes to protected branches, or policy violations from merging while keeping setup minimal.
 
 ## What It Installs
 
-- `github`: GitHub pull request integration and CLI safety rules.
+- `github`: GitHub pull request integration and `gh` CLI safety rules.
+- `git-push-guard`: blocks direct pushes to the default branch and protected branch globs.
 - `check-run`: requires passing CI and lint checks.
-- `pr-policy`: enforces merge policies, protected paths, and review rejection limits.
+- `pr-policy`: enforces merge policies, workflow path protection (`.github/workflows/**`), and review rejection limits.
 
 ## Configuration
 

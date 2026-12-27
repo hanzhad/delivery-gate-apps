@@ -5,7 +5,8 @@
     "strict",
     "ci",
     "testing",
-    "diff-size"
+    "diff-size",
+    "deprecated"
   ],
   "presets": [
     {

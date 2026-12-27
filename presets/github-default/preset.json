@@ -8,6 +8,7 @@
   ],
   "apps": {
     "github": {},
+    "git-push-guard": {},
     "ci": {
       "app": "check-run",
       "require_ci": true
@@ -17,7 +18,14 @@
       "require_lint": true
     },
     "pr-policy": {
-      "merge_policy": "auto"
+      "merge_policy": "auto",
+      "protected_paths": {
+        "workflows": {
+          "globs": [
+            ".github/workflows/**"
+          ]
+        }
+      }
     }
   }
 }

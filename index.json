@@ -721,7 +721,7 @@
       ]
     },
     "github": {
-      "version": "1.4.1",
+      "version": "2.0.0",
       "api_version": 1,
       "kind": "forge",
       "provides": [
@@ -731,21 +731,20 @@
       "aliases": [],
       "default": false,
       "required": false,
-      "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
+      "summary": "Integrate GitHub pull requests and enforce gh CLI guard rules.",
       "tags": [
         "github",
         "pull-requests",
-        "merge-control",
-        "workflow-safety"
+        "merge-control"
       ],
       "readme": "apps/github/README.md",
       "prerequisites": [
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "50eaa0674ac837a734e50495b565a9c96ce13a8052aa03c0bf008376c4050c1a",
+      "manifest_sha256": "284fc2e8e5114f65f585390e6d91c638f0fd92bc0623847beee4c029fa38cbf7",
       "files": {
-        "AGENTS.md": "32cce7304047583d87ae1cce9e8a451f445d099537c28a76ede949af13e8a4b8"
+        "AGENTS.md": "bbcd5a76086bc648e4da1dea7d4fbe6656dfacdb0bfbe37d49567631d7ef7dac"
       },
       "artifacts": {
         "windows-amd64": {
@@ -763,7 +762,10 @@
           "sha256": "5614959cd225b65323206e86b83c55eb4f3c45837a837efd66c5db886319f9b9",
           "entrypoint": "github"
         }
-      }
+      },
+      "scopes": [
+        "project"
+      ]
     },
     "github-issues": {
       "version": "1.4.1",
@@ -1953,36 +1955,55 @@
       "requires_apps": [
         "agent-devcontainers-orchestrator",
         "github",
+        "pr-policy",
         "host-barrier",
         "coordinator-barrier",
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/agent-devcontainers-github/preset.json",
-      "sha256": "36944d933bbab043771dc51d3bec0d997611b5b2b7d474012bd1a88c1b9c6d3e"
+      "sha256": "2c0e8d2fbfcad1ec5b29001ded9909374ce1890c115eb15c12ed74beab959672"
     },
-    "github-auto-review": {
+    "auto-review": {
       "version": 4,
-      "summary": "Adds automated pull request review checks to the default GitHub merge gate.",
+      "summary": "Adds forge-agnostic automated pull request review checks to your merge gate.",
       "tags": [
-        "github",
         "automated-review",
         "code-review",
         "merge-checks"
       ],
       "default_global": false,
+      "readme": "presets/auto-review/README.md",
+      "requires_apps": [
+        "auto-review"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/auto-review/preset.json",
+      "sha256": "00799abe761d93755b4096363666ee384d83b221538ddfbc1c7d455b1dc5a710"
+    },
+    "github-auto-review": {
+      "version": 4,
+      "summary": "> **Deprecated:** Prefer composing `official/github-default` with the forge-agnostic `official/auto-review` preset directly.",
+      "tags": [
+        "github",
+        "automated-review",
+        "code-review",
+        "merge-checks",
+        "deprecated"
+      ],
+      "default_global": false,
       "readme": "presets/github-auto-review/README.md",
       "requires_apps": [
         "github",
+        "git-push-guard",
         "check-run",
         "pr-policy",
         "auto-review"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-auto-review/preset.json",
-      "sha256": "030a7d964f9b98523d362326ff0a2ff9de01343dba55e71ec5269ff45688c408"
+      "sha256": "7f5227d69232fe9474db2975ef4f7fd9bfb9c7c4f7c860a7f392a4bc388ba94c"
     },
     "github-default": {
       "version": 4,
-      "summary": "Sets up essential CI checks, lint checks, and merge policies for GitHub repositories.",
+      "summary": "Sets up essential CI checks, lint checks, protected-branch push guards, and merge policies for GitHub repositories.",
       "tags": [
         "github",
         "ci",
@@ -1993,46 +2014,51 @@
       "readme": "presets/github-default/README.md",
       "requires_apps": [
         "github",
+        "git-push-guard",
         "check-run",
         "pr-policy"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-default/preset.json",
-      "sha256": "eda340fdb59b2ff57062dc58e5bb0624e53a547596ec8fc87dfae1c00113e2d6"
+      "sha256": "a5874733db56cd5df48fabb73060b5e5cb5d4657855222777056b790e6c9498d"
     },
     "github-human-review": {
       "version": 4,
-      "summary": "Requires at least one human pull request approval in addition to default GitHub checks.",
+      "summary": "> **Deprecated:** Prefer composing `official/github-default` with the forge-agnostic `official/human-review` preset directly.",
       "tags": [
         "github",
         "human-approval",
         "code-review",
-        "merge-checks"
+        "merge-checks",
+        "deprecated"
       ],
       "default_global": false,
       "readme": "presets/github-human-review/README.md",
       "requires_apps": [
         "github",
+        "git-push-guard",
         "check-run",
         "pr-policy",
         "human-approval"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-human-review/preset.json",
-      "sha256": "54e4530100b4a1f8ac7b77595163670e6e243c5728bf1155cc2e3af67b82e4fd"
+      "sha256": "ba1811b5b8fd14395305bbde937441b392ba287d046111541c16e17666244648"
     },
     "github-strict": {
       "version": 4,
-      "summary": "Combines GitHub CI checks, small pull request slicing, diff limits, and test-first verification.",
+      "summary": "> **Deprecated:** Prefer composing `official/github-default` with the forge-agnostic `official/strict-gates` preset directly.",
       "tags": [
         "github",
         "strict",
         "ci",
         "testing",
-        "diff-size"
+        "diff-size",
+        "deprecated"
       ],
       "default_global": false,
       "readme": "presets/github-strict/README.md",
       "requires_apps": [
         "github",
+        "git-push-guard",
         "check-run",
         "pr-policy",
         "pr-slicing",
@@ -2040,7 +2066,7 @@
         "test-writer"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/github-strict/preset.json",
-      "sha256": "7bbc664330dd0634d41e52317d07ee58a950e9c0ef2586fb1fb45e5bb54ae672"
+      "sha256": "984aea92043433ca07dffafedb3de07b61ace3c2c2c0d5bee755b28b98b9d687"
     },
     "host-security-basic": {
       "version": 4,
@@ -2099,6 +2125,22 @@
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-strict/preset.json",
       "sha256": "1f51079f25d03ebbeb921dc54a417bc9f517c8f90833d508fd713625f22b1f81"
     },
+    "human-review": {
+      "version": 4,
+      "summary": "Requires at least one human pull request approval on the latest commit without coupling to a specific forge preset.",
+      "tags": [
+        "human-approval",
+        "code-review",
+        "merge-checks"
+      ],
+      "default_global": false,
+      "readme": "presets/human-review/README.md",
+      "requires_apps": [
+        "human-approval"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/human-review/preset.json",
+      "sha256": "5fcf6adbd76f6aa6ac51e0ba688fcbb575d58f5757596992869d79441e29dfb4"
+    },
     "local-worktree-github": {
       "version": 4,
       "summary": "Runs repository work in isolated local git worktrees and merges pull requests on GitHub.",
@@ -2113,12 +2155,13 @@
       "requires_apps": [
         "local-worktree",
         "github",
+        "pr-policy",
         "host-barrier",
         "coordinator-barrier",
         "local-checkout-sync"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/local-worktree-github/preset.json",
-      "sha256": "a78f2e33857628efd4de21556a563147dcbae82ab00723b6ce4941f67c05b650"
+      "sha256": "bf90be5ebb1a814f927dd883dc127176838ed863766d5c2686ac07de3fc77c93"
     },
     "pr-slicing": {
       "version": 4,
@@ -2137,6 +2180,26 @@
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/pr-slicing/preset.json",
       "sha256": "7108c737700f3967b9d596ad07b5b5aaff9e6f6d5814ca3bca08046aabe7787b"
+    },
+    "strict-gates": {
+      "version": 4,
+      "summary": "Combines forge-agnostic pull request slicing, diff limits, rejection circuit breakers, and test-first verification.",
+      "tags": [
+        "strict",
+        "testing",
+        "diff-size",
+        "governance"
+      ],
+      "default_global": false,
+      "readme": "presets/strict-gates/README.md",
+      "requires_apps": [
+        "pr-slicing",
+        "diff-budget",
+        "pr-policy",
+        "test-writer"
+      ],
+      "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/strict-gates/preset.json",
+      "sha256": "1d4ce54cbb159f63003f5e569afe167c373048208dd876bbc48fa26b01d234df"
     }
   }
 }

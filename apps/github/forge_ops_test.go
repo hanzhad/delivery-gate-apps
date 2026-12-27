@@ -143,54 +143,8 @@ func TestGitHubApp_FetchPRSnapshotCommitVerification(t *testing.T) {
 	}
 }
 
-func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
-	httpErrs := loadGHHTTPErrors(t)
-
-	// Existing branch returns its SHA directly from the git ref fixture.
-	app1 := newGitHubApp(func(cmd []string, _ *string) (ExecResult, error) {
-		return ExecResult{Stdout: loadGHFixture(t, "git_ref.json")}, nil
-	})
-	_ = callAppRPC(t, app1, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
-	r1 := callAppRPC(t, app1, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "main"})
-	if r1["ok"] != true || r1["result"].(map[string]any)["sha"] != "1111111111111111111111111111111111111111" {
-		t.Fatalf("existing branch failed: %#v", r1)
-	}
-
-	// Missing branch and base ref preserve "/" in ref paths and fall back to commit lookup.
-	posted := false
-	var seenEndpoints []string
-	app2 := newGitHubApp(func(cmd []string, _ *string) (ExecResult, error) {
-		j := strings.Join(cmd, " ")
-		seenEndpoints = append(seenEndpoints, cmd[len(cmd)-1])
-		switch {
-		case strings.Contains(j, "/git/ref/heads/"):
-			return httpErrs["404"], nil
-		case strings.Contains(j, "/commits/"):
-			return ExecResult{Stdout: loadGHFixture(t, "commit.json")}, nil
-		case strings.Contains(j, "/git/refs") && strings.Contains(j, "-X POST"):
-			posted = true
-			return ExecResult{Stdout: loadGHFixture(t, "git_ref.json")}, nil
-		}
-		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
-	})
-	_ = callAppRPC(t, app2, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
-	r2 := callAppRPC(t, app2, 2, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "release/v1"})
-	if r2["ok"] != true || r2["result"].(map[string]any)["sha"] != "2222222222222222222222222222222222222222" || !posted {
-		t.Fatalf("create branch fallback failed: r2=%#v posted=%v", r2, posted)
-	}
-	wantHead := "repos/acme/demo/git/ref/heads/staging/x"
-	wantCommit := "repos/acme/demo/commits/release/v1"
-	if len(seenEndpoints) < 3 || seenEndpoints[0] != wantHead || seenEndpoints[2] != wantCommit {
-		t.Fatalf("expected unescaped slash ref paths (%q, %q), got %v", wantHead, wantCommit, seenEndpoints)
-	}
-	if got := escapeGitRef("feat/my branch#x"); got != "feat/my%20branch%23x" {
-		t.Fatalf("escapeGitRef failed to encode segment special chars: %q", got)
-	}
-}
-
-func TestGitHubApp_CreateAssignCommentActorApprove(t *testing.T) {
-	actorCalls := 0
-	var lastAssignCmd, lastApproveCmd string
+func TestGitHubApp_CreateAssignComment(t *testing.T) {
+	var lastAssignCmd string
 	runner := func(cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		switch {
@@ -201,12 +155,6 @@ func TestGitHubApp_CreateAssignCommentActorApprove(t *testing.T) {
 			return ExecResult{Stdout: ""}, nil
 		case strings.Contains(j, "issues/77/comments"):
 			return ExecResult{Stdout: loadGHFixture(t, "create_comment_response.json")}, nil
-		case strings.Contains(j, "api user"):
-			actorCalls++
-			return ExecResult{Stdout: "octocat\n"}, nil
-		case strings.Contains(j, "pulls/77/reviews"):
-			lastApproveCmd = j
-			return ExecResult{Stdout: loadGHFixture(t, "create_review_response.json")}, nil
 		}
 		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
 	}
@@ -226,17 +174,6 @@ func TestGitHubApp_CreateAssignCommentActorApprove(t *testing.T) {
 	rComment := callAppRPC(t, app, 4, "forge.post_comment", map[string]any{"pr_number": 77, "body": "hello"})
 	if rComment["ok"] != true {
 		t.Fatalf("post_comment failed: %#v", rComment)
-	}
-
-	rA1 := callAppRPC(t, app, 5, "forge.current_actor", map[string]any{})
-	rA2 := callAppRPC(t, app, 6, "forge.current_actor", map[string]any{})
-	if rA1["result"].(map[string]any)["actor"] != "octocat" || rA2["result"].(map[string]any)["actor"] != "octocat" || actorCalls != 1 {
-		t.Fatalf("current_actor caching failed: rA1=%#v rA2=%#v calls=%d", rA1, rA2, actorCalls)
-	}
-
-	rApprove := callAppRPC(t, app, 7, "forge.approve_pr", map[string]any{"pr_number": 77, "head_sha": "0123456789abcdef0123456789abcdef01234567"})
-	if rApprove["ok"] != true || !strings.Contains(lastApproveCmd, "event=APPROVE") || !strings.Contains(lastApproveCmd, "0123456789ab") {
-		t.Fatalf("approve_pr failed: resp=%#v cmd=%q", rApprove, lastApproveCmd)
 	}
 }
 

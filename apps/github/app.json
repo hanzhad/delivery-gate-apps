@@ -1,19 +1,22 @@
 {
   "schema": 1,
   "name": "github",
-  "version": "1.4.1",
+  "version": "2.0.0",
+  "min_engine_version": "3.1.0",
   "api_version": 1,
   "kind": "forge",
+  "scopes": [
+    "project"
+  ],
   "provides": [
     "forge",
     "guard"
   ],
-  "summary": "Integrate GitHub pull requests, workflow path protection, and gh CLI guard rules.",
+  "summary": "Integrate GitHub pull requests and enforce gh CLI guard rules.",
   "tags": [
     "github",
     "pull-requests",
-    "merge-control",
-    "workflow-safety"
+    "merge-control"
   ],
   "license": "MIT",
   "env_allowlist": [
@@ -25,15 +28,58 @@
   ],
   "option_weakening": {
     "approve_on_merge": "true",
-    "protect_workflows": "false",
-    "protected_branch_globs": "superset_of_base",
-    "gh_guard": "any_change"
+    "cli_guard": {
+      "mode": "object",
+      "fields": {
+        "pr_create_slot": {
+          "mode": "rank",
+          "order": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "pr_create": {
+          "mode": "rank",
+          "order": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "pr_close": {
+          "mode": "rank",
+          "order": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "pr_reopen": {
+          "mode": "rank",
+          "order": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "pr_review": {
+          "mode": "rank",
+          "order": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "blocked_pr_labels": "superset_of_base",
+        "blocked_review_comment_patterns": "superset_of_base"
+      }
+    }
   },
   "guard": {
     "trigger_tools": [],
     "trigger_commands": [
-      "gh",
-      "git"
+      "gh"
     ],
     "needs_tickets": false
   },
@@ -55,7 +101,7 @@
     }
   },
   "agent": {
-    "when_to_use": "Use github for GitHub pull request gates, workflow path protection, and gh CLI guard rules.",
+    "when_to_use": "Use github for GitHub pull request gates and gh CLI guard rules.",
     "prerequisites": [
       "gh CLI installed and authenticated"
     ],
@@ -67,20 +113,7 @@
           "default": false,
           "description": "Submit an approving review before squash merge when the repository requires reviews."
         },
-        "protect_workflows": {
-          "type": "boolean",
-          "default": false,
-          "description": "Require owner confirmation when a pull request modifies .github/workflows/**."
-        },
-        "protected_branch_globs": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Branch glob patterns blocked from direct git push."
-        },
-        "gh_guard": {
+        "cli_guard": {
           "type": "object",
           "properties": {
             "pr_create_slot": {
@@ -89,7 +122,9 @@
                 "allow",
                 "ask",
                 "deny"
-              ]
+              ],
+              "default": "allow",
+              "description": "Guard verdict for gh pr create inside an isolated slot."
             },
             "pr_create": {
               "type": "string",
@@ -97,7 +132,9 @@
                 "allow",
                 "ask",
                 "deny"
-              ]
+              ],
+              "default": "ask",
+              "description": "Guard verdict for gh pr create outside an isolated slot."
             },
             "pr_close": {
               "type": "string",
@@ -105,7 +142,9 @@
                 "allow",
                 "ask",
                 "deny"
-              ]
+              ],
+              "default": "ask",
+              "description": "Guard verdict for gh pr close."
             },
             "pr_reopen": {
               "type": "string",
@@ -113,7 +152,9 @@
                 "allow",
                 "ask",
                 "deny"
-              ]
+              ],
+              "default": "ask",
+              "description": "Guard verdict for gh pr reopen."
             },
             "pr_review": {
               "type": "string",
@@ -121,15 +162,25 @@
                 "allow",
                 "ask",
                 "deny"
-              ]
+              ],
+              "default": "ask",
+              "description": "Guard verdict for gh pr review."
             },
-            "pr_merge_admin": {
-              "type": "string",
-              "enum": [
-                "allow",
-                "ask",
-                "deny"
-              ]
+            "blocked_pr_labels": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Case-insensitive exact PR labels denied on gh pr create and gh pr edit."
+            },
+            "blocked_review_comment_patterns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "description": "Regular expressions denied in gh pr review comment arguments."
             }
           },
           "additionalProperties": false
@@ -144,8 +195,7 @@
       "default_branch": "main",
       "apps": {
         "github": {
-          "approve_on_merge": true,
-          "protect_workflows": true
+          "approve_on_merge": true
         }
       }
     }

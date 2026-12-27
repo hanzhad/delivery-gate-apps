@@ -1,0 +1,21 @@
+{
+  "version": 4,
+  "tags": [
+    "strict",
+    "testing",
+    "diff-size",
+    "governance"
+  ],
+  "presets": [
+    {
+      "app": "official",
+      "name": "pr-slicing"
+    }
+  ],
+  "apps": {
+    "pr-policy": {
+      "max_review_rejections": 3
+    },
+    "test-writer": {}
+  }
+}
