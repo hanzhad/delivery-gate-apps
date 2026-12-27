@@ -654,6 +654,112 @@ func TestAppSegregation(t *testing.T) {
 		}
 	})
 
+	t.Run("NoUnauthorizedGHExec", func(t *testing.T) {
+		ghAllowedApps := map[string]bool{
+			"github":        true,
+			"github-issues": true,
+		}
+		var violations []string
+		for _, appName := range expectedCatalogApps {
+			appDir := filepath.Join(appsDir, appName)
+			err := filepath.WalkDir(appDir, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.IsDir() || !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
+					return nil
+				}
+				rel, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				relSlash := filepath.ToSlash(rel)
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				fset := token.NewFileSet()
+				file, err := parser.ParseFile(fset, relSlash, raw, 0)
+				if err != nil {
+					return fmt.Errorf("parse %s: %w", relSlash, err)
+				}
+				execAliases := map[string]bool{}
+				dotImportsExec := false
+				for _, imp := range file.Imports {
+					importPath, err := strconv.Unquote(imp.Path.Value)
+					if err != nil {
+						continue
+					}
+					if importPath == "os/exec" {
+						pos := fset.Position(imp.Pos())
+						if appName == "staging-workflow" {
+							violations = append(violations, fmt.Sprintf(`%s:%d: apps/staging-workflow must not import "os/exec"`, relSlash, pos.Line))
+						}
+						if imp.Name == nil {
+							execAliases["exec"] = true
+						} else if imp.Name.Name == "." {
+							dotImportsExec = true
+						} else if imp.Name.Name != "_" {
+							execAliases[imp.Name.Name] = true
+						}
+					}
+				}
+				if ghAllowedApps[appName] || (len(execAliases) == 0 && !dotImportsExec) {
+					return nil
+				}
+				ast.Inspect(file, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok {
+						return true
+					}
+					fnName := ""
+					switch fn := call.Fun.(type) {
+					case *ast.SelectorExpr:
+						if ident, ok := fn.X.(*ast.Ident); ok && execAliases[ident.Name] {
+							fnName = fn.Sel.Name
+						}
+					case *ast.Ident:
+						if dotImportsExec {
+							fnName = fn.Name
+						}
+					}
+					var cmdArgIdx int
+					switch fnName {
+					case "Command":
+						cmdArgIdx = 0
+					case "CommandContext":
+						cmdArgIdx = 1
+					default:
+						return true
+					}
+					if len(call.Args) <= cmdArgIdx {
+						return true
+					}
+					lit, ok := call.Args[cmdArgIdx].(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						return true
+					}
+					val, err := strconv.Unquote(lit.Value)
+					if err != nil {
+						return true
+					}
+					if strings.EqualFold(filepath.Base(strings.TrimSpace(val)), "gh") {
+						pos := fset.Position(call.Pos())
+						violations = append(violations, fmt.Sprintf("%s:%d: unauthorized exec.%s(%q) outside github/github-issues", relSlash, pos.Line, fnName, val))
+					}
+					return true
+				})
+				return nil
+			})
+			if err != nil {
+				t.Fatalf("walk apps/%s: %v", appName, err)
+			}
+		}
+		if len(violations) > 0 {
+			t.Fatalf("unauthorized gh exec or os/exec import violations:\n%s", strings.Join(violations, "\n"))
+		}
+	})
+
 	t.Run("AuditFalsification", func(t *testing.T) {
 		badSrc := `package main
 import (

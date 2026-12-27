@@ -1,12 +1,9 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"unicode"
@@ -19,29 +16,16 @@ type commitRef struct {
 	Parents []string
 }
 
-type shaRef struct {
-	SHA string `json:"sha"`
-}
-
-type ghCompareResponse struct {
-	Status          string `json:"status"`
-	AheadBy         int    `json:"ahead_by"`
-	BehindBy        int    `json:"behind_by"`
-	TotalCommits    int    `json:"total_commits"`
-	BaseCommit      shaRef `json:"base_commit"`
-	MergeBaseCommit shaRef `json:"merge_base_commit"`
-	Commits         []struct {
-		SHA     string   `json:"sha"`
-		Parents []shaRef `json:"parents"`
-	} `json:"commits"`
-}
-
-func defaultRunGH(ctx context.Context, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, "gh", args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	return stdout.String(), stderr.String(), err
+func mapHostErr(err error) error {
+	var pe *sdk.Error
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case sdk.ErrCodeUnsupportedOperation, "FORBIDDEN_CALLBACK", sdk.ErrCodeBlockedInfra, sdk.ErrCodeNotFound, sdk.ErrCodeConflict, sdk.ErrCodePermissionDenied, sdk.ErrCodeInvalidParams:
+			return pe
+		}
+		return sdk.ErrBlockedInfra(firstNonEmpty(pe.Message, pe.Error()))
+	}
+	return sdk.ErrBlockedInfra(err.Error())
 }
 
 func validateStagingBranch(branch, defaultBranch string) error {
@@ -116,39 +100,23 @@ func (a *stagingApp) handleStart(ctx context.Context, src map[string]any) (sdk.H
 		return sdk.HookOutcome{}, sdk.ErrInvalidParams(err.Error())
 	}
 	createRemote, baseOID := boolVal(src["create_remote"], true), strVal(src["base_oid"])
+	remoteCreated := false
 	if createRemote {
+		ref, err := sdk.CallForgeEnsureRemoteBranch(ctx, repo, br, def, baseOID, true)
+		if err != nil {
+			return sdk.HookOutcome{}, mapHostErr(err)
+		}
+		baseOID = firstNonEmpty(baseOID, strings.TrimSpace(ref.SHA))
 		if baseOID == "" {
-			stdout, stderr, err := a.runGH(ctx, "api", fmt.Sprintf("repos/%s/git/ref/heads/%s", repo, def), "--jq", ".object.sha")
-			if err != nil {
-				return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
-			}
-			if baseOID = parseRefSHA(stdout); baseOID == "" {
-				return sdk.HookOutcome{}, sdk.ErrBlockedInfra("failed to resolve default branch SHA")
-			}
+			return sdk.HookOutcome{}, sdk.ErrBlockedInfra("failed to resolve default branch SHA")
 		}
-		if _, stderr, err := a.runGH(ctx, "api", "-X", "POST", fmt.Sprintf("repos/%s/git/refs", repo), "-f", "ref=refs/heads/"+br, "-f", "sha="+baseOID); err != nil {
-			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
-		}
+		remoteCreated = ref.Created
 	}
 	rec := &stagingRecord{Repo: repo, StagingBranch: br, DefaultBranch: def, BaseOID: baseOID, VerifiedCommits: []string{}}
 	if err := a.saveRecord(rec); err != nil {
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 	}
-	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "base_oid": baseOID, "remote_created": createRemote}}, nil
-}
-
-func parseRefSHA(stdout string) string {
-	trimmed := strings.TrimSpace(stdout)
-	if strings.HasPrefix(trimmed, "{") {
-		var p struct {
-			Object shaRef `json:"object"`
-			Commit shaRef `json:"commit"`
-		}
-		if json.Unmarshal([]byte(trimmed), &p) == nil {
-			return firstNonEmpty(p.Object.SHA, p.Commit.SHA)
-		}
-	}
-	return strings.Trim(trimmed, "\"")
+	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "base_oid": baseOID, "remote_created": remoteCreated}}, nil
 }
 
 func (a *stagingApp) handleStatus(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
@@ -171,45 +139,13 @@ func (a *stagingApp) handleStatus(ctx context.Context, src map[string]any) (sdk.
 	extra := map[string]any{"registered": true, "repo": rec.Repo, "staging_branch": rec.StagingBranch, "default_branch": rec.DefaultBranch, "base_oid": rec.BaseOID, "verified_commits": len(rec.VerifiedCommits), "verified_commit_shas": rec.VerifiedCommits}
 	if boolVal(src["include_compare"], false) {
 		def := firstNonEmpty(rec.DefaultBranch, a.defaultBranch, "main")
-		stdout, stderr, err := a.runGH(ctx, "api", fmt.Sprintf("repos/%s/compare/%s...%s", rec.Repo, def, rec.StagingBranch))
+		cmp, err := sdk.CallForgeCompareRefs(ctx, rec.Repo, def, rec.StagingBranch)
 		if err != nil {
-			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
+			return sdk.HookOutcome{}, mapHostErr(err)
 		}
-		var cmp ghCompareResponse
-		if json.Unmarshal([]byte(stdout), &cmp) == nil {
-			extra["compare"] = map[string]any{"status": cmp.Status, "ahead_by": cmp.AheadBy, "behind_by": cmp.BehindBy, "total_commits": cmp.TotalCommits}
-		}
+		extra["compare"] = map[string]any{"status": cmp.Status, "ahead_by": cmp.AheadBy, "behind_by": cmp.BehindBy, "total_commits": cmp.TotalCommits}
 	}
 	return sdk.HookOutcome{Extra: extra}, nil
-}
-
-func isMergeConflictError(stdout, stderr string, err error) bool {
-	if trimmed := strings.TrimSpace(stdout); strings.HasPrefix(trimmed, "{") {
-		var payload struct {
-			Status any `json:"status"`
-		}
-		if json.Unmarshal([]byte(trimmed), &payload) == nil {
-			switch v := payload.Status.(type) {
-			case string:
-				if strings.TrimSpace(v) == "409" {
-					return true
-				}
-			case float64:
-				if int(v) == 409 {
-					return true
-				}
-			}
-		}
-	}
-	errMsg := ""
-	if err != nil {
-		errMsg = err.Error()
-	}
-	combined := strings.ToLower(stderr + "\n" + stdout + "\n" + errMsg)
-	return strings.Contains(combined, "http 409") ||
-		strings.Contains(combined, "http/1.1 409") ||
-		strings.Contains(combined, "http/2 409") ||
-		strings.Contains(combined, "http/2.0 409")
 }
 
 func (a *stagingApp) handleSync(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
@@ -218,29 +154,36 @@ func (a *stagingApp) handleSync(ctx context.Context, src map[string]any) (sdk.Ho
 		return sdk.HookOutcome{}, err
 	}
 	def := firstNonEmpty(rec.DefaultBranch, a.defaultBranch, "main")
-	args := []string{"api", "-X", "POST", fmt.Sprintf("repos/%s/merges", repo), "-f", "base=" + br, "-f", "head=" + def}
-	if msg := strVal(src["commit_message"]); msg != "" {
-		args = append(args, "-f", "commit_message="+msg)
-	}
-	stdout, stderr, err := a.runGH(ctx, args...)
+	msg := strVal(src["commit_message"])
+	res, err := sdk.CallForgeMergeBranch(ctx, repo, br, def, msg)
 	if err != nil {
-		if isMergeConflictError(stdout, stderr, err) {
-			return sdk.HookOutcome{Reason: fmt.Sprintf("merge conflict syncing %s into %s", def, br), Extra: map[string]any{"ok": false, "status": "conflict", "conflict": true, "repo": repo, "staging_branch": br, "default_branch": def, "details": strings.TrimSpace(stderr)}}, nil
+		var pe *sdk.Error
+		if errors.As(err, &pe) && pe.Code == sdk.ErrCodeConflict {
+			return sdk.HookOutcome{
+				Reason: fmt.Sprintf("merge conflict syncing %s into %s", def, br),
+				Extra:  map[string]any{"ok": false, "status": "conflict", "conflict": true, "repo": repo, "staging_branch": br, "default_branch": def, "details": strings.TrimSpace(pe.Message)},
+			}, nil
 		}
-		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
+		return sdk.HookOutcome{}, mapHostErr(err)
 	}
-	mergeSHA := ""
-	var p shaRef
-	if trimmed := strings.TrimSpace(stdout); trimmed != "" && json.Unmarshal([]byte(trimmed), &p) == nil {
-		mergeSHA = strings.TrimSpace(p.SHA)
+	if res.Conflict || strings.EqualFold(strings.TrimSpace(res.Status), "conflict") {
+		return sdk.HookOutcome{
+			Reason: fmt.Sprintf("merge conflict syncing %s into %s", def, br),
+			Extra:  map[string]any{"ok": false, "status": "conflict", "conflict": true, "repo": repo, "staging_branch": br, "default_branch": def, "details": strings.TrimSpace(res.Details)},
+		}, nil
 	}
+	mergeSHA := strings.TrimSpace(res.MergeCommitSHA)
 	if mergeSHA != "" && !slices.Contains(rec.VerifiedCommits, mergeSHA) {
 		rec.VerifiedCommits = append(rec.VerifiedCommits, mergeSHA)
 		if err := a.saveRecord(rec); err != nil {
 			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 		}
 	}
-	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "status": "synced", "conflict": false, "repo": repo, "staging_branch": br, "default_branch": def, "merge_commit_sha": mergeSHA}}, nil
+	status := "synced"
+	if mergeSHA == "" || strings.EqualFold(strings.TrimSpace(res.Status), "up_to_date") {
+		status = "up_to_date"
+	}
+	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "status": status, "conflict": false, "repo": repo, "staging_branch": br, "default_branch": def, "merge_commit_sha": mergeSHA}}, nil
 }
 
 func (a *stagingApp) handlePromote(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
@@ -249,55 +192,27 @@ func (a *stagingApp) handlePromote(ctx context.Context, src map[string]any) (sdk
 		return sdk.HookOutcome{}, err
 	}
 	def := firstNonEmpty(rec.DefaultBranch, a.defaultBranch, "main")
-	stdout, stderr, err := a.runGH(ctx, "api", fmt.Sprintf("repos/%s/compare/%s...%s", repo, def, br))
+	cmp, err := sdk.CallForgeCompareRefs(ctx, repo, def, br)
 	if err != nil {
-		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
+		return sdk.HookOutcome{}, mapHostErr(err)
 	}
-	var cmp ghCompareResponse
-	if err := json.Unmarshal([]byte(stdout), &cmp); err != nil {
-		return sdk.HookOutcome{}, sdk.ErrBlockedInfra("parse compare response: " + err.Error())
-	}
-	if cmp.TotalCommits > len(cmp.Commits) {
+	if cmp.Truncated || cmp.TotalCommits > len(cmp.Commits) {
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(fmt.Sprintf("compare response truncated for %s...%s: received %d of %d commits", def, br, len(cmp.Commits), cmp.TotalCommits))
 	}
 	commits := make([]commitRef, 0, len(cmp.Commits))
 	for _, c := range cmp.Commits {
-		parents := make([]string, 0, len(c.Parents))
-		for _, p := range c.Parents {
-			if p.SHA != "" {
-				parents = append(parents, p.SHA)
-			}
-		}
-		commits = append(commits, commitRef{SHA: c.SHA, Parents: parents})
+		commits = append(commits, commitRef{SHA: c.SHA, Parents: c.Parents})
 	}
-	if unverified := findUnverifiedCommits(rec, cmp.BaseCommit.SHA, cmp.MergeBaseCommit.SHA, commits); len(unverified) > 0 {
+	if unverified := findUnverifiedCommits(rec, cmp.BaseCommitSHA, cmp.MergeBaseSHA, commits); len(unverified) > 0 {
 		return sdk.HookOutcome{}, sdk.NewError("UNVERIFIED_COMMITS", fmt.Sprintf("unverified commits on staging branch %s: %s", br, strings.Join(unverified, ", ")), map[string]any{"staging_branch": br, "unverified_commits": unverified})
 	}
 	title := firstNonEmpty(strVal(src["title"]), fmt.Sprintf("Rollup %s into %s", br, def))
 	body := firstNonEmpty(strVal(src["body"]), fmt.Sprintf("Verified staging rollup from `%s` into `%s` (%d verified commits).", br, def, len(rec.VerifiedCommits)))
-	prArgs := []string{"api", "-X", "POST", fmt.Sprintf("repos/%s/pulls", repo), "-f", "head=" + br, "-f", "base=" + def, "-f", "title=" + title, "-f", "body=" + body}
-	if boolVal(src["draft"], false) {
-		prArgs = append(prArgs, "-F", "draft=true")
-	}
-	prStdout, prStderr, err := a.runGH(ctx, prArgs...)
+	prRes, err := sdk.CallForgeCreatePR(ctx, repo, br, def, title, body, boolVal(src["draft"], false))
 	if err != nil {
-		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(prStderr), err.Error()))
+		return sdk.HookOutcome{}, mapHostErr(err)
 	}
-	var prNum int
-	var prURL string
-	if trimmed := strings.TrimSpace(prStdout); strings.HasPrefix(trimmed, "{") {
-		var prResp struct {
-			Number  int    `json:"number"`
-			HTMLURL string `json:"html_url"`
-			URL     string `json:"url"`
-		}
-		if json.Unmarshal([]byte(trimmed), &prResp) == nil {
-			prNum, prURL = prResp.Number, firstNonEmpty(prResp.HTMLURL, prResp.URL)
-		}
-	} else {
-		prURL = trimmed
-	}
-	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "pr_number": prNum, "number": prNum, "pr_url": prURL, "url": prURL}}, nil
+	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "repo": repo, "staging_branch": br, "default_branch": def, "pr_number": prRes.Number, "number": prRes.Number, "pr_url": prRes.URL, "url": prRes.URL}}, nil
 }
 
 func (a *stagingApp) handleClose(ctx context.Context, src map[string]any) (sdk.HookOutcome, error) {
@@ -313,13 +228,18 @@ func (a *stagingApp) handleClose(ctx context.Context, src map[string]any) (sdk.H
 		return sdk.HookOutcome{}, sdk.ErrInvalidParams(err.Error())
 	}
 	deleteRemote := boolVal(src["delete_remote"], false)
+	remoteDeleted := false
+	alreadyAbsent := false
 	if deleteRemote {
-		if _, stderr, err := a.runGH(ctx, "api", "-X", "DELETE", fmt.Sprintf("repos/%s/git/refs/heads/%s", repo, br)); err != nil {
-			return sdk.HookOutcome{}, sdk.ErrBlockedInfra(firstNonEmpty(strings.TrimSpace(stderr), err.Error()))
+		delRes, err := sdk.CallForgeDeleteBranch(ctx, repo, br)
+		if err != nil {
+			return sdk.HookOutcome{}, mapHostErr(err)
 		}
+		remoteDeleted = delRes.Deleted
+		alreadyAbsent = delRes.AlreadyAbsent
 	}
 	if err := a.deleteRecord(repo, br); err != nil {
 		return sdk.HookOutcome{}, sdk.ErrBlockedInfra(err.Error())
 	}
-	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "closed": true, "repo": repo, "staging_branch": br, "remote_deleted": deleteRemote}}, nil
+	return sdk.HookOutcome{Extra: map[string]any{"ok": true, "closed": true, "repo": repo, "staging_branch": br, "remote_deleted": remoteDeleted, "already_absent": alreadyAbsent}}, nil
 }
