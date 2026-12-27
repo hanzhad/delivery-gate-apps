@@ -29,7 +29,7 @@ func callAppRPC(t *testing.T, app *githubApp, id int, method string, params map[
 }
 
 func TestGitHubApp_InitializeAndGuardEval(t *testing.T) {
-	app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+	app := newGitHubApp(func(context.Context, []string, *string) (ExecResult, error) {
 		return ExecResult{}, nil
 	})
 	initResp := callAppRPC(t, app, 1, "initialize", map[string]any{
@@ -44,11 +44,8 @@ func TestGitHubApp_InitializeAndGuardEval(t *testing.T) {
 	if initResp["ok"] != true {
 		t.Fatalf("initialize failed: %#v", initResp)
 	}
-	if app.Meta.Version != "2.0.0" {
-		t.Fatalf("app.Meta.Version = %q, want %q", app.Meta.Version, "2.0.0")
-	}
-	if len(app.Meta.ProtectedPathGlobs) != 0 {
-		t.Fatalf("expected empty ProtectedPathGlobs in github v2.0.0, got %v", app.Meta.ProtectedPathGlobs)
+	if app.Meta.Version != "2.1.0" {
+		t.Fatalf("app.Meta.Version = %q, want %q", app.Meta.Version, "2.1.0")
 	}
 
 	gResp := callAppRPC(t, app, 2, "guard.eval", map[string]any{
@@ -63,7 +60,7 @@ func TestGitHubApp_InitializeAndGuardEval(t *testing.T) {
 }
 
 func TestGitHubApp_WiredForgeHandlersAndRemovedRPCs(t *testing.T) {
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 		joined := strings.Join(cmd, " ")
 		if strings.Contains(joined, "/compare/") {
 			return ExecResult{Stdout: `{"files":[{"filename":"a.go","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@\n+hi"}]}`}, nil
@@ -83,7 +80,6 @@ func TestGitHubApp_WiredForgeHandlersAndRemovedRPCs(t *testing.T) {
 		params map[string]any
 	}{
 		{"forge.find_open_prs_by_head", map[string]any{"head_ref": "feat/a"}},
-		{"forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "from_ref": "main"}},
 		{"forge.current_actor", map[string]any{}},
 		{"forge.approve_pr", map[string]any{"pr_number": 7, "head_sha": "0123456789abcdef0123456789abcdef01234567"}},
 	}
@@ -109,11 +105,11 @@ func TestGitHubApp_ManifestAndMetaV2Contract(t *testing.T) {
 		t.Fatalf("parse app.json: %v", err)
 	}
 
-	if mf["version"] != "2.0.0" {
-		t.Errorf("app.json version = %#v, want %q", mf["version"], "2.0.0")
+	if mf["version"] != "2.1.0" {
+		t.Errorf("app.json version = %#v, want %q", mf["version"], "2.1.0")
 	}
-	if mf["min_engine_version"] != "3.1.0" {
-		t.Errorf("app.json min_engine_version = %#v, want %q", mf["min_engine_version"], "3.1.0")
+	if mf["min_engine_version"] != "3.2.0" {
+		t.Errorf("app.json min_engine_version = %#v, want %q", mf["min_engine_version"], "3.2.0")
 	}
 	if !reflect.DeepEqual(mf["scopes"], []any{"project"}) {
 		t.Errorf("app.json scopes = %#v, want [project]", mf["scopes"])
@@ -153,14 +149,11 @@ func TestGitHubApp_ManifestAndMetaV2Contract(t *testing.T) {
 		t.Errorf("option_weakening.cli_guard = %#v, want mode=object", ow["cli_guard"])
 	}
 
-	app := newGitHubApp(func([]string, *string) (ExecResult, error) {
+	app := newGitHubApp(func(context.Context, []string, *string) (ExecResult, error) {
 		return ExecResult{}, nil
 	})
-	if app.Meta.Version != "2.0.0" {
-		t.Errorf("newGitHubApp().Meta.Version = %q, want %q", app.Meta.Version, "2.0.0")
-	}
-	if len(app.Meta.ProtectedPathGlobs) != 0 {
-		t.Errorf("newGitHubApp().Meta.ProtectedPathGlobs = %v, want empty", app.Meta.ProtectedPathGlobs)
+	if app.Meta.Version != "2.1.0" {
+		t.Errorf("newGitHubApp().Meta.Version = %q, want %q", app.Meta.Version, "2.1.0")
 	}
 	initResp := callAppRPC(t, app, 1, "initialize", map[string]any{
 		"app":    "github",
@@ -168,9 +161,6 @@ func TestGitHubApp_ManifestAndMetaV2Contract(t *testing.T) {
 	})
 	if initResp["ok"] != true {
 		t.Fatalf("initialize failed: %#v", initResp)
-	}
-	if len(app.Meta.ProtectedPathGlobs) != 0 {
-		t.Errorf("ProtectedPathGlobs after initialize = %v, want empty", app.Meta.ProtectedPathGlobs)
 	}
 }
 

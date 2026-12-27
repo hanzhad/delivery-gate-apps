@@ -1,18 +1,23 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/hanzhad/delivery-gate/sdk"
 )
 
 func newForgeFixtureRunner(t *testing.T) Runner {
 	t.Helper()
 	base := newFixtureGHRunner(t)
 	const headSHA = "abc123def4567890abc123def4567890abc12345"
-	return func(cmd []string, input *string) (ExecResult, error) {
+	return func(ctx context.Context, cmd []string, input *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		switch {
 		case strings.Contains(j, "pulls/12/files"):
@@ -32,7 +37,7 @@ func newForgeFixtureRunner(t *testing.T) Runner {
 		case strings.Contains(j, "pr view 12"):
 			return ExecResult{Stdout: loadGHFixture(t, "pr_review_decision.json")}, nil
 		default:
-			return base(cmd, input)
+			return base(ctx, cmd, input)
 		}
 	}
 }
@@ -100,11 +105,11 @@ func TestGitHubApp_FetchPRSnapshotCommitVerification(t *testing.T) {
 			"parents": [{"sha": "2222222222222222222222222222222222222222"}]
 		}
 	]]`
-	runner := func(cmd []string, input *string) (ExecResult, error) {
+	runner := func(ctx context.Context, cmd []string, input *string) (ExecResult, error) {
 		if strings.Contains(strings.Join(cmd, " "), "pulls/12/commits") {
 			return ExecResult{Stdout: commitsPayload}, nil
 		}
-		return base(cmd, input)
+		return base(ctx, cmd, input)
 	}
 	app := newGitHubApp(runner)
 	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
@@ -145,7 +150,7 @@ func TestGitHubApp_FetchPRSnapshotCommitVerification(t *testing.T) {
 
 func TestGitHubApp_CreateAssignComment(t *testing.T) {
 	var lastAssignCmd string
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		switch {
 		case strings.Contains(j, "repos/acme/demo/pulls") && strings.Contains(j, "-X POST") && !strings.Contains(j, "/reviews"):
@@ -181,7 +186,7 @@ func TestGitHubApp_SquashMergeAndManifestMetadata(t *testing.T) {
 	httpErrs := loadGHHTTPErrors(t)
 	oid := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	pollCalls := 0
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		if strings.Contains(j, "pr merge 10") {
 			return ExecResult{Stdout: "Merged " + oid + "\n"}, nil
@@ -248,7 +253,7 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 	t.Run("approves_before_merge_when_enabled_and_actor_differs_from_author", func(t *testing.T) {
 		var order []string
 		var approveCmd string
-		runner := func(cmd []string, _ *string) (ExecResult, error) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 			j := strings.Join(cmd, " ")
 			switch {
 			case strings.Contains(j, "api user"):
@@ -298,7 +303,7 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 
 	t.Run("skips_auto_approve_when_actor_equals_author", func(t *testing.T) {
 		approveCalled := false
-		runner := func(cmd []string, _ *string) (ExecResult, error) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 			j := strings.Join(cmd, " ")
 			switch {
 			case strings.Contains(j, "api user"):
@@ -339,7 +344,7 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 
 	t.Run("skips_auto_approve_when_option_false", func(t *testing.T) {
 		approveCalled := false
-		runner := func(cmd []string, _ *string) (ExecResult, error) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 			j := strings.Join(cmd, " ")
 			switch {
 			case strings.Contains(j, "pulls/22/reviews"):
@@ -374,7 +379,7 @@ func TestGitHubApp_SquashMergeAutoApprove(t *testing.T) {
 
 	t.Run("fails_closed_when_actor_lookup_fails", func(t *testing.T) {
 		mergeCalled := false
-		runner := func(cmd []string, _ *string) (ExecResult, error) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 			j := strings.Join(cmd, " ")
 			switch {
 			case strings.Contains(j, "api user"):
@@ -419,11 +424,11 @@ func TestGitHubApp_CollectChecksPopulatesAppSlug(t *testing.T) {
 			{"id": 1003, "name": "no-app", "status": "completed", "conclusion": "success"}
 		]
 	}]`
-	runner := func(cmd []string, input *string) (ExecResult, error) {
+	runner := func(ctx context.Context, cmd []string, input *string) (ExecResult, error) {
 		if strings.Contains(strings.Join(cmd, " "), "commits/"+headSHA+"/check-runs") {
 			return ExecResult{Stdout: checkRunsPayload}, nil
 		}
-		return base(cmd, input)
+		return base(ctx, cmd, input)
 	}
 	app := newGitHubApp(runner)
 	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
@@ -472,7 +477,7 @@ func TestGitHubApp_GetCommitTree(t *testing.T) {
 	)
 
 	var seenEndpoint string
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		if len(cmd) > 0 {
 			seenEndpoint = cmd[len(cmd)-1]
@@ -534,7 +539,7 @@ func TestGitHubApp_GetMergeBase(t *testing.T) {
 	)
 
 	var seenEndpoint string
-	runner := func(cmd []string, _ *string) (ExecResult, error) {
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
 		j := strings.Join(cmd, " ")
 		if len(cmd) > 0 {
 			seenEndpoint = cmd[len(cmd)-1]
@@ -584,4 +589,430 @@ func TestGitHubApp_GetMergeBase(t *testing.T) {
 		t.Fatalf("expected NOT_FOUND on 404, got %#v", r404)
 	}
 }
+
+func TestGitHubApp_EnsureRemoteBranch(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
+	const (
+		baseSHA     = "1111111111111111111111111111111111111111"
+		existingSHA = "2222222222222222222222222222222222222222"
+	)
+
+	t.Run("base_oid_short_circuit_and_escape_git_ref", func(t *testing.T) {
+		var seenCmds []string
+		var postBody string
+		runner := func(_ context.Context, cmd []string, input *string) (ExecResult, error) {
+			j := strings.Join(cmd, " ")
+			seenCmds = append(seenCmds, j)
+			ep := cmd[len(cmd)-1]
+			switch {
+			case ep == "repos/acme/demo/git/ref/heads/staging/feat%23a":
+				return httpErrs["404"], nil
+			case ep == "repos/acme/demo/git/refs" && strings.Contains(j, "-X POST"):
+				if input != nil {
+					postBody = *input
+				}
+				return ExecResult{Stdout: `{"ref":"refs/heads/staging/feat#a","object":{"sha":"` + baseSHA + `"}}`}, nil
+			case strings.Contains(ep, "git/ref/heads/main"):
+				t.Fatalf("expected base_oid short-circuit to skip GET git/ref/heads/main, got %q", j)
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.ensure_remote_branch", map[string]any{
+			"branch":         "staging/feat#a",
+			"from_ref":       "main",
+			"base_oid":       baseSHA,
+			"fail_if_exists": true,
+		})
+		if resp["ok"] != true {
+			t.Fatalf("ensure_remote_branch failed: %#v", resp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["branch"] != "staging/feat#a" || res["sha"] != baseSHA || res["created"] != true {
+			t.Fatalf("unexpected result: %#v", res)
+		}
+		if !strings.Contains(postBody, `"ref":"refs/heads/staging/feat#a"`) || !strings.Contains(postBody, `"sha":"`+baseSHA+`"`) {
+			t.Fatalf("unexpected POST payload: %s", postBody)
+		}
+		if len(seenCmds) != 2 {
+			t.Fatalf("expected exactly 2 commands (GET branch + POST refs), got %d: %v", len(seenCmds), seenCmds)
+		}
+	})
+
+	t.Run("idempotent_200_when_fail_if_exists_false", func(t *testing.T) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+			ep := cmd[len(cmd)-1]
+			if ep == "repos/acme/demo/git/ref/heads/staging/x" {
+				return ExecResult{Stdout: `{"ref":"refs/heads/staging/x","object":{"sha":"` + existingSHA + `"}}`}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(cmd, " ")}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.ensure_remote_branch", map[string]any{
+			"branch":         "staging/x",
+			"from_ref":       "main",
+			"fail_if_exists": false,
+		})
+		if resp["ok"] != true {
+			t.Fatalf("expected idempotent ok, got %#v", resp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["branch"] != "staging/x" || res["sha"] != existingSHA || res["created"] != false {
+			t.Fatalf("unexpected result: %#v", res)
+		}
+	})
+
+	t.Run("conflict_200_when_fail_if_exists_true", func(t *testing.T) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+			ep := cmd[len(cmd)-1]
+			if ep == "repos/acme/demo/git/ref/heads/staging/x" {
+				return ExecResult{Stdout: `{"ref":"refs/heads/staging/x","object":{"sha":"` + existingSHA + `"}}`}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(cmd, " ")}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.ensure_remote_branch", map[string]any{
+			"branch":         "staging/x",
+			"from_ref":       "main",
+			"fail_if_exists": true,
+		})
+		if ok, _ := resp["ok"].(bool); ok || resp["error"].(map[string]any)["code"] != "CONFLICT" {
+			t.Fatalf("expected CONFLICT, got %#v", resp)
+		}
+	})
+
+	t.Run("race_422_reference_already_exists_fail_if_exists_true", func(t *testing.T) {
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+			ep := cmd[len(cmd)-1]
+			switch ep {
+			case "repos/acme/demo/git/ref/heads/staging/race":
+				return httpErrs["404"], nil
+			case "repos/acme/demo/git/refs":
+				return ExecResult{ExitCode: 1, Stderr: `gh: Reference already exists (HTTP 422)`}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(cmd, " ")}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.ensure_remote_branch", map[string]any{
+			"branch":         "staging/race",
+			"base_oid":       baseSHA,
+			"fail_if_exists": true,
+		})
+		if ok, _ := resp["ok"].(bool); ok || resp["error"].(map[string]any)["code"] != "CONFLICT" {
+			t.Fatalf("expected CONFLICT on 422 race, got %#v", resp)
+		}
+	})
+
+	t.Run("race_422_reference_already_exists_fail_if_exists_false", func(t *testing.T) {
+		refGets := 0
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+			ep := cmd[len(cmd)-1]
+			switch ep {
+			case "repos/acme/demo/git/ref/heads/staging/race":
+				refGets++
+				if refGets == 1 {
+					return httpErrs["404"], nil
+				}
+				return ExecResult{Stdout: `{"ref":"refs/heads/staging/race","object":{"sha":"` + existingSHA + `"}}`}, nil
+			case "repos/acme/demo/git/refs":
+				return ExecResult{ExitCode: 1, Stderr: `gh: Reference already exists (HTTP 422)`}, nil
+			}
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(cmd, " ")}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.ensure_remote_branch", map[string]any{
+			"branch":         "staging/race",
+			"base_oid":       baseSHA,
+			"fail_if_exists": false,
+		})
+		if resp["ok"] != true {
+			t.Fatalf("expected idempotent ok on 422 race when fail_if_exists=false, got %#v", resp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["sha"] != existingSHA || res["created"] != false {
+			t.Fatalf("unexpected result on 422 race recovery: %#v", res)
+		}
+	})
+}
+
+func TestGitHubApp_CompareRefs(t *testing.T) {
+	const (
+		baseCommitSHA = "1111111111111111111111111111111111111111"
+		mergeBaseSHA  = "2222222222222222222222222222222222222222"
+	)
+
+	t.Run("escapes_refs_maps_shas_and_truncates_over_250", func(t *testing.T) {
+		commits := make([]map[string]any, 250)
+		for i := 0; i < 250; i++ {
+			commits[i] = map[string]any{
+				"sha":     fmt.Sprintf("%040x", i+1),
+				"parents": []map[string]any{{"sha": fmt.Sprintf("%040x", i)}},
+				"commit": map[string]any{
+					"verification": map[string]any{"verified": true, "reason": "valid"},
+				},
+			}
+		}
+		payload, _ := json.Marshal(map[string]any{
+			"status":            "ahead",
+			"ahead_by":          260,
+			"behind_by":         0,
+			"total_commits":     260,
+			"base_commit":       map[string]any{"sha": baseCommitSHA},
+			"merge_base_commit": map[string]any{"sha": mergeBaseSHA},
+			"commits":           commits,
+		})
+
+		var seenEndpoint string
+		runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+			seenEndpoint = cmd[len(cmd)-1]
+			return ExecResult{Stdout: string(payload)}, nil
+		}
+		app := newGitHubApp(runner)
+		_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		resp := callAppRPC(t, app, 2, "forge.compare_refs", map[string]any{
+			"base_ref": "staging/a#x",
+			"head_ref": "feat/b#y",
+		})
+		if resp["ok"] != true {
+			t.Fatalf("compare_refs failed: %#v", resp)
+		}
+		wantEp := "repos/acme/demo/compare/staging/a%23x...feat/b%23y"
+		if seenEndpoint != wantEp {
+			t.Fatalf("endpoint = %q, want %q", seenEndpoint, wantEp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["base_commit_sha"] != baseCommitSHA {
+			t.Fatalf("base_commit_sha = %#v, want %q", res["base_commit_sha"], baseCommitSHA)
+		}
+		if res["merge_base_sha"] != mergeBaseSHA {
+			t.Fatalf("merge_base_sha = %#v, want %q", res["merge_base_sha"], mergeBaseSHA)
+		}
+		if res["truncated"] != true {
+			t.Fatalf("truncated = %#v, want true", res["truncated"])
+		}
+		if int(res["total_commits"].(float64)) != 260 {
+			t.Fatalf("total_commits = %#v, want 260", res["total_commits"])
+		}
+		gotCommits := res["commits"].([]any)
+		if len(gotCommits) != 250 {
+			t.Fatalf("len(commits) = %d, want 250", len(gotCommits))
+		}
+		c0 := gotCommits[0].(map[string]any)
+		if c0["verified"] != true || c0["verification_reason"] != "valid" {
+			t.Fatalf("unexpected commit[0] verification metadata: %#v", c0)
+		}
+	})
+}
+
+func TestGitHubApp_MergeBranch(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
+	const mergeSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
+	runner := func(_ context.Context, cmd []string, input *string) (ExecResult, error) {
+		j := strings.Join(cmd, " ")
+		if !strings.Contains(j, "repos/acme/demo/merges") || !strings.Contains(j, "-X POST") {
+			return ExecResult{ExitCode: 1, Stderr: "unexpected: " + j}, nil
+		}
+		body := ""
+		if input != nil {
+			body = *input
+		}
+		switch {
+		case strings.Contains(body, `"head":"synced"`):
+			return ExecResult{Stdout: `{"sha":"` + mergeSHA + `"}`}, nil
+		case strings.Contains(body, `"head":"uptodate"`):
+			return ExecResult{Stdout: ""}, nil
+		case strings.Contains(body, `"head":"conflict"`):
+			return ExecResult{ExitCode: 1, Stderr: `gh: Merge conflict (HTTP 409)`}, nil
+		case strings.Contains(body, `"head":"missing"`):
+			return httpErrs["404"], nil
+		case strings.Contains(body, `"head":"release-409"`):
+			return ExecResult{ExitCode: 1, Stderr: `gh: Not Found for release-409 (HTTP 404)`}, nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected body: " + body}, nil
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	rSynced := callAppRPC(t, app, 2, "forge.merge_branch", map[string]any{"base": "staging/x", "head": "synced", "commit_message": "sync"})
+	if rSynced["ok"] != true {
+		t.Fatalf("merge_branch synced failed: %#v", rSynced)
+	}
+	if res := rSynced["result"].(map[string]any); res["status"] != "synced" || res["merge_commit_sha"] != mergeSHA {
+		t.Fatalf("unexpected synced result: %#v", res)
+	}
+
+	rUpToDate := callAppRPC(t, app, 3, "forge.merge_branch", map[string]any{"base": "staging/x", "head": "uptodate"})
+	if rUpToDate["ok"] != true {
+		t.Fatalf("merge_branch up_to_date failed: %#v", rUpToDate)
+	}
+	if res := rUpToDate["result"].(map[string]any); res["status"] != "up_to_date" {
+		t.Fatalf("unexpected up_to_date result: %#v", res)
+	}
+
+	rConflict := callAppRPC(t, app, 4, "forge.merge_branch", map[string]any{"base": "staging/x", "head": "conflict"})
+	if rConflict["ok"] != true {
+		t.Fatalf("expected non-error conflict result, got %#v", rConflict)
+	}
+	if res := rConflict["result"].(map[string]any); res["status"] != "conflict" || res["conflict"] != true || strings.TrimSpace(fmt.Sprint(res["details"])) == "" {
+		t.Fatalf("unexpected conflict result: %#v", res)
+	}
+
+	r404 := callAppRPC(t, app, 5, "forge.merge_branch", map[string]any{"base": "staging/x", "head": "missing"})
+	if ok, _ := r404["ok"].(bool); ok || r404["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatalf("expected NOT_FOUND on 404, got %#v", r404)
+	}
+
+	r404With409Name := callAppRPC(t, app, 6, "forge.merge_branch", map[string]any{"base": "staging/x", "head": "release-409"})
+	if ok, _ := r404With409Name["ok"].(bool); ok || r404With409Name["error"].(map[string]any)["code"] != "NOT_FOUND" {
+		t.Fatalf("expected NOT_FOUND (not conflict) for release-409 404, got %#v", r404With409Name)
+	}
+}
+
+func TestGitHubApp_DeleteBranch(t *testing.T) {
+	httpErrs := loadGHHTTPErrors(t)
+	var seenEndpoints []string
+	runner := func(_ context.Context, cmd []string, _ *string) (ExecResult, error) {
+		ep := cmd[len(cmd)-1]
+		seenEndpoints = append(seenEndpoints, ep)
+		switch ep {
+		case "repos/acme/demo/git/refs/heads/staging/del%23a":
+			return ExecResult{Stdout: ""}, nil
+		case "repos/acme/demo/git/refs/heads/staging/absent404":
+			return httpErrs["404"], nil
+		case "repos/acme/demo/git/refs/heads/staging/absent422":
+			return ExecResult{ExitCode: 1, Stderr: `gh: Reference does not exist (HTTP 422)`}, nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + ep}, nil
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	rDel := callAppRPC(t, app, 2, "forge.delete_branch", map[string]any{"branch": "staging/del#a"})
+	if rDel["ok"] != true {
+		t.Fatalf("delete_branch 204 failed: %#v", rDel)
+	}
+	resDel := rDel["result"].(map[string]any)
+	if resDel["deleted"] != true || resDel["already_absent"] == true {
+		t.Fatalf("unexpected 204 delete result: %#v", resDel)
+	}
+	if len(seenEndpoints) == 0 || seenEndpoints[0] != "repos/acme/demo/git/refs/heads/staging/del%23a" {
+		t.Fatalf("expected escaped ref endpoint, got %v", seenEndpoints)
+	}
+
+	for _, br := range []string{"staging/absent404", "staging/absent422"} {
+		resp := callAppRPC(t, app, 3, "forge.delete_branch", map[string]any{"branch": br})
+		if resp["ok"] != true {
+			t.Fatalf("delete_branch(%s) failed: %#v", br, resp)
+		}
+		res := resp["result"].(map[string]any)
+		if res["deleted"] != false || res["already_absent"] != true {
+			t.Fatalf("delete_branch(%s) = %#v, want deleted=false already_absent=true", br, res)
+		}
+	}
+
+	t.Run("exit_127_command_not_found_returns_blocked_infra", func(t *testing.T) {
+		cmdNotFoundRunner := func(_ context.Context, _ []string, _ *string) (ExecResult, error) {
+			return ExecResult{ExitCode: 127, Stderr: "gh: command not found"}, nil
+		}
+		infraApp := newGitHubApp(cmdNotFoundRunner)
+		_ = callAppRPC(t, infraApp, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+		rDelInfra := callAppRPC(t, infraApp, 2, "forge.delete_branch", map[string]any{"branch": "staging/x"})
+		if ok, _ := rDelInfra["ok"].(bool); ok || rDelInfra["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
+			t.Fatalf("expected BLOCKED_INFRA for delete_branch exit 127, got %#v", rDelInfra)
+		}
+
+		rEnsureInfra := callAppRPC(t, infraApp, 3, "forge.ensure_remote_branch", map[string]any{"branch": "staging/x", "base_oid": "1111111111111111111111111111111111111111"})
+		if ok, _ := rEnsureInfra["ok"].(bool); ok || rEnsureInfra["error"].(map[string]any)["code"] != "BLOCKED_INFRA" {
+			t.Fatalf("expected BLOCKED_INFRA for ensure_remote_branch exit 127, got %#v", rEnsureInfra)
+		}
+	})
+}
+
+func TestGitHubApp_CreatePRDraftAndURL(t *testing.T) {
+	var lastPayload string
+	runner := func(_ context.Context, cmd []string, input *string) (ExecResult, error) {
+		if input != nil {
+			lastPayload = *input
+		}
+		if strings.Contains(lastPayload, `"head":"h-html"`) {
+			return ExecResult{Stdout: `{"number":88,"html_url":"https://github.com/acme/demo/pull/88","url":"https://api.github.com/repos/acme/demo/pulls/88"}`}, nil
+		}
+		if strings.Contains(lastPayload, `"head":"h-api-url"`) {
+			return ExecResult{Stdout: `{"number":89,"url":"https://api.github.com/repos/acme/demo/pulls/89"}`}, nil
+		}
+		return ExecResult{ExitCode: 1, Stderr: "unexpected: " + lastPayload}, nil
+	}
+	app := newGitHubApp(runner)
+	_ = callAppRPC(t, app, 1, "initialize", map[string]any{"app": "github", "config": map[string]any{"repo": "acme/demo"}})
+
+	rDraft := callAppRPC(t, app, 2, "forge.create_pr", map[string]any{
+		"title": "Draft PR",
+		"head":  "h-html",
+		"base":  "main",
+		"body":  "Body",
+		"draft": true,
+	})
+	if rDraft["ok"] != true {
+		t.Fatalf("create_pr draft failed: %#v", rDraft)
+	}
+	if !strings.Contains(lastPayload, `"draft":true`) {
+		t.Fatalf("expected draft:true in payload, got %s", lastPayload)
+	}
+	resDraft := rDraft["result"].(map[string]any)
+	if int(resDraft["number"].(float64)) != 88 || resDraft["url"] != "https://github.com/acme/demo/pull/88" {
+		t.Fatalf("unexpected draft create_pr result: %#v", resDraft)
+	}
+
+	rFallback := callAppRPC(t, app, 3, "forge.create_pr", map[string]any{
+		"title": "Fallback URL PR",
+		"head":  "h-api-url",
+		"base":  "main",
+	})
+	if rFallback["ok"] != true {
+		t.Fatalf("create_pr url fallback failed: %#v", rFallback)
+	}
+	resFallback := rFallback["result"].(map[string]any)
+	if int(resFallback["number"].(float64)) != 89 || resFallback["url"] != "https://api.github.com/repos/acme/demo/pulls/89" {
+		t.Fatalf("unexpected fallback url create_pr result: %#v", resFallback)
+	}
+}
+
+func TestGitHubApp_RunnerContextCancellation(t *testing.T) {
+	t.Run("deadline_exceeded_maps_to_blocked_infra", func(t *testing.T) {
+		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		runner := func(rctx context.Context, _ []string, _ *string) (ExecResult, error) {
+			return ExecResult{}, rctx.Err()
+		}
+		_, err := invokeRunner(ctx, runner, []string{"gh", "api", "user"}, nil)
+		var se *sdk.Error
+		if !errors.As(err, &se) || se.Code != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected BLOCKED_INFRA on DeadlineExceeded, got %v", err)
+		}
+	})
+
+	t.Run("canceled_ctx_in_runCmd_maps_to_blocked_infra", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_, err := invokeRunner(ctx, runCmd, []string{"gh", "--version"}, nil)
+		var se *sdk.Error
+		if !errors.As(err, &se) || se.Code != sdk.ErrCodeBlockedInfra {
+			t.Fatalf("expected BLOCKED_INFRA on canceled runCmd, got %v", err)
+		}
+	})
+}
+
 

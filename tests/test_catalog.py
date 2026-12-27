@@ -1018,12 +1018,12 @@ class CatalogValidationTests(unittest.TestCase):
     def test_slice3_decoupled_review_presets_and_github_v2(self) -> None:
         index = json.loads((REPO_ROOT / "index.json").read_text(encoding="utf-8"))
 
-        # apps/github v2.0.0 manifest contract
+        # apps/github v2.1.0 manifest contract
         gh_manifest = json.loads(
             (REPO_ROOT / "apps" / "github" / "app.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(gh_manifest.get("version"), "2.0.0")
-        self.assertEqual(gh_manifest.get("min_engine_version"), "3.1.0")
+        self.assertEqual(gh_manifest.get("version"), "2.1.0")
+        self.assertEqual(gh_manifest.get("min_engine_version"), "3.2.0")
         self.assertEqual(gh_manifest.get("scopes"), ["project"])
         self.assertEqual(gh_manifest.get("provides"), ["forge", "guard"])
         self.assertEqual((gh_manifest.get("guard") or {}).get("trigger_commands"), ["gh"])

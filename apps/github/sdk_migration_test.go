@@ -22,6 +22,8 @@ const (
 	githubInternalSDKPrefix = "github.com/hanzhad/delivery-gate-apps/internal/sdk"
 )
 
+var _ sdk.BranchForge = (*githubApp)(nil)
+
 func TestGitHubUsesPublicSDK(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -71,6 +73,9 @@ func TestGitHubImplementsSDKInterfaces(t *testing.T) {
 	}
 	if _, ok := app.(commitGraphForge); !ok {
 		t.Errorf("newGitHubApp(nil) (%T) does not implement sdk.CommitGraphForge (GetCommitTree, GetMergeBase)", app)
+	}
+	if _, ok := app.(sdk.BranchForge); !ok {
+		t.Errorf("newGitHubApp(nil) (%T) does not implement sdk.BranchForge", app)
 	}
 }
 
