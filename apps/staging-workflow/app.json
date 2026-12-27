@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "name": "staging-workflow",
-  "version": "1.4.1",
-  "min_engine_version": "3.1.0",
+  "version": "1.5.0",
+  "min_engine_version": "3.2.0",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -89,7 +89,7 @@
       "name": "staging_sync",
       "mode": "rw",
       "action": "staging_sync",
-      "description": "Merge default_branch into a registered staging branch via GitHub merges API.",
+      "description": "Merge default_branch into a registered staging branch via the active forge.",
       "inputSchema": {
         "type": "object",
         "properties": {

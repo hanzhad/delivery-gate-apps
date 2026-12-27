@@ -26,15 +26,15 @@ type stagingRecord struct {
 }
 
 var stagingActions = map[string]any{
-	"staging_init":         map[string]any{"description": "Register a staging branch"},
-	"staging_check":        map[string]any{"description": "Verify a staging branch"},
-	"staging_record_merge": map[string]any{"description": "Record a verified merge commit"},
-	"staging_rollup_check": map[string]any{"description": "Verify staging rollup commits"},
-	"staging_start":        map[string]any{"description": "Validate and start a staging branch"},
-	"staging_status":       map[string]any{"description": "Inspect active staging branches"},
-	"staging_sync":         map[string]any{"description": "Merge default branch into a staging branch"},
-	"staging_promote":      map[string]any{"description": "Verify staging commits and open a rollup pull request"},
-	"staging_close":        map[string]any{"description": "Remove a staging branch record and optionally delete the remote branch"},
+	"staging_init":         map[string]any{"read_only": false, "mutating": true, "description": "Register a staging branch"},
+	"staging_check":        map[string]any{"read_only": true, "mutating": false, "description": "Verify a staging branch"},
+	"staging_record_merge": map[string]any{"read_only": false, "mutating": true, "description": "Record a verified merge commit"},
+	"staging_rollup_check": map[string]any{"read_only": true, "mutating": false, "description": "Verify staging rollup commits"},
+	"staging_start":        map[string]any{"read_only": false, "mutating": true, "description": "Validate and start a staging branch"},
+	"staging_status":       map[string]any{"read_only": true, "mutating": false, "description": "Inspect active staging branches"},
+	"staging_sync":         map[string]any{"read_only": false, "mutating": true, "description": "Merge default branch into a staging branch"},
+	"staging_promote":      map[string]any{"read_only": false, "mutating": true, "description": "Verify staging commits and open a rollup pull request"},
+	"staging_close":        map[string]any{"read_only": false, "mutating": true, "description": "Remove a staging branch record and optionally delete the remote branch"},
 }
 
 type stagingApp struct {
@@ -42,7 +42,6 @@ type stagingApp struct {
 	repo                 string
 	defaultBranch        string
 	requireOwnerOnRollup bool
-	runGH                func(ctx context.Context, args ...string) (string, string, error)
 }
 
 var (
@@ -52,14 +51,13 @@ var (
 )
 
 func appMeta() sdk.AppMeta {
-	return sdk.AppMeta{Name: "staging-workflow", Version: "1.4.1", Actions: stagingActions}
+	return sdk.AppMeta{Name: "staging-workflow", Version: "1.5.0", Actions: stagingActions}
 }
 
 func newApp() *stagingApp {
 	return &stagingApp{
 		defaultBranch:        "main",
 		requireOwnerOnRollup: true,
-		runGH:                defaultRunGH,
 	}
 }
 
