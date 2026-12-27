@@ -72,7 +72,7 @@ func TestInitializeHealthAndMetadata(t *testing.T) {
 		}
 	}
 	initRes := resps[0]["result"].(map[string]any)
-	if initRes["name"] != "pr-policy" || initRes["version"] != "0.3.0" {
+	if initRes["name"] != "pr-policy" || initRes["version"] != "1.4.1" {
 		t.Fatalf("unexpected init metadata: %#v", initRes)
 	}
 	if !reflect.DeepEqual(initRes["provides"], []any{"hooks", "reviewer"}) {
@@ -514,7 +514,7 @@ func TestReviewRequiredDecisionRespectsForgeApproveOnMerge(t *testing.T) {
 		}
 	})
 
-	t.Run("allows_when_forge_approve_on_merge_true", func(t *testing.T) {
+	t.Run("blocks_even_when_forge_approve_on_merge_true_by_default", func(t *testing.T) {
 		res := evalOnce(t, map[string]any{
 			"pr": map[string]any{
 				"base_ref":        "main",
@@ -533,8 +533,29 @@ func TestReviewRequiredDecisionRespectsForgeApproveOnMerge(t *testing.T) {
 				},
 			},
 		})
+		if res["status"] != "NEEDS_OWNER" {
+			t.Fatalf("expected NEEDS_OWNER when review_decision=REVIEW_REQUIRED and require_forge_approval defaults true even with forge.options.approve_on_merge=true, got %#v", res)
+		}
+		if !reflect.DeepEqual(res["owner_causes"], []any{"review_required"}) {
+			t.Fatalf("expected owner_causes=[review_required], got %#v", res["owner_causes"])
+		}
+	})
+
+	t.Run("allows_when_require_forge_approval_false", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{
+				"base_ref":        "main",
+				"body":            "",
+				"labels":          []any{},
+				"changed_files":   []any{},
+				"review_decision": "REVIEW_REQUIRED",
+			},
+			"context": map[string]any{
+				"options": map[string]any{"require_forge_approval": false},
+			},
+		})
 		if res["status"] != "CLEAN" {
-			t.Fatalf("expected CLEAN when review_decision=REVIEW_REQUIRED and approve_on_merge=true, got %#v", res)
+			t.Fatalf("expected CLEAN when review_decision=REVIEW_REQUIRED and require_forge_approval=false, got %#v", res)
 		}
 	})
 
@@ -629,6 +650,127 @@ func TestCheckCleanWorktreeAction(t *testing.T) {
 	if ok, _ := resps[5]["ok"].(bool); ok {
 		t.Fatalf("expected error on non-boolean require_clean, got %#v", resps[5])
 	}
+}
+
+func TestProtectedPathsRuleMapDeepMergeAndValidation(t *testing.T) {
+	t.Run("deep_merge_disables_single_rule_keeps_siblings", func(t *testing.T) {
+		resps := runFrames(t,
+			map[string]any{
+				"api_version": 1, "id": 1, "method": "initialize",
+				"params": map[string]any{
+					"app": "pr-policy",
+					"config": map[string]any{
+						"default_branch": "main",
+						"options": map[string]any{
+							"protected_paths": map[string]any{
+								"workflows": map[string]any{"enabled": true, "globs": []any{".github/workflows/**"}},
+								"infra":     map[string]any{"enabled": true, "globs": []any{"infra/**"}},
+							},
+						},
+					},
+				},
+			},
+			// Disable only "workflows"; "workflows" file should now be CLEAN.
+			map[string]any{
+				"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+				"params": map[string]any{
+					"pr": map[string]any{"base_ref": "main", "body": "", "labels": []any{}, "changed_files": []any{map[string]any{"path": ".github/workflows/ci.yml"}}},
+					"context": map[string]any{
+						"options": map[string]any{
+							"protected_paths": map[string]any{
+								"workflows": map[string]any{"enabled": false},
+							},
+						},
+					},
+				},
+			},
+			// Sibling "infra" remains active and triggers NEEDS_OWNER with owner_causes=["protected_paths"].
+			map[string]any{
+				"api_version": 1, "id": 3, "method": "reviewer.evaluate",
+				"params": map[string]any{
+					"pr": map[string]any{"base_ref": "main", "body": "", "labels": []any{}, "changed_files": []any{map[string]any{"path": "infra/main.tf"}}},
+					"context": map[string]any{
+						"options": map[string]any{
+							"protected_paths": map[string]any{
+								"workflows": map[string]any{"enabled": false},
+							},
+						},
+					},
+				},
+			},
+			map[string]any{"api_version": 1, "id": 4, "method": "shutdown", "params": map[string]any{}},
+		)
+		for i := 0; i < 3; i++ {
+			if ok, _ := resps[i]["ok"].(bool); !ok {
+				t.Fatalf("frame %d failed: %#v", i, resps[i])
+			}
+		}
+		wfRes := resps[1]["result"].(map[string]any)
+		if wfRes["status"] != "CLEAN" {
+			t.Fatalf("disabled workflows rule should return CLEAN, got %#v", wfRes)
+		}
+		infraRes := resps[2]["result"].(map[string]any)
+		if infraRes["status"] != "NEEDS_OWNER" || !reflect.DeepEqual(infraRes["owner_causes"], []any{"protected_paths"}) {
+			t.Fatalf("sibling infra rule should return NEEDS_OWNER with owner_causes=[protected_paths], got %#v", infraRes)
+		}
+	})
+
+	t.Run("legacy_protected_path_globs_compat_alongside_rule_map", func(t *testing.T) {
+		res := evalOnce(t, map[string]any{
+			"pr": map[string]any{"base_ref": "main", "body": "", "labels": []any{}, "changed_files": []any{map[string]any{"path": "deploy/prod.yaml"}}},
+			"context": map[string]any{
+				"options": map[string]any{
+					"protected_path_globs": []any{"deploy/**"},
+					"protected_paths": map[string]any{
+						"infra": map[string]any{"enabled": true, "globs": []any{"infra/**"}},
+					},
+				},
+			},
+		})
+		if res["status"] != "NEEDS_OWNER" || !reflect.DeepEqual(res["owner_causes"], []any{"protected_paths"}) {
+			t.Fatalf("legacy protected_path_globs should trigger NEEDS_OWNER with owner_causes=[protected_paths], got %#v", res)
+		}
+	})
+
+	t.Run("invalid_globs_return_INVALID_PARAMS", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			glob string
+		}{
+			{"leading_slash", "/etc/passwd"},
+			{"dotdot_prefix", "../secret"},
+			{"dotdot_middle", "a/../b"},
+			{"backslash", `infra\main.tf`},
+			{"empty", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				resps := runFrames(t,
+					map[string]any{"api_version": 1, "id": 1, "method": "initialize", "params": map[string]any{"app": "pr-policy"}},
+					map[string]any{
+						"api_version": 1, "id": 2, "method": "reviewer.evaluate",
+						"params": map[string]any{
+							"pr": map[string]any{"base_ref": "main", "body": "", "labels": []any{}, "changed_files": []any{}},
+							"context": map[string]any{
+								"options": map[string]any{
+									"protected_paths": map[string]any{
+										"bad": map[string]any{"enabled": true, "globs": []any{tc.glob}},
+									},
+								},
+							},
+						},
+					},
+					map[string]any{"api_version": 1, "id": 3, "method": "shutdown", "params": map[string]any{}},
+				)
+				if ok, _ := resps[1]["ok"].(bool); ok {
+					t.Fatalf("invalid glob %q should fail with INVALID_PARAMS, got %#v", tc.glob, resps[1])
+				}
+				errObj, _ := resps[1]["error"].(map[string]any)
+				if errObj == nil || errObj["code"] != "INVALID_PARAMS" {
+					t.Fatalf("invalid glob %q: expected INVALID_PARAMS, got %#v", tc.glob, resps[1])
+				}
+			})
+		}
+	})
 }
 
 func TestSDKAppContract(t *testing.T) {

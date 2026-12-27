@@ -388,3 +388,97 @@ func TestStagingPushGuardSymbolicAndGlobRefspecs(t *testing.T) {
 		t.Fatalf("HEAD push on feature branch should be allowed, got %#v", okRes)
 	}
 }
+
+func TestStagingPushGuardCommandSegmentsAndRepoFlag(t *testing.T) {
+	stateDir := filepath.Join(t.TempDir(), "state")
+	app := initStagingApp(t, stateDir)
+	callStagingOK(t, app, "action.run", map[string]any{
+		"action": "staging_init",
+		"args": map[string]any{
+			"repo": "acme/demo", "branch": "staging/sprint-1", "default_branch": "main",
+			"base_oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+	})
+
+	cases := []struct {
+		name     string
+		tokens   []string
+		segments [][]string
+		branch   string
+		want     string
+	}{
+		{
+			name:     "multi_segment_explicit_staging",
+			tokens:   []string{"cd", "repo"},
+			segments: [][]string{{"cd", "repo"}, {"git", "push", "origin", "staging/sprint-1"}},
+			branch:   "feat/1",
+			want:     "deny",
+		},
+		{
+			name:     "multi_segment_implicit_on_staging_context_branch",
+			tokens:   []string{"cd", "repo"},
+			segments: [][]string{{"cd", "repo"}, {"git", "push"}},
+			branch:   "staging/sprint-1",
+			want:     "deny",
+		},
+		{
+			name:     "multi_segment_unknown_branch_asks",
+			tokens:   []string{"cd", "repo"},
+			segments: [][]string{{"cd", "repo"}, {"git", "push"}},
+			branch:   "",
+			want:     "ask",
+		},
+		{
+			name:   "repo_flag_space_staging",
+			tokens: []string{"git", "push", "--repo", "origin", "staging/sprint-1"},
+			branch: "feat/1",
+			want:   "deny",
+		},
+		{
+			name:   "repo_flag_equals_staging",
+			tokens: []string{"git", "push", "--repo=origin", "staging/sprint-1"},
+			branch: "feat/1",
+			want:   "deny",
+		},
+		{
+			name:   "delete_with_repo_flag_staging",
+			tokens: []string{"git", "push", "-d", "--repo", "origin", "staging/sprint-1"},
+			branch: "feat/1",
+			want:   "deny",
+		},
+		{
+			name:   "repo_flag_implicit_unknown_branch_asks",
+			tokens: []string{"git", "push", "--repo=origin"},
+			branch: "",
+			want:   "ask",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			params := map[string]any{
+				"tool_name": "run_command",
+				"tokens":    tc.tokens,
+				"context":   map[string]any{"repo": "acme/demo", "branch": tc.branch},
+			}
+			if len(tc.segments) > 0 {
+				params["command_segments"] = tc.segments
+			}
+			res := callStagingOK(t, app, "guard.eval", params)
+			dec, _ := res["decision"].(map[string]any)
+			if dec == nil || dec["action"] != tc.want {
+				t.Fatalf("case %s: expected %s, got %#v", tc.name, tc.want, res)
+			}
+		})
+	}
+
+	allowRes := callStagingOK(t, app, "guard.eval", map[string]any{
+		"tool_name":        "run_command",
+		"tokens":           []string{"cd", "repo"},
+		"command_segments": [][]string{{"cd", "repo"}, {"git", "push", "origin", "feat/42"}},
+		"context":          map[string]any{"repo": "acme/demo", "branch": "feat/42"},
+	})
+	if allowRes["decision"] != nil {
+		t.Fatalf("multi-segment feature branch push should be allowed, got %#v", allowRes)
+	}
+}

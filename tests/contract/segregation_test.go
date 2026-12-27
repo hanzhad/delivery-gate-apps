@@ -34,6 +34,7 @@ var expectedCatalogApps = []string{
 	"downstream-remind",
 	"engine-self-protection",
 	"fast-tests",
+	"git-push-guard",
 	"github",
 	"github-issues",
 	"host-barrier",
@@ -475,6 +476,7 @@ func TestAppSegregation(t *testing.T) {
 			selfPkg := appsModulePrefix + appName + "/"
 			selfReplacer := strings.NewReplacer(
 				"github.com/hanzhad/delivery-gate/sdk", "<SDK>",
+				"github.com/hanzhad/delivery-gate-apps/internal/", "<INTERNAL_PKG>/",
 				selfPkg, "<SELF_PKG>/",
 				appName, "<SELF>",
 				selfUnderscore, "<SELF>",
@@ -639,7 +641,7 @@ func TestAppSegregation(t *testing.T) {
 		if !slices.Equal(idx.Presets["github-default"].RequiresApps, wantPresetApps) {
 			t.Errorf("presets.github-default.requires_apps = %v, want %v", idx.Presets["github-default"].RequiresApps, wantPresetApps)
 		}
-		wantDefaultApps := []string{"engine-self-protection", "github", "check-run", "pr-policy"}
+		wantDefaultApps := []string{"engine-self-protection", "github", "check-run", "pr-policy", "git-push-guard"}
 		if !slices.Equal(idx.DefaultApps, wantDefaultApps) {
 			t.Errorf("default_apps = %v, want %v", idx.DefaultApps, wantDefaultApps)
 		}

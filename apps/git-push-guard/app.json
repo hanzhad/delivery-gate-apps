@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "git-push-guard",
+  "version": "1.0.0",
+  "min_engine_version": "3.1.0",
+  "api_version": 1,
+  "kind": "guard",
+  "provides": ["guard"],
+  "scopes": ["global", "project"],
+  "option_weakening": {
+    "protected_branches": "rule_map",
+    "protect_default_branch": "false",
+    "block_all_mirror": "false",
+    "block_wildcard_refspecs": "false",
+    "unknown_branch_action": {"mode": "rank", "order": ["deny", "ask", "allow"]}
+  },
+  "summary": "Block direct git pushes to default and protected branches, bulk pushes, and wildcard refspecs.",
+  "tags": ["git", "security", "branch-protection", "safety"],
+  "license": "MIT",
+  "env_allowlist": [],
+  "env_prefixes": [],
+  "guard": {"needs_tickets": false, "trigger_commands": ["git"]},
+  "artifacts": {
+    "windows-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-windows-amd64.zip", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "git-push-guard.exe"},
+    "linux-amd64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-linux-amd64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "git-push-guard"},
+    "darwin-arm64": {"url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.0.0/git-push-guard-1.0.0-darwin-arm64.tar.gz", "sha256": "0000000000000000000000000000000000000000000000000000000000000000", "entrypoint": "git-push-guard"}
+  },
+  "agent": {
+    "when_to_use": "Enable git-push-guard globally or per project to block direct pushes to default and protected branches, bulk pushes, and wildcard refspecs.",
+    "prerequisites": [],
+    "options_schema": {
+      "type": "object",
+      "properties": {
+        "protected_branches": {"type": "object", "default": {}, "additionalProperties": {"type": "object", "properties": {"enabled": {"type": "boolean", "default": true}, "globs": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}},
+        "protect_default_branch": {"type": "boolean", "default": true},
+        "block_all_mirror": {"type": "boolean", "default": true},
+        "block_wildcard_refspecs": {"type": "boolean", "default": true},
+        "unknown_branch_action": {"type": "string", "enum": ["deny", "ask", "allow"], "default": "ask"}
+      },
+      "additionalProperties": false
+    },
+    "config_example": {"version": 4, "apps": {"git-push-guard": {}}}
+  }
+}

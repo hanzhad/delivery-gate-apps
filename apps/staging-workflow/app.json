@@ -2,6 +2,7 @@
   "schema": 1,
   "name": "staging-workflow",
   "version": "1.4.1",
+  "min_engine_version": "3.1.0",
   "api_version": 1,
   "kind": "hooks",
   "provides": [
@@ -23,6 +24,9 @@
       "run_command",
       "Bash",
       "Shell"
+    ],
+    "trigger_commands": [
+      "git"
     ],
     "protected_paths": [],
     "sensitive_keys": []
