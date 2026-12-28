@@ -11,6 +11,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -561,6 +562,113 @@ class ReleasePlanTests(unittest.TestCase):
             },
         )
         self.assertEqual(len(go_apps), 34)
+
+    def test_build_go_cli_use_manifest_version_builds_each_app_with_own_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            out_dir = Path(tmp) / "dist"
+            for name, version in (("alpha-go", "1.2.3"), ("beta-go", "0.4.5")):
+                app_dir = _write_app(root, name, runtime="go")
+                manifest_path = app_dir / "app.json"
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest["version"] = version
+                manifest_path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+
+            def fake_subproc_run(cmd: list[str], cwd: str | None = None, env: dict[str, str] | None = None, check: bool = False) -> None:
+                out_flag_idx = cmd.index("-o") + 1
+                target = Path(cmd[out_flag_idx])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"stub-binary")
+
+            with mock.patch.object(release_plan.subprocess, "run", side_effect=fake_subproc_run):
+                rc = release_plan.main(
+                    [
+                        "build-go",
+                        "--root",
+                        str(root),
+                        "--use-manifest-version",
+                        "--out-dir",
+                        str(out_dir),
+                        "--apps",
+                        "alpha-go",
+                        "beta-go",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            expected_archives = {
+                "alpha-go-1.2.3-linux-amd64.tar.gz",
+                "alpha-go-1.2.3-windows-amd64.zip",
+                "alpha-go-1.2.3-darwin-arm64.tar.gz",
+                "beta-go-0.4.5-linux-amd64.tar.gz",
+                "beta-go-0.4.5-windows-amd64.zip",
+                "beta-go-0.4.5-darwin-arm64.tar.gz",
+            }
+            for archive_name in expected_archives:
+                self.assertTrue((out_dir / archive_name).is_file(), f"missing {archive_name}")
+
+            sums_lines = (out_dir / "SHA256SUMS-go.txt").read_text(encoding="utf-8").splitlines()
+            recorded_names = {line.split(None, 1)[1].strip() for line in sums_lines if line.strip()}
+            self.assertEqual(recorded_names, expected_archives)
+
+    def test_build_go_cli_requires_version_without_use_manifest_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            out_dir = Path(tmp) / "dist"
+            _write_app(root, "alpha-go", runtime="go")
+            with self.assertRaises(SystemExit) as ctx:
+                release_plan.main(
+                    [
+                        "build-go",
+                        "--root",
+                        str(root),
+                        "--out-dir",
+                        str(out_dir),
+                        "--apps",
+                        "alpha-go",
+                    ]
+                )
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    def test_build_go_cli_with_explicit_version_uses_passed_version(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            out_dir = Path(tmp) / "dist"
+            app_dir = _write_app(root, "alpha-go", runtime="go")
+            manifest_path = app_dir / "app.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["version"] = "1.2.3"
+            manifest_path.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+
+            def fake_subproc_run(cmd: list[str], cwd: str | None = None, env: dict[str, str] | None = None, check: bool = False) -> None:
+                out_flag_idx = cmd.index("-o") + 1
+                target = Path(cmd[out_flag_idx])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(b"stub-binary")
+
+            with mock.patch.object(release_plan.subprocess, "run", side_effect=fake_subproc_run):
+                rc = release_plan.main(
+                    [
+                        "build-go",
+                        "--root",
+                        str(root),
+                        "--version",
+                        "9.8.7",
+                        "--out-dir",
+                        str(out_dir),
+                        "--apps",
+                        "alpha-go",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue((out_dir / "alpha-go-9.8.7-linux-amd64.tar.gz").is_file())
+            self.assertFalse((out_dir / "alpha-go-1.2.3-linux-amd64.tar.gz").exists())
+
+    def test_release_workflow_uses_per_app_version_flags(self) -> None:
+        workflow = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+        build_go_section = workflow.split("\n  build-go:\n", 1)[1].split("\n  smoke:\n", 1)[0]
+        publish_section = workflow.split("\n  publish:\n", 1)[1]
+        self.assertIn("--use-manifest-version", build_go_section)
+        self.assertIn("--preserve-app-versions", publish_section)
 
 
 if __name__ == "__main__":
