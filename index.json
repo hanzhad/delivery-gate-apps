@@ -721,7 +721,7 @@
       ]
     },
     "github": {
-      "version": "1.5.0",
+      "version": "2.1.0",
       "api_version": 1,
       "kind": "forge",
       "provides": [
@@ -742,7 +742,7 @@
         "gh CLI installed and authenticated"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/github/app.json",
-      "manifest_sha256": "9bd43679e8cb6d206ef3694d8878005c058af7e2778ccf97ff499ee97bb95840",
+      "manifest_sha256": "ecc9988e192b91610f0c1a290326bfed421abded5316ca41cf9bb180fc935543",
       "files": {
         "AGENTS.md": "6041ab9dbeed17c46c793e9d97dc64b151666022af0d20a6af620e27c4fa065f"
       },

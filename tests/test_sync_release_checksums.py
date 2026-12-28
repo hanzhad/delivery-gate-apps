@@ -267,6 +267,151 @@ class SyncReleaseChecksumsTests(unittest.TestCase):
                 "Every release-assets path in publish must live under ${{ runner.temp }}/",
             )
 
+    def _copy_repo_with_versions(self, root: Path, versions: dict[str, str]) -> None:
+        shutil.copytree(REPO_ROOT / "apps", root / "apps")
+        shutil.copytree(REPO_ROOT / "presets", root / "presets")
+        for app_name, version in versions.items():
+            app_json = root / "apps" / app_name / "app.json"
+            manifest = json.loads(app_json.read_text(encoding="utf-8"))
+            manifest["version"] = version
+            app_json.write_bytes((json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
+
+    def _checksums_for_apps(
+        self, root: Path, versions: dict[str, str]
+    ) -> tuple[str, dict[tuple[str, str], tuple[str, str]]]:
+        lines: list[str] = []
+        expected: dict[tuple[str, str], tuple[str, str]] = {}
+        for app_json in sorted((root / "apps").glob("*/app.json")):
+            app_name = app_json.parent.name
+            manifest = json.loads(app_json.read_text(encoding="utf-8"))
+            version = versions.get(app_name, manifest["version"])
+            for plat in sorted(manifest.get("artifacts", {})):
+                ext = "zip" if plat.startswith("windows") else "tar.gz"
+                filename = f"{app_name}-{version}-{plat}.{ext}"
+                digest = hashlib.sha256(f"{app_name}:{version}:{plat}".encode("utf-8")).hexdigest()
+                expected[(app_name, plat)] = (filename, digest)
+                lines.append(f"{digest}  {filename}")
+        return "\n".join(lines) + "\n", expected
+
+    def test_sync_preserve_app_versions_keeps_manifest_versions_and_uses_tag_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            overrides = {"starter": "1.2.3", "diff-budget": "2.0.1"}
+            self._copy_repo_with_versions(root, overrides)
+            expected_versions = {
+                p.parent.name: json.loads(p.read_text(encoding="utf-8"))["version"]
+                for p in sorted((root / "apps").glob("*/app.json"))
+            }
+
+            sums_text, expected = self._checksums_for_apps(root, expected_versions)
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            sums_file.write_text(sums_text, encoding="utf-8")
+
+            sync_release_checksums.sync_release_checksums(
+                root,
+                tag="v9.9.9",
+                checksums_path=sums_file,
+                repo="acme/apps",
+                preserve_app_versions=True,
+            )
+
+            for app_name, expected_ver in expected_versions.items():
+                manifest = json.loads(
+                    (root / "apps" / app_name / "app.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(manifest["version"], expected_ver)
+                for plat, art in manifest.get("artifacts", {}).items():
+                    filename, digest = expected[(app_name, plat)]
+                    self.assertEqual(
+                        art["url"],
+                        f"https://github.com/acme/apps/releases/download/v9.9.9/{filename}",
+                    )
+                    self.assertEqual(art["sha256"], digest)
+
+            ok, msg = build_index.check_index(root, repo="acme/apps")
+            self.assertTrue(ok, msg)
+            index = json.loads((root / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(index["apps"]["starter"]["version"], "1.2.3")
+            self.assertEqual(index["apps"]["diff-budget"]["version"], "2.0.1")
+
+    def test_sync_preserve_app_versions_rejects_mismatch_without_partial_writes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo_with_versions(root, {"starter": "1.2.3", "diff-budget": "2.0.1"})
+            before = {
+                p.relative_to(root): p.read_bytes()
+                for p in sorted((root / "apps").glob("*/app.json"))
+            }
+
+            sums_text, _expected = self._checksums_for_apps(
+                root, {"starter": "1.2.3", "diff-budget": "9.9.9"}
+            )
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            sums_file.write_text(sums_text, encoding="utf-8")
+
+            with self.assertRaises(ValueError):
+                sync_release_checksums.sync_release_checksums(
+                    root,
+                    tag="v9.9.9",
+                    checksums_path=sums_file,
+                    repo="acme/apps",
+                    preserve_app_versions=True,
+                )
+
+            for rel, original in before.items():
+                self.assertEqual(
+                    (root / rel).read_bytes(),
+                    original,
+                    f"{rel} must remain unchanged on version mismatch",
+                )
+
+    def test_cli_preserve_app_versions_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo_with_versions(root, {"starter": "1.2.3"})
+            github_before = (root / "apps" / "github" / "app.json").read_bytes()
+
+            starter_manifest = json.loads(
+                (root / "apps" / "starter" / "app.json").read_text(encoding="utf-8")
+            )
+            lines: list[str] = []
+            expected: dict[str, tuple[str, str]] = {}
+            for plat in sorted(starter_manifest["artifacts"]):
+                ext = "zip" if plat.startswith("windows") else "tar.gz"
+                filename = f"starter-1.2.3-{plat}.{ext}"
+                digest = hashlib.sha256(f"starter:1.2.3:{plat}".encode("utf-8")).hexdigest()
+                expected[plat] = (filename, digest)
+                lines.append(f"{digest}  {filename}")
+            sums_file = Path(tmp) / "SHA256SUMS.txt"
+            sums_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            rc = sync_release_checksums.main(
+                [
+                    "--tag",
+                    "v9.9.9",
+                    "--checksums",
+                    str(sums_file),
+                    "--repo",
+                    "acme/apps",
+                    "--root",
+                    str(root),
+                    "--incremental",
+                    "--preserve-app-versions",
+                ]
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual((root / "apps" / "github" / "app.json").read_bytes(), github_before)
+            starter_after = json.loads(
+                (root / "apps" / "starter" / "app.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(starter_after["version"], "1.2.3")
+            filename, digest = expected["linux-amd64"]
+            self.assertEqual(
+                starter_after["artifacts"]["linux-amd64"]["url"],
+                f"https://github.com/acme/apps/releases/download/v9.9.9/{filename}",
+            )
+            self.assertEqual(starter_after["artifacts"]["linux-amd64"]["sha256"], digest)
+
 
 if __name__ == "__main__":
     unittest.main()

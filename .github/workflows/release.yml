@@ -83,12 +83,10 @@ jobs:
       - name: Cross-compile changed Go apps
         shell: bash
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
           GO_APPS: ${{ needs.plan.outputs.go_apps }}
         run: |
-          VERSION="${TAG#v}"
           read -r -a APPS <<< "${GO_APPS}"
-          python scripts/release_plan.py build-go --version "${VERSION}" --out-dir dist --apps "${APPS[@]}"
+          python scripts/release_plan.py build-go --use-manifest-version --out-dir dist --apps "${APPS[@]}"
       - name: Upload Go artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -284,7 +282,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          python scripts/sync_release_checksums.py --tag "${TAG}" --checksums "${{ runner.temp }}/release-assets/SHA256SUMS.txt" --incremental
+          python scripts/sync_release_checksums.py --tag "${TAG}" --checksums "${{ runner.temp }}/release-assets/SHA256SUMS.txt" --incremental --preserve-app-versions
           python scripts/build_index.py --check
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
