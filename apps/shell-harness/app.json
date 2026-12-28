@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "shell-harness",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "api_version": 1,
   "kind": "harness",
   "provides": [
@@ -67,18 +67,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/shell-harness-1.4.1-windows-amd64.zip",
-      "sha256": "402a23558f9e85b31c4ff7780f8065875e47f0ef6f05ae474b171ad0513f64b4",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/shell-harness-1.5.0-windows-amd64.zip",
+      "sha256": "0f9c182caeae65c5529ea5900ce780c3ae60a1445c662e13e4ef28bb4f599e1d",
       "entrypoint": "shell-harness.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/shell-harness-1.4.1-linux-amd64.tar.gz",
-      "sha256": "62ee82d1c6b9a66ff0fb63044717610a79fc540afb4f29d3bbcb34ef77f4d6a0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/shell-harness-1.5.0-linux-amd64.tar.gz",
+      "sha256": "b8281cbded409be4e3f87135dbdd467e9db9970b84ef764ee63dd7d89a27b08b",
       "entrypoint": "shell-harness"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/shell-harness-1.4.1-darwin-arm64.tar.gz",
-      "sha256": "bb5f07b8c78eef250c80f0039b276cca90ebfe0d73cded82f05d1fae2cba4791",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/shell-harness-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "5daa8120d059a0f09cbb779e0e5283aed815c534b0d18e5579fa9607e9fc3beb",
       "entrypoint": "shell-harness"
     }
   }

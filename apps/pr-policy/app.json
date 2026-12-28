@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "pr-policy",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "min_engine_version": "3.1.0",
   "api_version": 1,
   "kind": "reviewer",
@@ -53,18 +53,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/pr-policy-1.4.1-windows-amd64.zip",
-      "sha256": "4dff636f8e62f605f6f4f49a7effb2a23b6746709e3ccbbdec1e25ab315d500c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/pr-policy-1.5.0-windows-amd64.zip",
+      "sha256": "3738f8d3d4171603da072e2e05b7a367e95f68fc09c932ed7fd5bb4236904497",
       "entrypoint": "pr-policy.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/pr-policy-1.4.1-linux-amd64.tar.gz",
-      "sha256": "992f252c19dd9e12d8fead39f35013cecad0163e58659bc4a71a0b7290dab0c2",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/pr-policy-1.5.0-linux-amd64.tar.gz",
+      "sha256": "ced9598d61284b515b42325bfa082e23b56228cac04fdbf6caf104b2d687a745",
       "entrypoint": "pr-policy"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.4.1/pr-policy-1.4.1-darwin-arm64.tar.gz",
-      "sha256": "335bdff8b9ca1274acb64cda226476851d4020c013f9486b83f019ed7dc61d4a",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/pr-policy-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "bc70dd87b98b48c14b76f0599f444a728ad18c60b1d1454e0328df9d51c8f1f8",
       "entrypoint": "pr-policy"
     }
   },
@@ -113,7 +113,26 @@
           "default": [],
           "description": "File glob patterns that require owner confirmation before merge."
         },
-        "protected_paths": {"type": "object", "default": {}, "additionalProperties": {"type": "object", "properties": {"enabled": {"type": "boolean", "default": true}, "globs": {"type": "array", "items": {"type": "string"}}}, "additionalProperties": false}},
+        "protected_paths": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "enabled": {
+                "type": "boolean",
+                "default": true
+              },
+              "globs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
         "protected_branch_globs": {
           "type": "array",
           "items": {
@@ -141,7 +160,11 @@
           "default": true,
           "description": "Require a clean git working tree when running check_clean_worktree."
         },
-        "require_forge_approval": {"type": "boolean", "default": true, "description": "Require owner confirmation when pull request review_decision is REVIEW_REQUIRED."}
+        "require_forge_approval": {
+          "type": "boolean",
+          "default": true,
+          "description": "Require owner confirmation when pull request review_decision is REVIEW_REQUIRED."
+        }
       },
       "additionalProperties": false
     },
