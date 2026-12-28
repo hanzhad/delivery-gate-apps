@@ -75,6 +75,7 @@ LEGACY_V2_PRESET_KEYS = frozenset({"workspace", "forge", "trackers", "gates", "h
 ALLOWED_V4_PRESET_KEYS = frozenset(
     {
         "version",
+        "scope",
         "tags",
         "presets",
         "roles",
@@ -686,6 +687,10 @@ def compile_index(
                 f"Unsupported keys in v4 preset {preset_json_path}: {', '.join(unknown_keys)}"
             )
         _validate_preset_guidance(preset_data, preset_json_path)
+        if "scope" in preset_data:
+            preset_scope = preset_data["scope"]
+            if not isinstance(preset_scope, str) or preset_scope not in VALID_SCOPES:
+                raise ValueError(f"Invalid scope {preset_scope!r} in {preset_json_path}")
         raw_presets[preset_name] = (preset_json_path, readme_path, preset_data)
 
     presets_by_name = {name: item[2] for name, item in raw_presets.items()}
@@ -710,6 +715,8 @@ def compile_index(
             "url": f"https://raw.githubusercontent.com/{repo}/{branch}/presets/{preset_name}/preset.json",
             "sha256": _sha256(preset_json_path),
         }
+        if "scope" in preset_data:
+            preset_entry["scope"] = preset_data["scope"]
         if optional_apps:
             preset_entry["optional_apps"] = optional_apps
         agents_md_path = preset_json_path.parent / "AGENTS.md"
@@ -757,6 +764,10 @@ def compile_index(
             f"Missing default global preset(s): {', '.join(missing_global_defaults)}"
         )
     _validate_global_preset_apps("Default global preset", default_global_presets)
+    global_scoped_presets = [
+        name for name, entry in presets.items() if entry.get("scope") == "global"
+    ]
+    _validate_global_preset_apps("Global preset", global_scoped_presets)
     missing_apps = [name for name in effective_default_apps if name not in apps]
     if missing_apps:
         raise ValueError(f"Missing default app(s): {', '.join(missing_apps)}")

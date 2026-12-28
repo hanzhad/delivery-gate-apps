@@ -2322,6 +2322,175 @@ class CatalogValidationTests(unittest.TestCase):
                             default_global_presets=("demo-global",),
                         )
 
+    def test_preset_scope_validation_and_emission(self) -> None:
+        self.assertIn("scope", build_index.ALLOWED_V4_PRESET_KEYS)
+
+        def _setup_copy(
+            tmp: str,
+            preset_payload: dict[str, Any],
+            *,
+            starter_scopes: list[str] | None = None,
+            drop_starter_scopes: bool = False,
+        ) -> Path:
+            copy_root = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "apps", copy_root / "apps")
+            shutil.copytree(REPO_ROOT / "presets", copy_root / "presets")
+            if starter_scopes is not None or drop_starter_scopes:
+                starter_path = copy_root / "apps" / "starter" / "app.json"
+                starter_data = json.loads(starter_path.read_text(encoding="utf-8"))
+                if drop_starter_scopes:
+                    starter_data.pop("scopes", None)
+                else:
+                    starter_data["scopes"] = starter_scopes
+                starter_path.write_bytes(
+                    (json.dumps(starter_data, indent=2) + "\n").encode("utf-8")
+                )
+            scoped_dir = copy_root / "presets" / "demo-scoped"
+            scoped_dir.mkdir()
+            (scoped_dir / "README.md").write_bytes(
+                b"# demo-scoped\n\nScoped preset validation test.\n"
+            )
+            (scoped_dir / "preset.json").write_bytes(
+                (json.dumps(preset_payload, indent=2) + "\n").encode("utf-8")
+            )
+            return copy_root
+
+        # Valid scope values are emitted on the compiled preset entry.
+        for valid_scope in ("global", "project"):
+            with tempfile.TemporaryDirectory() as tmp:
+                apps_cfg = {"engine-self-protection": {"enabled": True}}
+                if valid_scope == "project":
+                    apps_cfg = {"starter": {"enabled": True}}
+                copy_root = _setup_copy(
+                    tmp,
+                    {
+                        "version": 4,
+                        "scope": valid_scope,
+                        "tags": ["security"],
+                        "apps": apps_cfg,
+                    },
+                    starter_scopes=["project"] if valid_scope == "project" else None,
+                )
+                compiled = build_index.compile_index(copy_root)
+                self.assertEqual(compiled["presets"]["demo-scoped"].get("scope"), valid_scope)
+
+        # Omitting scope omits it from the compiled preset entry.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "version": 4,
+                    "tags": ["security"],
+                    "apps": {"engine-self-protection": {"enabled": True}},
+                },
+            )
+            compiled = build_index.compile_index(copy_root)
+            self.assertNotIn("scope", compiled["presets"]["demo-scoped"])
+
+        # Invalid scope values must raise ValueError.
+        for bad_scope in ("invalid", "", 123, ["global"], True, None):
+            with tempfile.TemporaryDirectory() as tmp:
+                copy_root = _setup_copy(
+                    tmp,
+                    {
+                        "version": 4,
+                        "scope": bad_scope,
+                        "tags": ["security"],
+                        "apps": {"engine-self-protection": {"enabled": True}},
+                    },
+                )
+                with self.assertRaises(ValueError, msg=f"bad scope {bad_scope!r} must fail"):
+                    build_index.compile_index(copy_root)
+
+        # Non-default presets with scope='global' must pass global app validation.
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "version": 4,
+                    "scope": "global",
+                    "tags": ["security"],
+                    "apps": {
+                        "engine-self-protection": {"enabled": True},
+                        "nonexistent-guard": {"enabled": True},
+                    },
+                },
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "version": 4,
+                    "scope": "global",
+                    "tags": ["security"],
+                    "apps": {
+                        "engine-self-protection": {"enabled": True},
+                        "starter": {"enabled": True},
+                    },
+                },
+                starter_scopes=["project"],
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "version": 4,
+                    "scope": "global",
+                    "tags": ["security"],
+                    "apps": {
+                        "engine-self-protection": {"enabled": True},
+                        "starter": {"enabled": False},
+                    },
+                },
+                starter_scopes=["project"],
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            copy_root = _setup_copy(
+                tmp,
+                {
+                    "version": 4,
+                    "scope": "global",
+                    "tags": ["security"],
+                    "apps": {
+                        "engine-self-protection": {"enabled": True},
+                        "starter": {"enabled": True},
+                    },
+                },
+                drop_starter_scopes=True,
+            )
+            with self.assertRaises(ValueError):
+                build_index.compile_index(copy_root)
+
+        for barrier in ("host-barrier", "coordinator-barrier"):
+            for enabled in (True, False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    copy_root = _setup_copy(
+                        tmp,
+                        {
+                            "version": 4,
+                            "scope": "global",
+                            "tags": ["security"],
+                            "apps": {
+                                "engine-self-protection": {"enabled": True},
+                                barrier: {"enabled": enabled},
+                            },
+                        },
+                    )
+                    with self.assertRaises(
+                        ValueError,
+                        msg=f"{barrier} (enabled={enabled}) must be rejected in scope='global' preset",
+                    ):
+                        build_index.compile_index(copy_root)
+
     def test_host_security_basic_preset(self) -> None:
         preset_dir = REPO_ROOT / "presets" / "host-security-basic"
         preset_path = preset_dir / "preset.json"
@@ -2350,6 +2519,7 @@ class CatalogValidationTests(unittest.TestCase):
         preset = json.loads(preset_text)
         self.assertIsInstance(preset, dict)
         self.assertEqual(preset.get("version"), 4)
+        self.assertEqual(preset.get("scope"), "global")
         self.assertNotIn("pr_gate_required", preset)
         for legacy_key in build_index.LEGACY_V2_PRESET_KEYS:
             self.assertNotIn(legacy_key, preset)
@@ -2407,6 +2577,7 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertIn("host-security-basic", index.get("presets", {}))
         meta = index["presets"]["host-security-basic"]
         self.assertEqual(meta.get("version"), 4)
+        self.assertEqual(meta.get("scope"), "global")
         self.assertIs(meta.get("default_global"), True)
         self.assertEqual(meta.get("tags"), preset["tags"])
         self.assertEqual(set(meta.get("requires_apps", [])), set(expected_apps))
@@ -2443,6 +2614,7 @@ class CatalogValidationTests(unittest.TestCase):
         preset = json.loads(preset_text)
         self.assertIsInstance(preset, dict)
         self.assertEqual(preset.get("version"), 4)
+        self.assertEqual(preset.get("scope"), "global")
         self.assertNotIn("pr_gate_required", preset)
         for legacy_key in build_index.LEGACY_V2_PRESET_KEYS:
             self.assertNotIn(legacy_key, preset)
@@ -2502,6 +2674,7 @@ class CatalogValidationTests(unittest.TestCase):
         self.assertIn("host-security-strict", index.get("presets", {}))
         meta = index["presets"]["host-security-strict"]
         self.assertEqual(meta.get("version"), 4)
+        self.assertEqual(meta.get("scope"), "global")
         self.assertIs(meta.get("default_global"), False)
         self.assertEqual(meta.get("tags"), preset["tags"])
         self.assertEqual(set(meta.get("requires_apps", [])), expected_transitive_apps)
