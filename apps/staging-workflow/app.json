@@ -168,18 +168,18 @@
   ],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/staging-workflow-1.5.0-windows-amd64.zip",
-      "sha256": "f68e799617643203f974f0e4f36ae072463e999c038836efd5b86b3e43585581",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/staging-workflow-1.5.0-windows-amd64.zip",
+      "sha256": "d7e55d3f5fbfb4850adbc19965aaa167a83718476f169b9f5485bcd88dbbc737",
       "entrypoint": "staging-workflow.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/staging-workflow-1.5.0-linux-amd64.tar.gz",
-      "sha256": "e0f088a2d4e6a8b56d6f0e19b6e337e6bcce7a8ec694d3ed8596ddd28fd6a1c4",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/staging-workflow-1.5.0-linux-amd64.tar.gz",
+      "sha256": "65e126ad80362d2a24ef766eaebe33568dea9dc1640b192c86dc2029811db567",
       "entrypoint": "staging-workflow"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/staging-workflow-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "6fe8a1a98c74a97b740927eb859edcc0de5e32448b900e3e41da6d73c2ca5d17",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/staging-workflow-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "995fc2fa74385c083c46158ccae431eca1a17398ee0de7dbc255e3eae089b174",
       "entrypoint": "staging-workflow"
     }
   },

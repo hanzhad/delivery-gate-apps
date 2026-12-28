@@ -30,18 +30,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-tools-guard-1.5.0-windows-amd64.zip",
-      "sha256": "3655c3486aef450e51485abd3dd813edbf10b8a8c7b227cac6c9b844fc10ba3c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-tools-guard-1.5.0-windows-amd64.zip",
+      "sha256": "5baf70258c32851d400fad9f250a83a12397982d77cf48edfb553c26224ec542",
       "entrypoint": "host-tools-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-tools-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "02433ee4d820d48b3897e19adb30d2a047397a86b83ac6468e4fd8f5721b3c78",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-tools-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "9bec032bcd78e113cb497e012ae37725bfc25acf58e2ddee625d4468cbc532a4",
       "entrypoint": "host-tools-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-tools-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "984fa4b48a0833881877de47d2c6255d793333781f746c67d96cd7cac436cade",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-tools-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "b878ea02711eaceb376b9b5ec8cfd443ca1766bdbda5cbc6d7888eddf4531815",
       "entrypoint": "host-tools-guard"
     }
   },

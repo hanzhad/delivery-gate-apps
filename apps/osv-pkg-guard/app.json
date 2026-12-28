@@ -66,18 +66,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/osv-pkg-guard-1.5.0-windows-amd64.zip",
-      "sha256": "29426736a239490f7dd7aa8832d2e36e764bab929e1da75784d1ed26dc9225cd",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/osv-pkg-guard-1.5.0-windows-amd64.zip",
+      "sha256": "dcbe4f0e805e78fd8b082d83967e466d0ffe91a427d60c659f2aa16343fd5c2b",
       "entrypoint": "osv-pkg-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/osv-pkg-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "cf6b80672ac75ff3b42a499a6c9dc9c909079bf3f43a1f4152db83fc43228479",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/osv-pkg-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "1476e861cdbb6e961f024129d1e37277562d11de19189249b6b46cecff4e4a8b",
       "entrypoint": "osv-pkg-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/osv-pkg-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "23d8972f4fb2b3a080bac6c46680aeffa64059808e2723c4186f35b8c76911c5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/osv-pkg-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "62ce1560f0f616e672d77e5eab8d8f66a91c097a0ad017bfd8993bdee94115cc",
       "entrypoint": "osv-pkg-guard"
     }
   },

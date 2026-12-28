@@ -50,18 +50,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/lockfile-integrity-guard-1.5.0-windows-amd64.zip",
-      "sha256": "20d49d70ff3895cb1eaf2638dd07b1500d942bc6376afb8acc8ac02bbc960e67",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/lockfile-integrity-guard-1.5.0-windows-amd64.zip",
+      "sha256": "51c8607a2cc9e1b5eaff7763019a240f07a612ed5004bdcb9e42e11e0e6b82c5",
       "entrypoint": "lockfile-integrity-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/lockfile-integrity-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "516351dff5fd5e4710d141fb78cb32fa385cd58ae68ddd6c6791978f2d5af113",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/lockfile-integrity-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "3abd064016557ce11f8cf2e0ca167f923cdf7664d5ad26186706a8b285392ff3",
       "entrypoint": "lockfile-integrity-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/lockfile-integrity-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "7b740022fcfeb225c354bbfeb1ff2a11449abca3046158f17411e16b3ae24bdb",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/lockfile-integrity-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "1d699976ff8d0a88d241d02f11e4d665dc429e603ae68e2a7fee390f37c1f9d3",
       "entrypoint": "lockfile-integrity-guard"
     }
   },

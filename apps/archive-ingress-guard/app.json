@@ -75,18 +75,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/archive-ingress-guard-1.5.0-windows-amd64.zip",
-      "sha256": "7354cbc92d03cf58825e6caea37b7d173e7d24eb81559c8025f7fc28c35d85a3",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/archive-ingress-guard-1.5.0-windows-amd64.zip",
+      "sha256": "206f8d9285c6eade5ec47c006aade8f0ddbec167ed983af8ad7f999c5389489e",
       "entrypoint": "archive-ingress-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/archive-ingress-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "6ca18f290f8f5b0f2ecc5c3ab39e8fbc7d244407ef579df3e99b7931bc8035fd",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/archive-ingress-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "b4ca337ee82b88d4a6a860c596b52b147840c24b9af8fcfb003e0aac2df79296",
       "entrypoint": "archive-ingress-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/archive-ingress-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "b27c04385da47461875394f4867e7b09f42943631de11a4b6706da2e368d112c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/archive-ingress-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "1a7f0af81b9962d54f5eef9beac53fb8af3432e5fdb17dfa92e3de86e0d86be8",
       "entrypoint": "archive-ingress-guard"
     }
   },

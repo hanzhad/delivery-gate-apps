@@ -81,18 +81,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/ai-config-guard-1.5.0-windows-amd64.zip",
-      "sha256": "3a98b18983d88d6f8221c5f59f6882f3eac72d15b76c01ff887377d04b76a390",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/ai-config-guard-1.5.0-windows-amd64.zip",
+      "sha256": "5722ef2ddf7790f09fabde2cae69409c2db19615b8fea7d525e01352096e0b4f",
       "entrypoint": "ai-config-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/ai-config-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "02a7dff39f8c44260cbcc602485abde1a3bb7ac1f3fee7fe60bd8cb6e344ae5d",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/ai-config-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "d60a1073d912a610b50b7fa7081b6445c7dee83b4ae5dcc8f1957da219d19f31",
       "entrypoint": "ai-config-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/ai-config-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "ed102c49fee9189739f574b7010f8a2149b5c4ecac81044a0bd1d5783230dad0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/ai-config-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "b8fc8031c10e51da0fa68f6631da9d2433053e4db05bf63583210134173b5aa1",
       "entrypoint": "ai-config-guard"
     }
   },

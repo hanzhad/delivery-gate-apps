@@ -101,18 +101,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-shell-exec-guard-1.5.0-windows-amd64.zip",
-      "sha256": "aa8bb9be5ca109a53be051638e622a0d9dabbe1be2f8dea78e1daadc731eb9ed",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-shell-exec-guard-1.5.0-windows-amd64.zip",
+      "sha256": "e607f6b6131a03ca07a3bb585dec873a46d4a8c85b06d6c9af377bd66d67a551",
       "entrypoint": "host-shell-exec-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-shell-exec-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "85aa55c649733f12e242bc6973df6fa73828616b9021574f6445c8ba98e6110e",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-shell-exec-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "0d4c1c6e34167d345d4be16f6dd413f624e18fcc6398fbec836128e5057164c9",
       "entrypoint": "host-shell-exec-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/host-shell-exec-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "b90720848b467804df888238ec454886174131200c74444cb72b95122a3bb47c",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-shell-exec-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "1f58a25a8614b7ad4ccc3e1be5a70f045d3126b9df3d7393a787181eaf21d337",
       "entrypoint": "host-shell-exec-guard"
     }
   },

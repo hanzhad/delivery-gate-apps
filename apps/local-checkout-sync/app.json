@@ -19,18 +19,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/local-checkout-sync-1.5.0-windows-amd64.zip",
-      "sha256": "b39211241a205fbd883cf9b52c932965add994e48330f8fd587fc5b7ae0a3783",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/local-checkout-sync-1.5.0-windows-amd64.zip",
+      "sha256": "11bb8a883c92cd2ac81f0459b4c1d2f4d83421e8ee76b65aa45db9175bb10042",
       "entrypoint": "local-checkout-sync.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/local-checkout-sync-1.5.0-linux-amd64.tar.gz",
-      "sha256": "421f39d72359c756338af360f7b334cf65d1d071a9ac00cefad9aabe9753eef0",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/local-checkout-sync-1.5.0-linux-amd64.tar.gz",
+      "sha256": "ff2ccad97ce647d58eec71c2a6d98494441a5ba78a93d08d98a95937be232356",
       "entrypoint": "local-checkout-sync"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.0/local-checkout-sync-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "c302afd54dfc5a318e18cfea15781f1a4d6909dfde97a2847d09488a74e41db5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/local-checkout-sync-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "498e483f1ae5c17a766504e6975f8e4e4f98ec199c7dc1dbfbcbea71d346fe03",
       "entrypoint": "local-checkout-sync"
     }
   },
