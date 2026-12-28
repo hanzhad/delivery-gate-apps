@@ -2094,7 +2094,8 @@
         "shell-harness"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-basic/preset.json",
-      "sha256": "cab2d930a6a1a2bf830497e28879b3f423588d07399d12cd119c1dbb07442dbd"
+      "sha256": "fc12e15df60a382f9748f5ea5b591eb9009c88eb170ab62199bd751fa03cdaab",
+      "scope": "global"
     },
     "host-security-strict": {
       "version": 4,
@@ -2123,7 +2124,8 @@
         "host-node-guard"
       ],
       "url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/presets/host-security-strict/preset.json",
-      "sha256": "1f51079f25d03ebbeb921dc54a417bc9f517c8f90833d508fd713625f22b1f81"
+      "sha256": "f8d81d756c95244886894a842473cf9ac3cb01fcedd9669b11c52c54bfe63a51",
+      "scope": "global"
     },
     "human-review": {
       "version": 4,
