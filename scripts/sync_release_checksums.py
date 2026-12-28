@@ -83,10 +83,12 @@ def sync_release_checksums(
     checksums_path: Path,
     repo: str = DEFAULT_REPO,
     incremental: bool = False,
+    preserve_app_versions: bool = False,
 ) -> list[Path]:
     """Validate checksums, update apps/*/app.json with LF endings, and rebuild index.json."""
     norm_tag, clean_ver = normalize_tag(tag)
-    checksums = parse_checksums_file(checksums_path, expected_version=clean_ver)
+    expected_version = None if preserve_app_versions else clean_ver
+    checksums = parse_checksums_file(checksums_path, expected_version=expected_version)
 
     app_paths = sorted((root / "apps").glob("*/app.json"))
     if not app_paths:
@@ -114,9 +116,23 @@ def sync_release_checksums(
         artifacts = manifest.get("artifacts", {})
         if not isinstance(artifacts, dict) or not artifacts:
             raise ValueError(f"{app_json_path}: missing artifacts map")
+        manifest_ver = str(manifest.get("version", "")).strip()
+        if preserve_app_versions and not manifest_ver:
+            raise ValueError(f"{app_json_path}: missing or empty version")
         for plat in sorted(artifacts):
-            if (app_name, plat) not in checksums:
+            key = (app_name, plat)
+            if key not in checksums:
                 missing.append(f"{app_name}/{plat}")
+                continue
+            if preserve_app_versions:
+                filename, _digest = checksums[key]
+                match = ARCHIVE_RE.match(filename)
+                archive_ver = match.group(2) if match else ""
+                if archive_ver != manifest_ver:
+                    raise ValueError(
+                        f"{app_json_path}: archive version {archive_ver!r} for {filename!r} "
+                        f"does not match manifest version {manifest_ver!r}"
+                    )
         manifests.append((app_json_path, manifest))
 
     if missing:
@@ -125,7 +141,8 @@ def sync_release_checksums(
     updated_paths: list[Path] = []
     for app_json_path, manifest in manifests:
         app_name = app_json_path.parent.name
-        manifest["version"] = clean_ver
+        if not preserve_app_versions:
+            manifest["version"] = clean_ver
         artifacts = manifest.get("artifacts")
         if isinstance(artifacts, dict) and artifacts:
             for plat, art in artifacts.items():
@@ -157,6 +174,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Update only apps present in SHA256SUMS.txt and preserve unchanged apps.",
     )
+    parser.add_argument(
+        "--preserve-app-versions",
+        action="store_true",
+        help="Preserve each app's own manifest version instead of overwriting with the tag version.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -166,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             checksums_path=args.checksums,
             repo=args.repo,
             incremental=args.incremental,
+            preserve_app_versions=args.preserve_app_versions,
         )
     except (FileNotFoundError, ValueError) as err:
         print(f"error: {err}", file=sys.stderr)

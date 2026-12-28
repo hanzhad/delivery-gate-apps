@@ -293,7 +293,8 @@ def main(argv: list[str] | None = None) -> int:
 
     build_cmd = sub.add_parser("build-go", help="Cross-compile Go apps.")
     build_cmd.add_argument("--root", type=Path, default=REPO_ROOT)
-    build_cmd.add_argument("--version", required=True)
+    build_cmd.add_argument("--version", default="")
+    build_cmd.add_argument("--use-manifest-version", action="store_true")
     build_cmd.add_argument("--out-dir", default="dist")
     build_cmd.add_argument("--apps", nargs="+", required=True)
 
@@ -340,6 +341,9 @@ def main(argv: list[str] | None = None) -> int:
         args.out.write_bytes((json.dumps(merged, indent=2) + "\n").encode("utf-8"))
         return 0
 
+    if not args.use_manifest_version and not args.version:
+        parser.error("--version is required unless --use-manifest-version is set")
+
     out_dir = (
         (args.root / args.out_dir).resolve()
         if not Path(args.out_dir).is_absolute()
@@ -347,7 +351,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     sums: list[str] = []
     for app_name in args.apps:
-        for archive_path, digest in build_go_app(args.root, app_name, args.version, out_dir):
+        if args.use_manifest_version:
+            manifest_path = args.root / "apps" / app_name / "app.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            raw_version = manifest.get("version")
+            if not isinstance(raw_version, str) or not raw_version.strip():
+                raise ValueError(f"{manifest_path}: missing or empty version")
+            app_version = raw_version.strip()
+        else:
+            app_version = args.version
+        for archive_path, digest in build_go_app(args.root, app_name, app_version, out_dir):
             sums.append(f"{digest}  {archive_path.name}")
             print(f"built {archive_path.name}: {digest}")
     (out_dir / "SHA256SUMS-go.txt").write_text("\n".join(sums) + "\n", encoding="utf-8")
