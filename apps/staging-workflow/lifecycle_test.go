@@ -1215,3 +1215,329 @@ func TestStagingRecordMergeAutoCleanup(t *testing.T) {
 		t.Fatalf("expected staging branch state record to be removed after merging into default_branch, got %#v", chk)
 	}
 }
+
+func TestStagingActionParamsEnvelopeAndPrecedence(t *testing.T) {
+	const (
+		baseOID   = "1111111111111111111111111111111111111111"
+		commitOne = "2222222222222222222222222222222222222222"
+		syncSHA   = "3333333333333333333333333333333333333333"
+	)
+
+	t.Run("staging_start_reads_params_over_empty_event", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_ensure_remote_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["repo"] != "owner/repo" || params["branch"] != "epic/foo" {
+				t.Errorf("unexpected ensure_remote_branch params: %#v", params)
+			}
+			return map[string]any{
+				"branch":  "epic/foo",
+				"sha":     baseOID,
+				"created": true,
+			}, nil
+		})
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_start",
+			"params": map[string]any{
+				"repo":   "owner/repo",
+				"branch": "epic/foo",
+			},
+			"event": map[string]any{
+				"repo": "",
+			},
+		})
+		if res["repo"] != "owner/repo" || res["staging_branch"] != "epic/foo" || res["remote_created"] != true {
+			t.Fatalf("expected epic/foo registered for owner/repo, got %#v", res)
+		}
+
+		chk := sess.callOK("action.run", map[string]any{
+			"action": "staging_check",
+			"args": map[string]any{
+				"repo":   "owner/repo",
+				"branch": "epic/foo",
+			},
+		})
+		if valid, _ := chk["valid"].(bool); !valid || chk["staging_branch"] != "epic/foo" {
+			t.Fatalf("expected epic/foo persisted for owner/repo, got %#v", chk)
+		}
+	})
+
+	t.Run("staging_start_falls_back_to_event_repo_and_default_branch", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			if method != "host.forge_ensure_remote_branch" {
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+			if params["repo"] != "owner/repo" || params["branch"] != "epic/bar" || params["from_ref"] != "main" {
+				t.Errorf("unexpected ensure_remote_branch params: %#v", params)
+			}
+			return map[string]any{
+				"branch":  "epic/bar",
+				"sha":     baseOID,
+				"created": true,
+			}, nil
+		})
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_start",
+			"params": map[string]any{
+				"branch": "epic/bar",
+			},
+			"event": map[string]any{
+				"repo":           "owner/repo",
+				"default_branch": "main",
+			},
+		})
+		if res["repo"] != "owner/repo" || res["staging_branch"] != "epic/bar" || res["default_branch"] != "main" {
+			t.Fatalf("expected epic/bar registered for owner/repo on main, got %#v", res)
+		}
+
+		chk := sess.callOK("action.run", map[string]any{
+			"action": "staging_check",
+			"args": map[string]any{
+				"repo":   "owner/repo",
+				"branch": "epic/bar",
+			},
+		})
+		if valid, _ := chk["valid"].(bool); !valid || chk["staging_branch"] != "epic/bar" {
+			t.Fatalf("expected epic/bar persisted for owner/repo, got %#v", chk)
+		}
+	})
+
+	t.Run("lifecycle_actions_read_params_with_event_fallback_and_keep_args_compat", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, func(method string, params map[string]any) (any, *sdk.Error) {
+			switch method {
+			case "host.forge_compare_refs":
+				if params["repo"] != "owner/repo" || params["base_ref"] != "main" || params["head_ref"] != "epic/ops" {
+					t.Errorf("unexpected compare_refs params: %#v", params)
+				}
+				return map[string]any{
+					"status":          "ahead",
+					"ahead_by":        1,
+					"behind_by":       0,
+					"total_commits":   1,
+					"base_commit_sha": baseOID,
+					"merge_base_sha":  baseOID,
+					"truncated":       false,
+					"commits": []any{
+						map[string]any{"sha": commitOne, "parents": []string{baseOID}},
+					},
+				}, nil
+			case "host.forge_merge_branch":
+				if params["repo"] != "owner/repo" || params["base"] != "epic/ops" || params["head"] != "main" {
+					t.Errorf("unexpected merge_branch params: %#v", params)
+				}
+				return map[string]any{
+					"status":           "synced",
+					"merge_commit_sha": syncSHA,
+					"conflict":         false,
+				}, nil
+			case "host.forge_create_pr":
+				if params["repo"] != "owner/repo" || params["head"] != "epic/ops" || params["base"] != "main" || params["draft"] != true {
+					t.Errorf("unexpected create_pr params: %#v", params)
+				}
+				return map[string]any{
+					"number": 77,
+					"url":    "https://forge.example/owner/repo/pull/77",
+				}, nil
+			case "host.forge_delete_branch":
+				if params["repo"] != "owner/repo" || params["branch"] != "epic/ops" {
+					t.Errorf("unexpected delete_branch params: %#v", params)
+				}
+				return map[string]any{
+					"deleted":        true,
+					"already_absent": false,
+				}, nil
+			default:
+				return nil, sdk.NewError("METHOD_NOT_FOUND", "unexpected "+method, nil)
+			}
+		})
+
+		// Register epic/ops under owner/repo via staging_init.
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "owner/repo",
+				"branch":         "epic/ops",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_record_merge",
+			"event": map[string]any{
+				"stage":            "merge",
+				"when":             "after",
+				"repo":             "owner/repo",
+				"base_branch":      "epic/ops",
+				"merge_commit_sha": commitOne,
+			},
+		})
+
+		// staging_status via params + event fallback.
+		statusParams := sess.callOK("action.run", map[string]any{
+			"action": "staging_status",
+			"params": map[string]any{
+				"branch":          "epic/ops",
+				"include_compare": true,
+			},
+			"event": map[string]any{
+				"repo":           "owner/repo",
+				"default_branch": "main",
+			},
+		})
+		if statusParams["registered"] != true || statusParams["repo"] != "owner/repo" || statusParams["staging_branch"] != "epic/ops" {
+			t.Fatalf("staging_status via params failed: %#v", statusParams)
+		}
+
+		// staging_status via legacy args.
+		statusArgs := sess.callOK("action.run", map[string]any{
+			"action": "staging_status",
+			"args": map[string]any{
+				"repo":   "owner/repo",
+				"branch": "epic/ops",
+			},
+		})
+		if statusArgs["registered"] != true || statusArgs["repo"] != "owner/repo" || statusArgs["staging_branch"] != "epic/ops" {
+			t.Fatalf("staging_status via args failed: %#v", statusArgs)
+		}
+
+		// staging_sync via params + event fallback.
+		syncParams := sess.callOK("action.run", map[string]any{
+			"action": "staging_sync",
+			"params": map[string]any{
+				"branch":         "epic/ops",
+				"commit_message": "sync main via params",
+			},
+			"event": map[string]any{
+				"repo":           "owner/repo",
+				"default_branch": "main",
+			},
+		})
+		if syncParams["ok"] != true || syncParams["status"] != "synced" || syncParams["repo"] != "owner/repo" || syncParams["merge_commit_sha"] != syncSHA {
+			t.Fatalf("staging_sync via params failed: %#v", syncParams)
+		}
+
+		// staging_sync via legacy args.
+		syncArgs := sess.callOK("action.run", map[string]any{
+			"action": "staging_sync",
+			"args": map[string]any{
+				"repo":           "owner/repo",
+				"branch":         "epic/ops",
+				"commit_message": "sync main via args",
+			},
+		})
+		if syncArgs["ok"] != true || syncArgs["status"] != "synced" || syncArgs["repo"] != "owner/repo" {
+			t.Fatalf("staging_sync via args failed: %#v", syncArgs)
+		}
+
+		// staging_promote via params + event fallback.
+		promoteParams := sess.callOK("action.run", map[string]any{
+			"action": "staging_promote",
+			"params": map[string]any{
+				"branch": "epic/ops",
+				"title":  "Rollup via params",
+				"draft":  true,
+			},
+			"event": map[string]any{
+				"repo":           "owner/repo",
+				"default_branch": "main",
+			},
+		})
+		if promoteParams["ok"] != true || int(promoteParams["pr_number"].(float64)) != 77 || promoteParams["repo"] != "owner/repo" {
+			t.Fatalf("staging_promote via params failed: %#v", promoteParams)
+		}
+
+		// staging_promote via legacy args.
+		promoteArgs := sess.callOK("action.run", map[string]any{
+			"action": "staging_promote",
+			"args": map[string]any{
+				"repo":   "owner/repo",
+				"branch": "epic/ops",
+				"title":  "Rollup via args",
+				"draft":  true,
+			},
+		})
+		if promoteArgs["ok"] != true || int(promoteArgs["pr_number"].(float64)) != 77 || promoteArgs["repo"] != "owner/repo" {
+			t.Fatalf("staging_promote via args failed: %#v", promoteArgs)
+		}
+
+		// staging_close via legacy args (local only so epic/ops remains for params test).
+		closeArgs := sess.callOK("action.run", map[string]any{
+			"action": "staging_close",
+			"args": map[string]any{
+				"repo":          "owner/repo",
+				"branch":        "epic/ops",
+				"delete_remote": false,
+			},
+		})
+		if closeArgs["closed"] != true || closeArgs["remote_deleted"] != false || closeArgs["repo"] != "owner/repo" {
+			t.Fatalf("staging_close via args failed: %#v", closeArgs)
+		}
+
+		// Re-register epic/ops and close via params + event fallback.
+		sess.callOK("action.run", map[string]any{
+			"action": "staging_init",
+			"args": map[string]any{
+				"repo":           "owner/repo",
+				"branch":         "epic/ops",
+				"default_branch": "main",
+				"base_oid":       baseOID,
+			},
+		})
+		closeParams := sess.callOK("action.run", map[string]any{
+			"action": "staging_close",
+			"params": map[string]any{
+				"branch":        "epic/ops",
+				"delete_remote": true,
+			},
+			"event": map[string]any{
+				"repo":           "owner/repo",
+				"default_branch": "main",
+			},
+		})
+		if closeParams["closed"] != true || closeParams["remote_deleted"] != true || closeParams["repo"] != "owner/repo" {
+			t.Fatalf("staging_close via params failed: %#v", closeParams)
+		}
+	})
+
+	t.Run("precedence_params_over_args_over_event", func(t *testing.T) {
+		stateDir := filepath.Join(t.TempDir(), "state")
+		sess := startStagingHostSession(t, stateDir, nil)
+
+		res := sess.callOK("action.run", map[string]any{
+			"action": "staging_start",
+			"params": map[string]any{
+				"branch":        "epic/from-params",
+				"create_remote": false,
+			},
+			"args": map[string]any{
+				"repo":           "args/repo",
+				"branch":         "epic/from-args",
+				"default_branch": "release",
+			},
+			"event": map[string]any{
+				"repo":           "event/repo",
+				"branch":         "epic/from-event",
+				"default_branch": "develop",
+				"base_oid":       baseOID,
+			},
+		})
+		if res["staging_branch"] != "epic/from-params" {
+			t.Fatalf("expected params.branch to beat args.branch and event.branch, got %#v", res)
+		}
+		if res["repo"] != "args/repo" {
+			t.Fatalf("expected args.repo to beat event.repo, got %#v", res)
+		}
+		if res["default_branch"] != "release" {
+			t.Fatalf("expected args.default_branch to beat event.default_branch, got %#v", res)
+		}
+		if res["base_oid"] != baseOID {
+			t.Fatalf("expected event.base_oid fallback when absent from params and args, got %#v", res)
+		}
+	})
+}
