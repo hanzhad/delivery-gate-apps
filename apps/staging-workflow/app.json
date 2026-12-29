@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "name": "staging-workflow",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "min_engine_version": "3.2.0",
   "api_version": 1,
   "kind": "hooks",

@@ -51,7 +51,7 @@ var (
 )
 
 func appMeta() sdk.AppMeta {
-	return sdk.AppMeta{Name: "staging-workflow", Version: "1.5.0", Actions: stagingActions}
+	return sdk.AppMeta{Name: "staging-workflow", Version: "1.5.1", Actions: stagingActions}
 }
 
 func newApp() *stagingApp {

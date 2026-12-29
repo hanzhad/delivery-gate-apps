@@ -1612,7 +1612,7 @@
       ]
     },
     "staging-workflow": {
-      "version": "1.5.0",
+      "version": "1.5.1",
       "api_version": 1,
       "kind": "hooks",
       "provides": [
@@ -1634,7 +1634,7 @@
         "delivery-gate state directory"
       ],
       "manifest_url": "https://raw.githubusercontent.com/hanzhad/delivery-gate-apps/main/apps/staging-workflow/app.json",
-      "manifest_sha256": "4adafc454f7c2c6697cccba89cda9f1749f26ea9f2ecbc2823b3fc1e1d54dbc6",
+      "manifest_sha256": "df9b82ddf420359f5386496f05e63ef5c4659ff051a07c6adcc6982653b0a711",
       "files": {
         "AGENTS.md": "27e31703a4de5fdec068e3cd0db3784a740f22ec42e47ee6aecb263e392cb055"
       },
