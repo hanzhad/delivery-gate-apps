@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -481,4 +482,30 @@ func TestStagingPushGuardCommandSegmentsAndRepoFlag(t *testing.T) {
 	if allowRes["decision"] != nil {
 		t.Fatalf("multi-segment feature branch push should be allowed, got %#v", allowRes)
 	}
+}
+
+func TestStagingWorkflowVersion(t *testing.T) {
+	const wantVersion = "1.5.1"
+
+	t.Run("app_meta", func(t *testing.T) {
+		if got := appMeta().Version; got != wantVersion {
+			t.Fatalf("appMeta().Version = %q, want %q", got, wantVersion)
+		}
+	})
+
+	t.Run("manifest", func(t *testing.T) {
+		data, err := os.ReadFile("app.json")
+		if err != nil {
+			t.Fatalf("read app.json: %v", err)
+		}
+		var manifest struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(data, &manifest); err != nil {
+			t.Fatalf("unmarshal app.json: %v", err)
+		}
+		if manifest.Version != wantVersion {
+			t.Fatalf("app.json version = %q, want %q", manifest.Version, wantVersion)
+		}
+	})
 }
