@@ -19,18 +19,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/release-receipt-gate-1.5.0-windows-amd64.zip",
-      "sha256": "00f41075ce0b84153a404b3ba8710340c648c42fc514e48c79e67a7ef1492fcc",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/release-receipt-gate-1.5.0-windows-amd64.zip",
+      "sha256": "8a409313f4e9780a22250f9740e111e9e89824ad3ceb719c92360fb5e9d17e42",
       "entrypoint": "release-receipt-gate.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/release-receipt-gate-1.5.0-linux-amd64.tar.gz",
-      "sha256": "bdff7a73f31a9c51f57f978cfca7e5bc950a1c20a88a20687729dc5bcb0e4db9",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/release-receipt-gate-1.5.0-linux-amd64.tar.gz",
+      "sha256": "1b08738386abd4769c1691dde33efd8ad3c7dfe54effc901227b778322cc8e0c",
       "entrypoint": "release-receipt-gate"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/release-receipt-gate-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "ead5e3d33a260ae1c85554705142fbbf6e83412fef09a374829b47e51a837ac1",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/release-receipt-gate-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "c9bfa79064b90e1426bc4325addcb696f34e145e3bd80d611da48a3d66c22676",
       "entrypoint": "release-receipt-gate"
     }
   },

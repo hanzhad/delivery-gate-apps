@@ -68,18 +68,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-node-guard-1.5.0-windows-amd64.zip",
-      "sha256": "3bd5bd775189679ac8919f733d3426a00e051a4deda050f1ce5a62b65cdb8525",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/host-node-guard-1.5.0-windows-amd64.zip",
+      "sha256": "f9ffd0964de45a0958590b2e327192b8e85312a814f1a9c93d6782a260036737",
       "entrypoint": "host-node-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-node-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "f26120b2b060525318a752b6e3a0855109a3377318331499a5580dead760f9c5",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/host-node-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "7bb4b433cf85fd847683df7611a178a28899144d04e9eac72b9a3aa9af8dc1cd",
       "entrypoint": "host-node-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/host-node-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "77d6efaeb63b276814a234068da8c63236f71efaa64300465477ba221d74e22d",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/host-node-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "8bf02a8f4dfa115d20d2c66532033a1db7241768ddbc45f55b61b40bb2729efb",
       "entrypoint": "host-node-guard"
     }
   },

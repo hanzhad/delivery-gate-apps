@@ -44,18 +44,18 @@
   },
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/git-push-guard-1.5.0-windows-amd64.zip",
-      "sha256": "52860752a22b9add314d5609f0cd220defd61831cfb2c6f6f9f96e347430e046",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/git-push-guard-1.5.0-windows-amd64.zip",
+      "sha256": "9732a7e65aa41be731c94c77fe4c4397471464b78e3703a823da59179f8c5cc4",
       "entrypoint": "git-push-guard.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/git-push-guard-1.5.0-linux-amd64.tar.gz",
-      "sha256": "8eda04a66790fefde56f6c71d652e74eb8a37eecc8528d41e615d3867381f21d",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/git-push-guard-1.5.0-linux-amd64.tar.gz",
+      "sha256": "78a6fcf3d499b9a395dd59e6b0dca3755ebf47e0a4fb79f002bc3eacb21af29c",
       "entrypoint": "git-push-guard"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/git-push-guard-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "5e21d9dcbff80fc1421b9bad553ada9dcd1363cd783cbf0a3c76e73c9d62b506",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/git-push-guard-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "5c5d9d98554c55d67d28af27e9a98746ee15106bf1e07b7284d16c5d60e11f49",
       "entrypoint": "git-push-guard"
     }
   },

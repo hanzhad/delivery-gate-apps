@@ -19,18 +19,18 @@
   "env_prefixes": [],
   "artifacts": {
     "windows-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/starter-1.5.0-windows-amd64.zip",
-      "sha256": "d3fa0de875fdf7489614a35a6bb48f7ce653032d5b7e1c57f1c1da70d8348900",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/starter-1.5.0-windows-amd64.zip",
+      "sha256": "066edaba8c3fb73a03ab22aa5c121a14c8699894828199a6a711e1b1e15fae2b",
       "entrypoint": "starter.exe"
     },
     "linux-amd64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/starter-1.5.0-linux-amd64.tar.gz",
-      "sha256": "0ae65db86c69fd9a75729c776fa44fb3b040cfd5e500238017977f0607d3a800",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/starter-1.5.0-linux-amd64.tar.gz",
+      "sha256": "3621a582f72c2b589d5230803b45d39a209aea29bcc239fabbdcd7292abb02dc",
       "entrypoint": "starter"
     },
     "darwin-arm64": {
-      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.1/starter-1.5.0-darwin-arm64.tar.gz",
-      "sha256": "7ac216d795685a217ee47ba7c0981fd614fb10b4452392c2c390eb2678e867e7",
+      "url": "https://github.com/hanzhad/delivery-gate-apps/releases/download/v1.5.2/starter-1.5.0-darwin-arm64.tar.gz",
+      "sha256": "8ec73ee89651bac0cf11bd5fa3cbaecf7e559ce86a4e711653442a7d9d930cad",
       "entrypoint": "starter"
     }
   },
