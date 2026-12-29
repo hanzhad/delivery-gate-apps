@@ -141,13 +141,29 @@ func (a *stagingApp) listBranches(repo string) map[string]bool {
 	return out
 }
 
+func mergeActionSrc(layers ...map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, layer := range layers {
+		for k, v := range layer {
+			if v == nil {
+				continue
+			}
+			if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
+				if _, exists := out[k]; exists {
+					continue
+				}
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
 func (a *stagingApp) RunAction(ctx context.Context, act string, params map[string]any) (sdk.HookOutcome, error) {
 	args, _ := params["args"].(map[string]any)
+	callParams, _ := params["params"].(map[string]any)
 	event, _ := params["event"].(map[string]any)
-	src := args
-	if src == nil {
-		src = event
-	}
+	src := mergeActionSrc(event, args, callParams)
 	switch act = strings.TrimSpace(act); act {
 	case "staging_init":
 		repo, br, def := firstNonEmpty(strVal(src["repo"]), a.repo), strVal(src["branch"]), firstNonEmpty(strVal(src["default_branch"]), a.defaultBranch, "main")
